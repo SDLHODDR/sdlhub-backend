@@ -29,7 +29,7 @@ $data = json_decode(file_get_contents('php://input'), true);
 
 $username = trim($data['login_code'] ?? '');
 $password = trim($data['password'] ?? '');
-$appId = '01';
+$appId = SDL_AUTH_APP_ID; // '4' = Employee Portal in SDLUSERS.SDL_APPS
 
 // Remove these after testing
 // $username = "00575";
@@ -45,6 +45,8 @@ if ($username === '' || $password === '') {
 
 $captchaError = captchaVerify((string)($data['captcha'] ?? ''));
 if ($captchaError !== '') {
+    // Logged as 'C' so captcha failures can be told apart from wrong passwords ('N').
+    recordUserAuthLog($login_conn ?? null, $username, 'C', $appId);
     apiResponse(false, $captchaError, null, 400, ['captcha' => $captchaError]);
 }
 

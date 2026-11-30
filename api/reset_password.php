@@ -47,7 +47,10 @@ try {
 
     /* ===========================================
        UPDATE PASSWORD
+       (disabled: it must first check that this emp_code passed verify_otp.php)
     =========================================== */
+
+    $passwordUpdated = false;
 /*
     startQry();
 
@@ -61,7 +64,14 @@ try {
     ");
 
     endQry();
+    $passwordUpdated = true;
 */
+
+    // Log the reset ('R') only when the password really changed.
+    if ($passwordUpdated) {
+        recordUserAuthLog($login_conn, $empCode, 'R');
+    }
+
     /* ===========================================
        SUCCESS RESPONSE
     =========================================== */
