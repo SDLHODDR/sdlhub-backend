@@ -7,6 +7,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/utils.php";
 require_once __DIR__ . "/../../config/functions.php";
+require_once __DIR__ . "/itrCommon.php";
 
 header("Content-Type: application/json");
 
@@ -29,6 +30,9 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 if (!isset($_SESSION["emp_code"])) {
     apiResponse(false, "Unauthorized Access", null, 401);
 }
+
+// Saving is allowed only inside the IT Return edit window.
+itrRequireEditWindow();
 
 $empCode = $_SESSION["emp_code"] ?? "";
 

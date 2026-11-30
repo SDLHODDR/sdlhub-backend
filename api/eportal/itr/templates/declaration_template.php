@@ -186,7 +186,7 @@ td{
 
             <b>Note:</b>
 
-            All the tax reliefs and deductions provided under the Income Tax Act, 1961
+            All the tax reliefs and deductions provided under the Income-tax Act
             can be availed under the Old Tax Scheme only. Employee opting for Old Tax
             Scheme is required to fill the below Investment Declaration Form.
 
@@ -221,9 +221,20 @@ td{
         </td>
     </tr>
 
+    <?php if (($summary['previous_salary'] ?? 0) > 0): ?>
     <tr>
         <td colspan="3" class="right">
-            <b>OTHER INCOME (SECTION 24)</b>
+            <b>SALARY FROM PREVIOUS EMPLOYER (FORM 12B)</b>
+        </td>
+        <td class="right">
+            <?= formatAmount($summary['previous_salary']) ?>
+        </td>
+    </tr>
+    <?php endif; ?>
+
+    <tr>
+        <td colspan="3" class="right">
+            <b>HOUSE PROPERTY &amp; OTHER INCOME</b>
         </td>
         <td class="right">
             <?= formatAmount($summary['other_income_total'] ?? 0) ?>
@@ -342,7 +353,7 @@ td{
 
         <tr>
             <th colspan="4" class="section-header">
-                OTHER INCOME (SECTION 24)
+                HOUSE PROPERTY (SECTION 24) &amp; OTHER INCOME
             </th>
         </tr>
 
@@ -385,7 +396,7 @@ td{
         <tr>
 
             <td colspan="3" class="right total">
-                TOTAL OTHER INCOME
+                TOTAL HOUSE PROPERTY &amp; OTHER INCOME
             </td>
 
             <td class="right total">
@@ -409,6 +420,37 @@ td{
             <?= formatAmount($summary['net_taxable_income'] ?? 0) ?>
         </td>
     </tr>
+
+    <tr>
+        <td colspan="3" class="right">
+            <b>TAX ON TOTAL INCOME</b>
+        </td>
+        <td class="right">
+            <?= formatAmount($summary['slab_tax'] ?? 0) ?>
+        </td>
+    </tr>
+
+    <?php if (($summary['rebate_87a'] ?? 0) > 0): ?>
+    <tr>
+        <td colspan="3" class="right">
+            <b>LESS: REBATE U/S 87A</b>
+        </td>
+        <td class="right">
+            (-) <?= formatAmount($summary['rebate_87a']) ?>
+        </td>
+    </tr>
+    <?php endif; ?>
+
+    <?php if (($summary['surcharge'] ?? 0) > 0): ?>
+    <tr>
+        <td colspan="3" class="right">
+            <b>ADD: SURCHARGE (<?= (int)$summary['surcharge_rate'] ?>%)</b>
+        </td>
+        <td class="right">
+            <?= formatAmount($summary['surcharge']) ?>
+        </td>
+    </tr>
+    <?php endif; ?>
 
     <tr>
         <td colspan="3" class="right">

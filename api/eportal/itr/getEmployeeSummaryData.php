@@ -11,6 +11,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/itrTaxRules.php";
 
 function getEmployeeSummaryData(
     $empCode,
@@ -53,8 +54,8 @@ function getEmployeeSummaryData(
         ===================================================== */
 
         $bcs_acct_period = singRec("
-            SELECT *
-            FROM EPT_BCS_ACCT_PERIOD
+            SELECT A.*, TO_CHAR(A.FR_DATE, 'YYYY-MM-DD') AS FY_START, TO_CHAR(A.TO_DATE, 'YYYY-MM-DD') AS FY_END
+            FROM EPT_BCS_ACCT_PERIOD A
             WHERE SYSDATE BETWEEN FR_DATE AND TO_DATE 
         "); //CODE = '25-26'
 
@@ -72,8 +73,8 @@ function getEmployeeSummaryData(
         if (!empty($financialYear)) {
 
             $selectedFy = singRec("
-                SELECT *
-                FROM EPT_BCS_ACCT_PERIOD
+                SELECT A.*, TO_CHAR(A.FR_DATE, 'YYYY-MM-DD') AS FY_START, TO_CHAR(A.TO_DATE, 'YYYY-MM-DD') AS FY_END
+                FROM EPT_BCS_ACCT_PERIOD A
                 WHERE DESCR = '{$financialYear}'
                 OR CODE = '{$financialYear}'
             ");
@@ -87,7 +88,11 @@ function getEmployeeSummaryData(
 
             $fy      = $selectedFy['CODE'];
             $finYear = $selectedFy['DESCR'];
+            $bcs_acct_period = $selectedFy;
         }
+
+        $fyStart = $bcs_acct_period['FY_START'];
+        $fyEnd   = $bcs_acct_period['FY_END'];
 
         $cmpArr = [
             '1' => 'SHREE DHOOTAPAPESHWAR LIMITED',
@@ -106,6 +111,7 @@ function getEmployeeSummaryData(
                 HEI.MNAME,
                 HEI.LNAME,
                 TO_CHAR(TO_DATE(HEI.DOB), 'dd-Mon-yyyy') AS DOB,
+                TO_CHAR(TO_DATE(HEI.DOB), 'YYYY-MM-DD') AS DOB_ISO,
                 HEI.GENDER,
                 HBI.PAN_NO,
                 HR_GET_DESIGN_NAME(HOD.DESI_ID) AS DESIG_NAME,
@@ -129,19 +135,7 @@ function getEmployeeSummaryData(
         }
 
         /* =====================================================
-        PTAX
-        ===================================================== */
-
-        $ptax = singRec("
-            SELECT ABS(SUM(AMOUNT)) AS PTAX
-            FROM EPT_BCS_ALLW_DEDN_ITAX
-            WHERE FIN_YEAR = '{$finYear}'
-            AND EMP_CODE = '{$empCode}'
-            AND AD_CODE = 'PTAX'
-        ");
-
-        /* =====================================================
-        REGIME
+        REGIME AND RULES
         ===================================================== */
 
         $emp_regime = singRec("
@@ -153,231 +147,210 @@ function getEmployeeSummaryData(
             FETCH FIRST 1 ROWS ONLY
         ");
 
-        $regime = $emp_regime['REGIME'] ?? 'N';
+        $regime = ($emp_regime['REGIME'] ?? 'N') === 'O' ? 'O' : 'N';
+        $rules = itrRules($fy, $regime);
+        $ageCategory = itrAgeCategory($employee['DOB_ISO'] ?? null, $fyEnd);
 
-        $standardDeduction = ($regime === 'N') ? 75000 : 50000;
-
-        $emp_name = trim(
+        $emp_name = trim(preg_replace('/\s+/', ' ',
             ($employee['FNAME'] ?? '') . ' ' .
             ($employee['MNAME'] ?? '') . ' ' .
             ($employee['LNAME'] ?? '')
-        );
+        ));
 
         /* =====================================================
-        FETCH DEDUCTIONS SECTION WISE
+        SALARY (EPP payroll, BCS_ALLW_DEDN_ITAX)
         ===================================================== */
 
-        $rows = multiRec("
-            SELECT DISTINCT TRIM(SUB_SECTION) AS SUB_SECTION
-            FROM EPT_BCS_ITAX_SETUP
-            WHERE UPPER(TRIM(SUB_SECTION)) NOT IN (
-                'OTHER INCOME',
-                'OTHER SECTIONS'
-            )
-            ORDER BY 1
+        $emp_ad_arr = [];
+        foreach (multiRec("
+            SELECT AD_CODE, SUM(AMOUNT) AS AMOUNT
+            FROM EPT_BCS_ALLW_DEDN_ITAX
+            WHERE EMP_CODE = '{$empCode}'
+            AND FIN_YEAR = '{$finYear}'
+            GROUP BY AD_CODE
+        ") as $row) {
+            $emp_ad_arr[$row['AD_CODE']] = (float)$row['AMOUNT'];
+        }
+
+        $gross_salary = 0.0;
+        foreach ($emp_ad_arr as $amount) {
+            if ($amount > 0) $gross_salary += $amount;
+        }
+
+        $basicSalary = (float)($emp_ad_arr['BAS'] ?? 0);
+        $hraAmount   = (float)($emp_ad_arr['HRA'] ?? 0);
+        $ptaxPaid    = abs((float)($emp_ad_arr['PTAX'] ?? 0));
+        // Employee PF deducted from salary (80C), as the old ePortal filled it in.
+        $payrollPf   = abs((float)($emp_ad_arr['PF'] ?? 0)) + abs((float)($emp_ad_arr['VOLPF'] ?? 0));
+
+        /* =====================================================
+        PREVIOUS EMPLOYER (FORM 12B), counted when that job
+        ended inside this financial year
+        ===================================================== */
+
+        $form12b = singRec("
+            SELECT NAME_PREVEMP, TOTAL_5_6_7, AMOUNT_DEDUCTED_LI_PF, TOTAL_TAX_DEDUCTED
+            FROM EPT_BCS_ITAX_12B
+            WHERE EMP_ID = '{$empId}'
+            AND TO_PREVEMP BETWEEN TO_DATE('{$fyStart}', 'YYYY-MM-DD') AND TO_DATE('{$fyEnd}', 'YYYY-MM-DD')
+            ORDER BY ID DESC
+            FETCH FIRST 1 ROWS ONLY
         ");
 
-        $distinct_dedn = [];
+        $prevSalary  = (float)($form12b['TOTAL_5_6_7'] ?? 0);
+        $prevLiPf    = (float)($form12b['AMOUNT_DEDUCTED_LI_PF'] ?? 0);
+        $prevTds     = (float)($form12b['TOTAL_TAX_DEDUCTED'] ?? 0);
 
-        foreach ($rows as $row) {
+        $totalSalary = $gross_salary + $prevSalary;
 
-            $distinct_dedn[] = $row['SUB_SECTION'];
-        }
+        // Standard deduction (and professional tax) can't be more than the salary.
+        $standardDeduction = min($rules['standard_deduction'], $totalSalary);
+        $professionalTax   = $regime === 'O' ? min($ptaxPaid, $rules['professional_tax_max']) : 0.0;
 
-        $allDeductions = [];
+        /* =====================================================
+        CHAPTER VI-A / SECTION 10 DEDUCTIONS (old regime)
+        ===================================================== */
 
-        foreach ($distinct_dedn as $ddn) {
-
-            $deductions = multiRec("
-                SELECT
-                    C.SUB_SECTION,
-                    A.ITAX_ID,
-                    A.ITAX_DESC,
-                    C.LIMIT,
-                    NVL(B.AMOUNT, 0) AS AMOUNT,
-                    B.ATTACHMENTS
-
-                FROM EPT_BCS_ITAX_HEADS A
-
-                LEFT JOIN EPT_BCS_ITAX_DEDUCTIONS B
-                    ON A.ITAX_ID = B.HEAD_ID
-                    AND B.EMP_ID = '{$empId}'
-                    AND B.FY = '{$finYear}'
-
-                INNER JOIN EPT_BCS_ITAX_SETUP C
-                    ON A.ITAX_ID = C.HEAD
-
-                WHERE A.ITAX_ID IN (
-                    SELECT HEAD
-                    FROM EPT_BCS_ITAX_SETUP
-                    WHERE SUB_SECTION = '{$ddn}'
-                )
-
-                ORDER BY A.ITAX_DESC
-            ");
-
-            $allDeductions[] = [
-                "section_name" => $ddn,
-                "records"      => $deductions ?: []
-            ];
-        }
-
-
-        /*
-        =====================================================
-        OTHER INCOME - section 24
-        =====================================================
-        */
-
-        $other_income = multiRec("
+        $deductionRows = multiRec("
             SELECT
-                a.itax_id,
-                a.itax_desc,
-                b.amount,
-                b.agreement_attach
-            FROM ept_bcs_itax_heads a
-            LEFT JOIN ept_bcs_itax_other_income b
-                ON a.itax_id = b.head_id
-                AND b.emp_id = '{$empId}'
-                AND b.fy = '{$finYear}'
-            WHERE a.itax_id IN (
-                SELECT head
-                FROM ept_bcs_itax_setup
-                WHERE sub_section = 'OTHER INCOME'
-            )
-            ORDER BY 1
+                TRIM(C.SUB_SECTION) AS SUB_SECTION,
+                A.ITAX_ID,
+                A.ITAX_DESC,
+                C.LIMIT,
+                NVL(B.AMOUNT, 0) AS AMOUNT,
+                B.ATTACHMENTS
+            FROM EPT_BCS_ITAX_HEADS A
+            INNER JOIN EPT_BCS_ITAX_SETUP C
+                ON A.ITAX_ID = C.HEAD
+            LEFT JOIN EPT_BCS_ITAX_DEDUCTIONS B
+                ON A.ITAX_ID = B.HEAD_ID
+                AND B.EMP_ID = '{$empId}'
+                AND B.FY = '{$finYear}'
+            WHERE UPPER(TRIM(C.SUB_SECTION)) NOT IN ('OTHER INCOME', 'OTHER SECTIONS')
+            ORDER BY 1, A.ITAX_DESC
         ");
-        
-        /*
-        =====================================================
-        OTHER INCOME TOTAL
-        =====================================================
-        */
 
-        $total_other_income = 0;
+        $sections = [];
+        foreach ($deductionRows as $record) {
+            $name = $record['SUB_SECTION'];
+            $amount = (float)($record['AMOUNT'] ?? 0);
+            $description = $record['ITAX_DESC'];
 
-        $formatted_other_income = [];
-
-        foreach ($other_income as $row) {
-
-            $headDesc = strtoupper(trim($row['ITAX_DESC'] ?? ''));
-
-            $amount = (float)($row['AMOUNT'] ?? 0);
-
-            if ($amount <= 0) {
-                continue;
+            // PF deducted from salary replaces the PF head.
+            if ((int)$record['ITAX_ID'] === 91 && $payrollPf > 0) {
+                $amount = $payrollPf;
+                $description .= ' (deducted from salary)';
             }
 
-            /*
-            ============================================
-            DEFAULT TYPE
-            ============================================
-            */
+            if ($amount <= 0) continue;
 
-            $entryType = "INCOME";
-
-            /*
-            ============================================
-            DEDUCTION HEADS
-            ============================================
-            */
-            
-            if (
-                strpos($headDesc, 'HOUSING LOAN') !== false ||
-                strpos($headDesc, 'MUNICIPAL') !== false
-            ) {
-
-                $entryType = "DEDUCTION";
-                $total_other_income -= $amount;
-
-            } else {
-
-                /*
-                ============================================
-                POSITIVE INCOME
-                ============================================
-                */
-
-                $total_other_income += $amount;
-            }
-
-            /*
-            ============================================
-            STORE FOR PREVIEW
-            ============================================
-            */
-
-            $formatted_other_income[] = [
-                "head_id"     => $row['ITAX_ID'] ?? '',
-                "description" => $row['ITAX_DESC'] ?? '',
-                "amount"      => $amount,
-                "type"        => $entryType,
-                "attachment"  => $row['AGREEMENT_ATTACH'] ?? ''
+            $sections[$name]['section_name'] = $name;
+            $sections[$name]['records'][] = [
+                "head_id"        => $record['ITAX_ID'],
+                "description"    => $description,
+                "limit"          => (float)($record['LIMIT'] ?? 0),
+                "entered_amount" => $amount,
+                "final_amount"   => $amount,
+                "attachment"     => $record['ATTACHMENTS'] ?? ''
             ];
         }
 
-        /* =====================================================
-        GROUP DEDUCTIONS FOR PRINT PREVIEW
-        ===================================================== */
+        // LIC / PF the previous employer deducted (Form 12B) also counts under 80C.
+        if ($prevLiPf > 0) {
+            $name = 'SECTION 80C, 80CCC, 80CCD';
+            $sections[$name]['section_name'] = $name;
+            $sections[$name]['records'][] = [
+                "head_id"        => 0,
+                "description"    => "LIC / PF deducted by previous employer (Form 12B)",
+                "limit"          => 0,
+                "entered_amount" => $prevLiPf,
+                "final_amount"   => $prevLiPf,
+                "attachment"     => ''
+            ];
+        }
 
-        $groupedSections = [];
+        $groupedSections = itrApplyDeductionLimits(array_values($sections));
 
-        foreach ($allDeductions as $section) {
-
-            $sectionName = $section['section_name'] ?? '';
-            $records     = $section['records'] ?? [];
-
-            $filteredRecords = [];
-            $sectionTotalEntered = 0;
-            $sectionLimit = 0;
-
-            foreach ($records as $record) {
-
-                $amount = (float)($record['AMOUNT'] ?? 0);
-                $limit  = (float)($record['LIMIT'] ?? 0);
-
-                if ($amount <= 0) {
-                    continue;
-                }
-
-                $sectionTotalEntered += $amount;
-
-                if ($limit > $sectionLimit) {
-                    $sectionLimit = $limit;
-                }
-
-                $filteredRecords[] = [
-                    "head_id"        => $record['ITAX_ID'],
-                    "description"    => $record['ITAX_DESC'],
-                    "limit"          => $limit,
-                    "entered_amount" => $amount,
-                    "final_amount"   => $amount,
-                    "attachment"     => $record['ATTACHMENTS'] ?? ''
-                ];
-            }
-
-            $sectionTotal = $sectionTotalEntered;
-
-            if ($sectionLimit > 0 && $sectionTotalEntered > $sectionLimit) {
-                $sectionTotal = $sectionLimit;
-            }
-
-            if (!empty($filteredRecords)) {
-
-                $groupedSections[] = [
-                    "section_name" => $sectionName,
-                    "total"        => $sectionTotal,
-                    "records"      => $filteredRecords
-                ];
+        $totalDeductions = 0.0;
+        if ($regime === 'O') {
+            foreach ($groupedSections as $section) {
+                $totalDeductions += (float)$section['total'];
             }
         }
 
         /* =====================================================
-        EXEMPTIONS
+        HOUSE PROPERTY (SECTION 24) AND OTHER INCOME
+        Heads: 95 housing loan interest, 96 rent received,
+               109 municipal tax, 110 other income
+        ===================================================== */
+
+        $otherIncomeHeads = [];
+        foreach (multiRec("
+            SELECT A.ITAX_ID, A.ITAX_DESC, NVL(B.AMOUNT, 0) AS AMOUNT, B.AGREEMENT_ATTACH
+            FROM EPT_BCS_ITAX_HEADS A
+            LEFT JOIN EPT_BCS_ITAX_OTHER_INCOME B
+                ON A.ITAX_ID = B.HEAD_ID
+                AND B.EMP_ID = '{$empId}'
+                AND B.FY = '{$finYear}'
+            WHERE A.ITAX_ID IN (
+                SELECT HEAD FROM EPT_BCS_ITAX_SETUP WHERE SUB_SECTION = 'OTHER INCOME'
+            )
+        ") as $row) {
+            $otherIncomeHeads[(int)$row['ITAX_ID']] = $row;
+        }
+
+        $headAmount = fn($id) => max(0, (float)($otherIncomeHeads[$id]['AMOUNT'] ?? 0));
+        $headDesc = fn($id, $default) => trim($otherIncomeHeads[$id]['ITAX_DESC'] ?? $default);
+
+        $rentReceived = $headAmount(96);
+        $municipalTax = $headAmount(109);
+        $loanInterest = $headAmount(95);
+        $otherIncome  = $headAmount(110);
+
+        $houseProperty = itrHouseProperty($rentReceived, $municipalTax, $loanInterest, $regime, $rules);
+        $total_other_income = $houseProperty['income'] + $otherIncome;
+
+        // Lines for the preview; "(-)" lines are type DEDUCTION.
+        $formatted_other_income = [];
+        $addLine = function ($id, $description, $amount, $type) use (&$formatted_other_income, $otherIncomeHeads) {
+            if ($amount == 0) return;
+            $formatted_other_income[] = [
+                "head_id"     => $id,
+                "description" => $description,
+                "amount"      => round(abs($amount), 2),
+                "type"        => $type,
+                "attachment"  => $otherIncomeHeads[$id]['AGREEMENT_ATTACH'] ?? ''
+            ];
+        };
+
+        if ($rentReceived > 0) {
+            $addLine(96, $headDesc(96, 'Rent received'), $rentReceived, "INCOME");
+            $addLine(109, $headDesc(109, 'Municipal tax'), min($municipalTax, $rentReceived), "DEDUCTION");
+            $addLine(0, "Standard deduction 30% (section 24(a))", $houseProperty['standard_deduction'], "DEDUCTION");
+        }
+        $addLine(95, $headDesc(95, 'Interest on housing loan') . ($rentReceived > 0 ? '' : ' (self-occupied)'),
+            $houseProperty['interest_allowed'], "DEDUCTION");
+
+        // A loss above the legal limit, or not allowed in the new regime, is shown as added back.
+        $linesTotal = 0.0;
+        foreach ($formatted_other_income as $line) {
+            $linesTotal += $line['type'] === 'DEDUCTION' ? -$line['amount'] : $line['amount'];
+        }
+        $adjustment = round($houseProperty['income'] - $linesTotal, 2);
+        if ($adjustment > 0) {
+            $addLine(0, $regime === 'O'
+                ? "House property loss above Rs 2,00,000 (not allowed)"
+                : "House property loss / interest not allowed in the new regime", $adjustment, "INCOME");
+        }
+
+        $addLine(110, $headDesc(110, 'Other income'), $otherIncome, "INCOME");
+
+        /* =====================================================
+        HRA EXEMPTION (old regime), month-wise per rent period
         ===================================================== */
 
         $exemptions = multiRec("
-            SELECT *
+            SELECT ID, MONTHLY_RENT, ANNUAL_RENT, CITY, LANDLORD_PAN, FROM_MONTH, TO_MONTH
             FROM EPT_BCS_ITAX_EXEMPTION
             WHERE EMP_ID = '{$empId}'
             AND FY = '{$fy}'
@@ -385,8 +358,24 @@ function getEmployeeSummaryData(
         ");
 
         $empExemptions = [];
+        $rentPeriods = [];
+        $metroRent = 0.0;
+        $nonMetroRent = 0.0;
 
         foreach ($exemptions as $row) {
+            $isMetro = strcasecmp(trim($row['CITY'] ?? ''), 'Metro') === 0;
+            $rent = (float)($row['ANNUAL_RENT'] ?? 0);
+            if ($isMetro) $metroRent += $rent; else $nonMetroRent += $rent;
+
+            // FROM_MONTH / TO_MONTH are stored as text ("YYYY-MM-DD").
+            $toIso = fn($v) => ($v && strtotime($v)) ? date('Y-m-d', strtotime($v)) : '';
+
+            $rentPeriods[] = [
+                'from'  => $toIso($row['FROM_MONTH'] ?? ''),
+                'to'    => $toIso($row['TO_MONTH'] ?? ''),
+                'rent'  => $rent,
+                'metro' => $isMetro,
+            ];
 
             $empExemptions[] = [
                 "monthly_rent" => $row['MONTHLY_RENT'] ?? 0,
@@ -398,238 +387,28 @@ function getEmployeeSummaryData(
             ];
         }
 
-        /* =====================================================
-        GROSS SALARY
-        ===================================================== */
-
-        $total_allowance = singRec("
-            SELECT NVL(SUM(AMOUNT),0) AS AMOUNT
-            FROM EPT_BCS_ALLW_DEDN_ITAX
-            WHERE FIN_YEAR = '{$finYear}'
-            AND EMP_CODE = '{$empCode}'
-            AND AMOUNT > 0
-        ");
-
-        $gross_salary = (float)($total_allowance['AMOUNT'] ?? 0);
+        $finalhradeduction = $regime === 'O'
+            ? itrHraExemption($rentPeriods, $basicSalary, $hraAmount, $fyStart, $fyEnd)
+            : 0.0;
 
         /* =====================================================
-        RENT DATA
+        TAXABLE INCOME AND TAX
         ===================================================== */
 
-        $total_rent_metro = singRec("
-            SELECT NVL(SUM(ANNUAL_RENT),0) AS TRMETRO
-            FROM EPT_BCS_ITAX_EXEMPTION
-            WHERE EMP_ID = '{$empId}'
-            AND FY = '{$fy}'
-            AND CITY = 'Metro'
-        ");
+        $net_taxable_income = $totalSalary + $total_other_income - $standardDeduction;
 
-        $total_rent_nonmetro = singRec("
-            SELECT NVL(SUM(ANNUAL_RENT),0) AS TRNONMETRO
-            FROM EPT_BCS_ITAX_EXEMPTION
-            WHERE EMP_ID = '{$empId}'
-            AND FY = '{$fy}'
-            AND CITY = 'Non Metro'
-        ");
-
-        $metroRent    = (float)($total_rent_metro['TRMETRO'] ?? 0);
-        $nonMetroRent = (float)($total_rent_nonmetro['TRNONMETRO'] ?? 0);
-
-        /* =====================================================
-        ALLOWANCE MASTER
-        ===================================================== */
-
-        $res_allw_dedn = multiRec("
-            SELECT *
-            FROM EPT_BCS_ALLW_DEDN_ITAX
-            WHERE EMP_CODE = '{$empCode}'
-            AND FIN_YEAR = '{$finYear}'
-        ");
-
-        $emp_ad_arr = [];
-
-        if (!empty($res_allw_dedn)) {
-
-            foreach ($res_allw_dedn as $row) {
-
-                $code   = $row['AD_CODE'] ?? '';
-                $amount = (float)($row['AMOUNT'] ?? 0);
-
-                if ($code != '') {
-                    $emp_ad_arr[$code] = $amount;
-                }
-            }
+        if ($regime === 'O') {
+            $net_taxable_income -= $finalhradeduction + $professionalTax + $totalDeductions;
         }
 
-        $basicSalary = (float)($emp_ad_arr['BAS'] ?? 0);
-        $hraAmount   = (float)($emp_ad_arr['HRA'] ?? 0);
+        $net_taxable_income = max(0, $net_taxable_income);
 
-        /* =====================================================
-        HRA CALCULATION
-        ===================================================== */
+        $tax = itrComputeTax($net_taxable_income, $rules, $regime === 'O' ? $ageCategory : '');
 
-        $finm  = 0;
-        $finnm = 0;
-
-        if ($nonMetroRent > 0) {
-
-            $rentMinus10BasicNM = $nonMetroRent - (0.10 * $basicSalary);
-
-            if ($rentMinus10BasicNM < 0) {
-                $rentMinus10BasicNM = 0;
-            }
-
-            $finnm = min(
-                $hraAmount,
-                $rentMinus10BasicNM,
-                (0.40 * $basicSalary)
-            );
-        }
-
-        if ($metroRent > 0) {
-
-            $rentMinus10BasicM = $metroRent - (0.10 * $basicSalary);
-
-            if ($rentMinus10BasicM < 0) {
-                $rentMinus10BasicM = 0;
-            }
-
-            $finm = min(
-                $hraAmount,
-                $rentMinus10BasicM,
-                (0.50 * $basicSalary)
-            );
-        }
-
-        $finalhradeduction = (float)($finm + $finnm);
-
-        /* =====================================================
-        TOTAL DEDUCTIONS
-        ===================================================== */
-
-        $totalDeductions = 0;
-        foreach ($groupedSections as $section) {
-            $totalDeductions += (float)($section['total'] ?? 0);
-        }
-
-        /* =====================================================
-            NET TAXABLE INCOME
-        ===================================================== */
-        $professionalTax = (float)($ptax['PTAX'] ?? 0);
-        if ($regime == "O") {
-
-            $net_taxable_income =
-                $gross_salary
-                + (float)$total_other_income
-                - (float)$standardDeduction
-                - (float)$finalhradeduction
-                - (float)$professionalTax
-                - (float)$totalDeductions;
-        } else {
-            $net_taxable_income =
-                $gross_salary
-                + (float)$total_other_income
-                - (float)$standardDeduction;
-        }
-    
-        if ($net_taxable_income < 0) {
-            $net_taxable_income = 0;
-        }
-
-        /* =====================================================
-        TAX CALCULATION
-        ===================================================== */
-
-        $slabs = multiRec("
-            SELECT
-                A.*
-            FROM EPT_BCS_ITAX_SLABS A
-            WHERE FY = '{$fy}'
-            AND REGIME = '{$regime}'
-            ORDER BY SLAB_START
-        ");
-
-        $net_taxable_income = (int)$net_taxable_income;
-
-        $income_tax     = 0;  
-        $rebate         = 0;
-        $education_cess = 0;
-
-        if (!empty($slabs)) {
-        
-            foreach ($slabs as $slab) {
-
-                $min  = (float)($slab['SLAB_START'] ?? 0);
-                $max  = (float)($slab['SLAB_END'] ?? 0);
-                $rate = (float)($slab['PERC_TAX'] ?? 0) / 100;
-
-                /*
-                ============================================
-                LAST SLAB CHECK
-                ============================================
-                */
-
-                if ($max <= 0) {
-                    if ($net_taxable_income > $min) {
-                        $income_tax +=
-                            ($net_taxable_income - $min) * $rate;
-                    }
-
-                    break;
-                }
-
-                /*
-                ============================================
-                SLAB RANGE
-                ============================================
-                */
-
-                if ($net_taxable_income > $min) {
-                    $taxableAmount = min($net_taxable_income, $max) - $min;
-                    if ($taxableAmount > 0) {
-                        $income_tax += ($taxableAmount * $rate);
-                    }
-                }
-            }
-
-            /* REBATE */
-            if ($regime == "O") {
-
-                // Old regime rebate u/s 87A
-                if ($net_taxable_income <= 500000) {
-                    $rebate = min($income_tax, 12500);
-                }
-
-            } else {
-
-                // New regime rebate u/s 87A
-                if ($net_taxable_income <= 1200000) {
-                    $rebate = $income_tax;
-                }
-            }
-
-            $final_income_tax = round($income_tax - $rebate);
-
-            if ($final_income_tax < 0) {
-                $final_income_tax = 0;
-            }
-
-            /* EDUCATION CESS */
-
-            if ($final_income_tax > 0) {
-                $education_cess = round($final_income_tax * 0.04);
-            } else {
-                $education_cess = 0;
-            }
-
-        } else {
-
-            $income_tax = 0;
-            $final_income_tax = 0;
-            $education_cess = 0;
-        }
-
-        $total_tax_payable = round($final_income_tax + $education_cess);
+        $net_taxable_income = $tax['taxable_income'];
+        $final_income_tax   = $tax['tax_after_rebate'] + $tax['surcharge'];
+        $education_cess     = $tax['cess'];
+        $total_tax_payable  = $tax['total'];
 
         /* =====================================================
         RESPONSE
@@ -644,30 +423,44 @@ function getEmployeeSummaryData(
                 "pan_no"              => $employee['PAN_NO'] ?? '',
                 "dob"                 => $employee['DOB'] ?? '',
                 "gender"              => ($employee['GENDER'] ?? '') == "1" ? "Male" : "Female",
+                "age_category"        => $ageCategory,
 
                 "gross_salary"        => round($gross_salary, 2),
-                "professional_tax"    => round((float)($ptax['PTAX'] ?? 0), 2),
+                "previous_employer"   => $form12b['NAME_PREVEMP'] ?? '',
+                "previous_salary"     => round($prevSalary, 2),
+                "previous_tds"        => round($prevTds, 2),
+                "professional_tax"    => round($professionalTax, 2),
 
                 "regime"              => $regime,
                 "standard_deduction"  => round($standardDeduction, 2),
                 "financial_year"      => $finYear,
+                "rules_year"          => $rules['fy'],
+                "rules_assumed"       => $rules['assumed'],
 
                 "deduction_sections"  => $groupedSections,
+                "total_deductions"    => round($totalDeductions, 2),
                 "other_income"        => $formatted_other_income,
                 "other_income_total"  => round($total_other_income, 2),
-                "total_tax_payable"   => round($total_tax_payable, 2),
+                "house_property"      => $houseProperty,
 
                 "exemptions"          => $empExemptions,
 
                 "hra_deduction"       => round($finalhradeduction, 2),
                 "net_taxable_income"  => round($net_taxable_income, 2),
+
+                "slab_tax"            => $tax['slab_tax'],
+                "rebate_87a"          => $tax['rebate'],
+                "surcharge"           => $tax['surcharge'],
+                "surcharge_rate"      => $tax['surcharge_rate'],
+                // Tax after rebate, including surcharge (cess shown separately).
                 "income_tax"          => round($final_income_tax, 2),
                 "education_cess"      => round($education_cess, 2),
+                "total_tax_payable"   => round($total_tax_payable, 2),
 
                 "basic_salary"        => round($basicSalary, 2),
                 "hra_amount"          => round($hraAmount, 2),
                 "metro_rent"          => round($metroRent, 2),
-                "non_metro_rent"      => round($nonMetroRent, 2)                
+                "non_metro_rent"      => round($nonMetroRent, 2)
         ];  
 
         $response['generated_on'] = date('d-M-Y H:i:s');

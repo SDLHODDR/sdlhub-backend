@@ -79,5 +79,5 @@ $statusColorMap = [
     'A' => 'success',
     'R' => 'danger',
     'T' => 'info',
-    'X' => 'danger'
+    'X' => 'secondary' // grey, so Cancelled differs from Rejected (red)
 ];

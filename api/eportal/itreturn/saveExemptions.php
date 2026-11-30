@@ -8,6 +8,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/utils.php";
 require_once __DIR__ . "/../../config/functions.php";
+require_once __DIR__ . "/itrCommon.php";
 
 header("Content-Type: application/json");
 
@@ -35,6 +36,9 @@ try {
     if (!isset($_SESSION["emp_code"])) {
         apiResponse(false, "Unauthorized Access", null, 401);
     }
+
+    // Saving is allowed only inside the IT Return edit window.
+    itrRequireEditWindow();
 
     $empCode = $_SESSION["emp_code"];
 
@@ -160,6 +164,15 @@ try {
 
     if (!empty($id)) {
 
+        // The row must belong to the logged-in employee.
+        $owned = singRec("
+            SELECT ID FROM EPT_BCS_ITAX_EXEMPTION
+            WHERE ID = '{$id}' AND EMP_ID = '{$empId}'
+        ");
+        if (empty($owned)) {
+            apiResponse(false, "Exemption record not found.", null, 404);
+        }
+
         $sql = "
             UPDATE EPT_BCS_ITAX_EXEMPTION
             SET
@@ -176,6 +189,7 @@ try {
                 CHG_BY = :chg_by,
                 FY = :fy
             WHERE ID = :id
+              AND EMP_ID = :emp_id
         ";
 
         $stmt = oci_parse($sql___func___con, $sql);
@@ -450,6 +464,7 @@ try {
             UPDATE EPT_BCS_ITAX_EXEMPTION
             SET LANDLORD_PAN_ATTACH = :attachment
             WHERE ID = :id
+              AND EMP_ID = :emp_id
         ";
 
         $uploadStmt = oci_parse(
@@ -474,6 +489,8 @@ try {
             ":id",
             $exemptionId
         );
+
+        oci_bind_by_name($uploadStmt, ":emp_id", $empId);
 
         if (!oci_execute($uploadStmt, OCI_NO_AUTO_COMMIT)) {
 
@@ -586,6 +603,7 @@ try {
             UPDATE EPT_BCS_ITAX_EXEMPTION
             SET AGREEMENT_ATTACH = :attachment
             WHERE ID = :id
+              AND EMP_ID = :emp_id
         ";
 
         $agreementStmt = oci_parse(
@@ -610,6 +628,8 @@ try {
             ":id",
             $exemptionId
         );
+
+        oci_bind_by_name($agreementStmt, ":emp_id", $empId);
 
         if (!oci_execute($agreementStmt, OCI_NO_AUTO_COMMIT)) {
 

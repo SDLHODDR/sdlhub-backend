@@ -7,6 +7,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/itrCommon.php";
 
 header("Content-Type: application/json");
 
@@ -29,6 +30,9 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 if (!isset($_SESSION['emp_code'])) {
     apiResponse(false, "Unauthorized Access", null, 401);
 }
+
+// Saving is allowed only inside the IT Return edit window.
+itrRequireEditWindow();
 
 $empCode = $_SESSION['emp_code'] ?? '';
 
@@ -188,11 +192,11 @@ try {
     |--------------------------------------------------------------------------
     */
   
-    if (!empty($existing) || !empty($id)) {
+    // Form 12B is one row per employee: always update the employee's own row,
+    // never a row picked by the id the browser sends.
+    if (!empty($existing)) {
 
-        $recordId = !empty($id)
-            ? $id
-            : $existing["ID"];
+        $recordId = $existing["ID"];
 
         $updateSql = "
             UPDATE EPT_BCS_ITAX_12B
@@ -217,6 +221,7 @@ try {
                 CHG_BY = :chg_by
 
             WHERE ID = :id
+              AND EMP_ID = :emp_id
         ";
 
         $stmt = oci_parse($sql___func___con, $updateSql);
@@ -244,6 +249,7 @@ try {
 
         oci_bind_by_name($stmt, ":chg_by", $empId);
         oci_bind_by_name($stmt, ":id", $recordId);
+        oci_bind_by_name($stmt, ":emp_id", $empId);
 
         $message = "Form 12B updated successfully";
     }

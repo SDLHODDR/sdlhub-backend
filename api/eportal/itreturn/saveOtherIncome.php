@@ -7,6 +7,7 @@ require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/db.php";
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/itrCommon.php";
 require_once __DIR__ . "/../../config/path.php";
 
 $sql___func___con = db_eportal();
@@ -30,6 +31,9 @@ try {
     if (!isset($_SESSION["emp_code"])) {
         apiResponse(false, "Unauthorized Access.", null, 401);
     }
+
+    // Saving is allowed only inside the IT Return edit window.
+    itrRequireEditWindow();
 
     $empCode = trim($_SESSION["emp_code"]);
 
