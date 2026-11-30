@@ -1,0 +1,109 @@
+<?php
+/*
+ * Approve or reject several leave requests at once (Leaves Authorization page).
+ * POST { action: "A" | "R", remarks, ids: [request IDs] }
+ *
+ * Each request is checked and saved on its own (its own transaction), so one that
+ * fails or is skipped does not affect the others:
+ *  - it must be pending with the logged-in user (as on the page);
+ *  - Approve skips a request that has an exception (balance, applied late, teammate on
+ *    leave); those are approved one by one from the popup. Reject needs a remark.
+ *  - A request that was already decided but whose task is still open (a stale task) only
+ *    has its task closed with the remark; the leave and balance are not touched.
+ * Response data: { done: [ids], closed: [ids], skipped: [{ id, name, reason }] }.
+ */
+
+require_once "lr_head.php";
+require_once "lr_auth_common.php";
+
+const LR_BULK_MAX = 100;
+
+$action = strtoupper(trim((string)($data['action'] ?? '')));
+if (!in_array($action, ['A', 'R'], true)) {
+    apiResponse(false, 'Choose approve or reject.', null, 422);
+}
+$remarks = trim((string)($data['remarks'] ?? ''));
+if ($action === 'R' && $remarks === '') {
+    apiResponse(false, 'Enter a remark for the rejection.', null, 422);
+}
+if (strlen($remarks) > 200) {
+    apiResponse(false, 'The remark can be at most 200 characters.', null, 422);
+}
+$ids = array_values(array_unique(array_filter(
+    array_map(static fn($id) => trim((string)$id), (array)($data['ids'] ?? [])),
+    'ctype_digit'
+)));
+if (!$ids) {
+    apiResponse(false, 'Select at least one leave request.', null, 422);
+}
+if (count($ids) > LR_BULK_MAX) {
+    apiResponse(false, 'Select at most ' . LR_BULK_MAX . ' leave requests at a time.', null, 422);
+}
+
+try {
+    $openTasks = lrOpenLeaveTasks($empCode);
+    // Checks for the requests still pending (approve skips any with an exception).
+    $checks = [];
+    foreach (lrInsights(array_values(array_filter($ids, static fn($id) => isset($openTasks[$id])))) as $item) {
+        $checks[$item['id']] = $item;
+    }
+
+    // Decided requests whose task is still open (stale tasks): status by ID.
+    $staleIds = array_values(array_filter($ids, static fn($id) => isset($openTasks[$id]) && !isset($checks[$id])));
+    $staleStatus = [];
+    if ($staleIds) {
+        foreach (multiRec("SELECT ID, STATUS FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID IN (" . lrInList($staleIds) . ")") ?: [] as $row) {
+            $staleStatus[(string)$row['ID']] = $row['STATUS'];
+        }
+    }
+
+    $done = [];
+    $closed = [];
+    $skipped = [];
+    foreach ($ids as $id) {
+        $item = $checks[$id] ?? null;
+        if (isset($openTasks[$id]) && !$item && isset($staleStatus[$id]) && $staleStatus[$id] !== 'T') {
+            // Only the task is closed (the request itself was decided earlier).
+            startQry();
+            taskUpdate('C', $remarks !== '' ? $remarks : null, $openTasks[$id]);
+            endQry();
+            $closed[] = $id;
+            continue;
+        }
+        if (!isset($openTasks[$id]) || !$item) {
+            $skipped[] = ['id' => $id, 'name' => $item['name'] ?? '', 'reason' => 'No longer pending with you'];
+            continue;
+        }
+        if ($action === 'A' && $item['exceptions']) {
+            $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => $item['exceptions'][0]['text']];
+            continue;
+        }
+
+        startQry();
+        $leave = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = " . $id);
+        if (empty($leave['ID']) || $leave['STATUS'] !== 'T') {
+            $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => 'No longer pending'];
+            continue;
+        }
+        $ok = $action === 'A'
+            ? lrApproveRequest($leave, $openTasks[$id], $remarks !== '' ? $remarks : null, $leave['EMP_CODE'])
+            : lrRejectRequest($leave, $openTasks[$id], $remarks, $empCode);
+        if (!$ok) forceRollback('lr_auth_bulk ' . $action . ' ' . $id);
+        endQry();
+
+        if ($ok) {
+            $done[] = $id;
+        } else {
+            $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => 'Could not be saved'];
+        }
+    }
+
+    $verb = $action === 'A' ? 'approved' : 'rejected';
+    $message = count($done) . ' leave request' . (count($done) === 1 ? '' : 's') . " $verb"
+        . ($closed ? ', ' . count($closed) . ' already-decided task' . (count($closed) === 1 ? '' : 's') . ' closed' : '')
+        . ($skipped ? ', ' . count($skipped) . ' skipped.' : '.');
+    apiResponse(true, $message, ['done' => $done, 'closed' => $closed, 'skipped' => $skipped]);
+} catch (Throwable $e) {
+    logOracleError(['message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()], 'lr_auth_bulk.php');
+    apiResponse(false, 'Unable to update the leave requests.', null, 500);
+}

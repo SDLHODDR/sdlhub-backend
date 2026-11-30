@@ -94,11 +94,20 @@ function singRec($sqlVal, $binds = [], $echo = '')
     return $record;
 }
 
+/**
+ * EPP database connection for singRecEPP() / multiRecEPP(). config/db.php names it
+ * db_epplive() (as the rest of the code uses); older copies named it db_eppprod().
+ */
+function eppConnection()
+{
+	return function_exists('db_epplive') ? db_epplive() : db_eppprod();
+}
+
 function singRecEPP($sqlVal,$echo='')
 {
 	if(!empty($echo)) echo $sqlVal.'<hr class="mt-10" style="border:2px solid #000000;" />';
 	//GLOBAL $sql___func___con;
-	$sql___func___con = db_eppprod();
+	$sql___func___con = eppConnection();
 	$record=array();
 	$sql=oci_parse($sql___func___con,$sqlVal);
 	if(!oci_execute($sql,OCI_DEFAULT))
@@ -272,7 +281,7 @@ function multiRec($sqlVal, $binds = [], $options = [])
 function multiRecEPP($sqlVal, $options = [])
 {
     //GLOBAL $sql___func___con;
-	$sql___func___con = db_eppprod();
+	$sql___func___con = eppConnection();
 
     // Default options
     $defaults = [

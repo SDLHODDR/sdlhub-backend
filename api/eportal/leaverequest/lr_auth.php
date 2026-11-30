@@ -1,137 +1,51 @@
 <?php
+/*
+ * Approve (flag A) or reject (flag R) one leave request from the Leaves Authorization popup.
+ * POST { authForm: true, flag, ID (request), TASK_ID (user task), EMP_CODE, AUTH_REMARKS }.
+ * The steps themselves are in lr_auth_common.php (shared with lr_auth_bulk.php).
+ */
 
 require_once "lr_head.php";
+require_once "lr_auth_common.php";
 
-if($data['authForm']==true)
+if ($data['authForm'] == true)
 {
+    $requestId = trim((string)($data['ID'] ?? ''));
+    $taskId = trim((string)($data['TASK_ID'] ?? ''));
+    if (!ctype_digit($requestId) || !ctype_digit($taskId)) {
+        apiResponse(false, "Invalid leave request.", null, 422);
+    }
+
+    // Only a leave task open for this user (as listed on the Leaves Authorization page).
+    $openTasks = lrOpenLeaveTasks($empCode);
+    if (($openTasks[$requestId] ?? null) !== $taskId) {
+        apiResponse(false, "This leave request is not pending with you.", null, 409);
+    }
+
     startQry();
 
-    $get_temp_leave = singRec("SELECT * from EPT_BCS_EMP_LEAVES_TEMP where id= " . $data["ID"] . " ");
-    
-    $empmail = singRec("select com_email from ept_hr_employee_info where emp_code=(select report_to from EPT_bcs_employee where emp_code='" . $get_temp_leave['EMP_CODE'] . "' )");
+    $get_temp_leave = singRec("SELECT * from EPT_BCS_EMP_LEAVES_TEMP where id= " . $requestId . " ");
+    if (empty($get_temp_leave['ID']) || $get_temp_leave['STATUS'] !== 'T') {
+        apiResponse(false, "This leave request is no longer pending.", null, 409);
+    }
 
-    $empmail_self = singRec("select com_email from ept_hr_employee_info where emp_code='" . $get_temp_leave['EMP_CODE'] . "' ");
-
-    $data["AUTH_REMARKS"] = isset($data["AUTH_REMARKS"]) && $data["AUTH_REMARKS"] !== ''
+    $remarks = isset($data["AUTH_REMARKS"]) && $data["AUTH_REMARKS"] !== ''
             ? $data["AUTH_REMARKS"]
             : null;
 
-    if($data['flag']=='R')
-	{
-        taskUpdate('C', $data["AUTH_REMARKS"], $data['TASK_ID']);   
-        executeQry("update EPT_BCS_EMP_LEAVES_TEMP set status='R' where id='" . $data['ID'] . "'");    
-        
-        $mailBody = 'Hi ' . ucwords(strtolower(getEmpInfoByCode($get_temp_leave['EMP_CODE']))) . ucwords(strtolower(getEmpInfoByCode($get_temp_leave['ID']))) . '<br><br>' . ucwords(strtolower(getEmpInfoByCode($empCode))) . ' has rejected your leave request, the details are as follows.
-        <br>
-        <br>
-            <b>  Leave from  Date:</b> ' . $get_temp_leave['LVE_DATE_FR'] . '<br>
-            <b>  Leave to Date: </b> ' . $get_temp_leave['LVE_DATE_TO'] . ' <br>
-            <b>  Total Days: </b> ' . $get_temp_leave['TOTAL_DAYS'] . ' <br>
-            <b>  Leave Type:</b> ' . $get_temp_leave['LVE_CODE'] . ' <br>
-            <b>  Reason:</b> ' . $get_temp_leave['REASON'] . ' <br>
-            <b>  Status:</b> <b>REJECTED</b> <br><br>
-        <br> Regards,<br> Admin';
-
-        $maild = executeQry("INSERT INTO EPT_bcs_mailbox_epp(ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS,CHG_ON,CHG_BY,MAIL_DESCR) values(null,'Leave Rejected of " . getEmpInfoByCode($get_temp_leave['EMP_CODE']) . " from  " . $get_temp_leave['LVE_DATE_FR'] . " to " . $get_temp_leave['LVE_DATE_TO'] . "', '" . trim($mailBody) . "',null,'N',SYSDATE,'" . $empCode . "','Leave') returning ID into :mid", 'mid');
-
-        executeQry("INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $maild . "', '" . strtolower($empmail_self['COM_EMAIL']) . " ','attendance@sdlindia.com',null)");
-
+    if ($data['flag'] == 'R')
+    {
+        $ok = lrRejectRequest($get_temp_leave, $taskId, $remarks, $empCode);
+        if (!$ok) forceRollback('lr_auth reject failed');
         endQry();
-        apiResponse(true,"Record Rejected successfully");
+        apiResponse($ok, $ok ? "Record Rejected successfully" : "Unable to reject the leave request.");
 
-    } else if($data['flag']=='A') {
-        $consume_days = $get_temp_leave['TOTAL_DAYS'];
-        $dateArr = getbtwn_twodate($get_temp_leave['LVE_DATE_FR'], $get_temp_leave['LVE_DATE_TO']);
-        $last_valid_date = null; // will hold the last date with no existing entry
-        
-        foreach ($dateArr as $lvdate) {
-            $already_lv = singRec("select ID from EPT_bcs_emp_leaves where LVE_DATE_FR='".$lvdate."' and LVE_DATE_TO='".$lvdate."' and emp_code='".$data['EMP_CODE']."' ");
-           
-            if ($already_lv['ID'] == '') {
-                // no entry found for this date -> it's "good", remember it
-                $last_valid_date = $lvdate;
-                
-                // Step 1: Create a DateTime object from your string string
-                $lvDateObj = date_create($lvdate); 
-                // Step 2: Format it using 'd-m-y' (a single 'y' gives the 2-digit year)
-                $lvDateEBLBFormat = date_format($lvDateObj, "d-m-y"); 
-                
-                $no_days = (($consume_days > 0.5) ? 1 : 0.5);
-                $consume_days = $consume_days - $no_days;
-
-                $prd = singRec("select CODE from EPT_BCS_PERIOD where '" . $lvdate . "' between FR_DATE and TO_DATE");
-                
-                $newId = executeQry("insert into EPT_bcs_emp_leaves(EMP_CODE,LVE_DATE_FR,LVE_DATE_TO,LVE_CODE, EMP_CODE_APRV,APRV_DATE,LVE_TYPE,ENCH_AMT,NO_DAYS,STATUS,STATUS_DATE, PRD_CODE,CHG_ON,CHG_BY,REMARKS,TRAN_ID_PAYR,NO_DAYS_ADV,APPL_DATE,AUTH_EMP, AUTH_EMP_ALTERNATE,TRAN_ID,LEAVE_STARTS,LEAVE_ENDS,START_TIME,END_TIME)
-                values
-                (
-                '" . $get_temp_leave['EMP_CODE'] . "',
-                '" . $lvdate . "',
-                '" . $lvdate . "',
-                '" . trim($get_temp_leave['LVE_CODE']) . "',
-                '" . $data['EMP_CODE'] . "',
-                SYSDATE,
-                null,
-                null,
-                '" . $no_days . "',
-                'N',
-                SYSDATE,
-                '" . $prd['CODE'] . "',
-                SYSDATE,
-                '" . $data['EMP_CODE'] . "',
-                '" . $get_temp_leave['REASON'] . "',
-                null,
-                null,
-                '" . $get_temp_leave['CHG_ON'] . "',
-                null,
-                null,
-                '" . $data['ID'] . "',
-                '" . $get_temp_leave['LVE_START_ON'] . "',
-                '" . $get_temp_leave['LVE_END_ON'] . "',
-                null,
-                null
-                ) returning  ID into :newId ", 'newId');
-
-                    $updtEPT_blb = executeQry("update EPT_bcs_leave_balance set
-						cons_days=cons_days+'" . $no_days . "',
-						bal_days=bal_days-'" . $no_days . "'
-						where emp_code='" . trim($get_temp_leave['EMP_CODE']) . "' 
-						and lve_code='" . trim($get_temp_leave['LVE_CODE']) . "'
-						and '" . $lvdate . "' between eff_date and upto_date+1");    
-
-            } else {
-                // entry found -> stop, but don't overwrite last_valid_date
-                break;
-            }
-        }
-        
-        //echo 
-        $updtEPT_blbcnt = executeQry("update EPT_bcs_leave_balance set
-								APPLY_COUNT=nvl(APPLY_COUNT,0)+1
-								where emp_code='" . trim($get_temp_leave['EMP_CODE']) . "' 
-								and lve_code='" . trim($get_temp_leave['LVE_CODE']) . "'
-								and '" . $lvdate . "' between eff_date and upto_date+1");
-
-        taskUpdate('C', $data["AUTH_REMARKS"], $data['TASK_ID']);
-
-        $uptEPT_belt = executeQry("update EPT_BCS_EMP_LEAVES_TEMP set status='A' where id='" . $get_temp_leave['ID'] . "'");
-
-        $mailBody = 'Hi ' . ucwords(strtolower(getEmpInfoByCode($get_temp_leave['EMP_CODE']))) . ucwords(strtolower(getEmpInfoByCode($get_temp_leave['ID']))) . '<br><br>' . ucwords(strtolower(getEmpInfoByCode($empCode))) . ' has approved your leave request, the details are as follows. 
-        <br>
-            <br><br>
-                <b>  Leave from  Date:</b> ' . $get_temp_leave['LVE_DATE_FR'] . '<br>
-                <b>  Leave to Date: </b> ' . $get_temp_leave['LVE_DATE_TO'] . ' <br>
-                <b>  Total Days: </b> ' . $get_temp_leave['TOTAL_DAYS'] . ' <br>
-                <b>  Leave Type:</b> ' . $get_temp_leave['LVE_CODE'] . ' <br>
-                <b>  Reason:</b> ' . $get_temp_leave['REASON'] . ' <br>
-            <br><br> Regards,<br> Admin';
-
-        $maild = executeQry("INSERT INTO EPT_bcs_mailbox_epp(ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS, CHG_ON,CHG_BY,MAIL_DESCR) values(null,'Leave APPROVED of " . getEmpInfoByCode($get_temp_leave['EMP_CODE']) . " from " . $get_temp_leave['LVE_DATE_FR'] . " to " . $get_temp_leave['LVE_DATE_TO'] . "', '" . trim($mailBody) . "',null,'N',SYSDATE,'" . $get_temp_leave['EMP_CODE'] . "','Leave') returning ID into :mid", 'mid');
-
-		$uptept_bmed= executeQry("INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $maild . "', '" . strtolower($empmail_self['COM_EMAIL']) . " ','attendance@sdlindia.com',null)"); 
-
+    } else if ($data['flag'] == 'A') {
+        $leaveEmpCode = trim((string)($data['EMP_CODE'] ?? '')) ?: $get_temp_leave['EMP_CODE'];
+        $ok = lrApproveRequest($get_temp_leave, $taskId, $remarks, $leaveEmpCode);
+        if (!$ok) forceRollback('lr_auth approve failed');
         endQry();
-        
-        apiResponse(true,"Record Authroized successfully");
+        apiResponse($ok, $ok ? "Record Authroized successfully" : "Unable to approve the leave request.");
     }
 }
 
