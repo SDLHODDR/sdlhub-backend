@@ -8,6 +8,17 @@ $_ENV["API_ROOT_PATH"] = "http://localhost/sdlhub-backend/api";
 
 /*
 |--------------------------------------------------------------------------
+| Trusted proxies (login log IP address)
+|--------------------------------------------------------------------------
+| X-Forwarded-For is believed only from these addresses. This server itself
+| (a local reverse proxy or the Vite dev server) is trusted by default; add the
+| IP of any load balancer / reverse proxy in front of the API, comma separated.
+*/
+
+$_ENV["TRUSTED_PROXIES"] = "127.0.0.1,::1";
+
+/*
+|--------------------------------------------------------------------------
 | Public Download Folder
 |--------------------------------------------------------------------------
 */

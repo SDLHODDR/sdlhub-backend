@@ -7,7 +7,7 @@ if(!$login_conn){ die("Central DB connection failed"); }
 
 /******** App DB connections ********/
 function db_eportal(){
-    return @oci_connect("eportal","google10","192.168.20.150:1521/ora19csdl");
+    return @oci_connect("eportaldec","google10","192.168.20.150:1521/ora19csdl");
 }
 function db_hrms(){
     return oci_connect("hrmslive","google10","192.168.20.150:1521/ora19csdl");
@@ -42,7 +42,7 @@ function getDBConnection($dbName) {
         $e = oci_error();
         die("Database connection failed for $dbName: " . $e['message']);
     }
-    
+
     return $con;
 }
 
@@ -50,7 +50,7 @@ function closeDBConnection($con)
 {
     // Check if valid connection
     if ($con) {
-        @oci_close($con);  
+        @oci_close($con);
     }
 }
 ?>
