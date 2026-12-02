@@ -27,6 +27,10 @@ try {
         recordUserAuthLog($login_conn, $empCode, 'O');
     }
 
+    if ($empCode) {
+        clearActiveSession((string)$empCode, session_id());
+    }
+
     /* ===========================================
        CLEAR SESSION DATA
     =========================================== */

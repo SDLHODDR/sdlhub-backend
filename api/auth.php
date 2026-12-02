@@ -109,6 +109,29 @@ try {
     }
 
     /* ===========================================
+       ONE SESSION PER USER
+       While the user's earlier session is still in use (not logged out, not idle
+       past SESSION_IDLE_TIMEOUT), a login from another browser is refused.
+       The same browser logging in again is allowed.
+    =========================================== */
+
+    $activeSessionId = getActiveSession((string)$user['EMP_CODE']);
+    if (
+        $activeSessionId !== null
+        && !hash_equals($activeSessionId, session_id())
+        && isSessionAlive($activeSessionId, (string)$user['EMP_CODE'])
+    ) {
+        apiResponse(
+            false,
+            'This account is already logged in on another device or browser. '
+                . 'Log out there first, or try again after ' . (int)(SESSION_IDLE_TIMEOUT / 60)
+                . ' minutes of inactivity.',
+            null,
+            409
+        );
+    }
+
+    /* ===========================================
        LOG SUCCESS
     =========================================== */
 
@@ -119,6 +142,10 @@ try {
     =========================================== */
 
     session_regenerate_id(true);
+
+    // This session is now the user's only valid one (see config/session.php).
+    setActiveSession((string)$user['EMP_CODE'], session_id());
+    unset($_SESSION['ended_reason']);
 
     $_SESSION['emp_code'] = $user['EMP_CODE'];
     $_SESSION['name'] = $user['NAME'];

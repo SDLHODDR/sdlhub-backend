@@ -316,9 +316,9 @@ foreach ($holidayRows as $holiday) {
    FINAL RESPONSE
 ============================= */
 
-ksort($dateMap);
-
-$response = array_values($dateMap);
+// $dateMap is built oldest to newest above; show the latest day first.
+// Do not ksort it: its keys are "DD-Mon-YYYY" text, so ksort put 01-Dec before 23-Nov.
+$response = array_reverse(array_values($dateMap));
 
 /* Cache Response */
 $output = json_encode([
