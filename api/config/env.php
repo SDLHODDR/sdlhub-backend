@@ -35,7 +35,7 @@ $_ENV["PROFILES_URL"] = $_ENV["PUBLIC_URL"] . "/profiles"; //"http://localhost/s
 |--------------------------------------------------------------------------
 */
 
-$_ENV["DOCUMENT_ROOT"] = "/mnt/documents";
+$_ENV["DOCUMENT_ROOT"] = "/mnt/eportal/documents";
 
 /*
 |--------------------------------------------------------------------------
