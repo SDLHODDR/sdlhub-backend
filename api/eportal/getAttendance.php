@@ -155,6 +155,9 @@ $summary = [
 
 $data = [];
 
+// Days after today have not happened yet: they must not count as absent.
+$todayYmd = (new DateTime('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+
 /* ================= LOOP ================= */
 
 for ($i = 1; $i <= $daysInMonth; $i++) {
@@ -287,6 +290,10 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
         $status = 'P';
         $desc = 'Present';
         $summary['present']++;
+    }
+    elseif ($dateYmd > $todayYmd) {
+        $status = 'U';
+        $desc = 'Upcoming';
     } else {
         $summary['absent']++;
     }
