@@ -23,8 +23,8 @@ const TS_REMARKS_MAX = 500;
  * so the employee submits it again; past days are read-only.
  */
 const TS_TIMEZONE = 'Asia/Kolkata';   // PHP on this server runs in UTC
-const TS_CUTOFF_HHMM = '18:30';      // 24-hour HH:MM, compared as text
-const TS_CUTOFF_LABEL = '6:30 PM';
+const TS_CUTOFF_HHMM = '19:30';      // 24-hour HH:MM, compared as text
+const TS_CUTOFF_LABEL = '7:30 PM';
 
 const TS_DAY_STATUS = [
     'D' => 'Draft',
