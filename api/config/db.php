@@ -1,46 +1,73 @@
 <?php
 ini_set('display_errors', '0');
 
+/*
+ * Database logins are NOT kept in this file (it is in git and inside the web root).
+ * They are read from an INI file outside the web root:
+ *   default  /etc/sdlhub/db.ini   (owner root:www-data, mode 640)
+ */
+
+/** Returns the [section] of the DB config: ['user' => ..., 'pass' => ..., 'conn' => ...]. */
+function dbConfig(string $name): array
+{
+    static $config = null;
+
+    if ($config === null) {
+        $path = getenv('SDLHUB_DB_CONFIG') ?: '/etc/sdlhub/db.ini';
+        // RAW: keep characters such as $ ; ! = in passwords exactly as written.
+        $config = is_readable($path) ? parse_ini_file($path, true, INI_SCANNER_RAW) : false;
+
+        if (!is_array($config)) {
+            error_log("SDL Hub: database config not readable: $path");
+            http_response_code(500);
+            die("Server configuration error");
+        }
+    }
+
+    $conf = $config[$name] ?? null;
+    if (!is_array($conf) || !isset($conf['user'], $conf['pass'], $conf['conn'])) {
+        error_log("SDL Hub: database config has no complete [$name] section");
+        http_response_code(500);
+        die("Server configuration error");
+    }
+
+    return $conf;
+}
+
+/** Opens a connection for a config section; the password never leaves this function. */
+function dbConnect(string $name, bool $persistent = false)
+{
+    $c = dbConfig($name);
+    return $persistent
+        ? @oci_pconnect($c['user'], $c['pass'], $c['conn'])
+        : @oci_connect($c['user'], $c['pass'], $c['conn']);
+}
+
 /******** Central Login DB ********/
-$login_conn = @oci_connect("sdlusers","google10","192.168.20.150:1521/ora19csdl");
+$login_conn = dbConnect('sdlusers');
 if(!$login_conn){ die("Central DB connection failed"); }
 
 /******** App DB connections ********/
 function db_eportal(){
-    return @oci_connect("eportaldec","google10","192.168.20.150:1521/ora19csdl");
+    return dbConnect('eportal');
 }
 function db_hrms(){
-    return oci_connect("hrmslive","google10","192.168.20.150:1521/ora19csdl");
+    return dbConnect('hrms');
 }
 function db_epplive(){
-    return @oci_connect("epplive","google10","192.168.20.150:1521/ora19csdl");
+    return dbConnect('epp');
 }
 function db_teamsdl(){
-    return @oci_connect("teamsdl","google10","192.168.20.150:1521/ora19csdl");
+    return dbConnect('sfm');
 }
-/*function db_eppprod(){
-    return @oci_pconnect('epplive', 'DXt2XqxcNB', '192.168.10.111:1521/orcl');
-}*/
 
+/* Used by logger.php. Names: sdlusers, eportal, hrms, epp, sfm (sections of db.ini). */
 function getDBConnection($dbName) {
-    $dbConfig = [
-        'sdlusers' => ['user' => 'sdlusers', 'pass' => 'google10', 'conn' => '192.168.20.150:1521/ora19csdl'],
-        'eportal'  => ['user' => 'eportal', 'pass' => 'google10', 'conn' => '192.168.20.150:1521/ora19csdl'],
-        'hrms'     => ['user' => 'hrmslive', 'pass' => 'google10', 'conn' => '192.168.20.150:1521/ora19csdl'],
-        'epp'  => ['user' => 'epplive', 'pass' => 'google10', 'conn' => '192.168.20.150:1521/ora19csdl'],
-        'sfm'  => ['user' => 'teamsdl', 'pass' => 'google10', 'conn' => '192.168.20.150:1521/ora19csdl'],
-    ];
-
-    if (!isset($dbConfig[$dbName])) {
-        die("Invalid DB Name: $dbName");
-    }
-
-    $conf = $dbConfig[$dbName];
-    $con = oci_pconnect($conf['user'], $conf['pass'], $conf['conn']);
+    $con = dbConnect((string)$dbName, true);
 
     if (!$con) {
         $e = oci_error();
-        die("Database connection failed for $dbName: " . $e['message']);
+        die("Database connection failed for $dbName: " . ($e['message'] ?? ''));
     }
 
     return $con;
