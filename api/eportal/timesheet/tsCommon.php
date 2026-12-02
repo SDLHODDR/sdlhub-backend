@@ -23,8 +23,8 @@ const TS_REMARKS_MAX = 500;
  * so the employee submits it again; past days are read-only.
  */
 const TS_TIMEZONE = 'Asia/Kolkata';   // PHP on this server runs in UTC
-const TS_CUTOFF_HOUR = 18;
-const TS_CUTOFF_LABEL = '6:00 PM';
+const TS_CUTOFF_HHMM = '18:30';      // 24-hour HH:MM, compared as text
+const TS_CUTOFF_LABEL = '6:30 PM';
 
 const TS_DAY_STATUS = [
     'D' => 'Draft',
@@ -377,7 +377,7 @@ function tsDateLockReason($dateYmd)
     if ($dateYmd < $today) {
         return "Past timesheets can't be changed. A day's timesheet can be filled only on that day, until " . TS_CUTOFF_LABEL . ".";
     }
-    if ((int)$now->format('G') >= TS_CUTOFF_HOUR) {
+    if ($now->format('H:i') >= TS_CUTOFF_HHMM) {
         return "Today's timesheet could be changed only until " . TS_CUTOFF_LABEL . ".";
     }
 
