@@ -94,15 +94,12 @@ try {
     | RESPONSE
     |--------------------------------------------------------------------------
     */
-    if($result || !empty($result)){
-        apiResponse(
-            true,
-            "Outdoor Duty fetched successfully.",
-            $result
-        );
-    } else {
-        apiResponse(false, "Unable to fetch outdoor duty data.", null, 404);
-    }
+    // No requests yet is a normal state, not an error: return an empty list.
+    apiResponse(
+        true,
+        $result ? "Outdoor Duty fetched successfully." : "No outdoor duty requests found.",
+        $result
+    );
 } catch (Throwable $e) {
     logOracleError($e);
     apiResponse(false, "Unable to fetch outdoorduty slice data.", null, 500);
