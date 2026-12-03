@@ -65,8 +65,10 @@ try {
     |--------------------------------------------------------------------------
     */
 
-    $fromPrd = "202501";   // Or date('Y') . "01"
-    $toPrd   = "202506";   // Or date('Ym')
+    // January of this year up to this month: the range the card's header shows.
+    // (Was hard-coded to 202501-202506, so the card summed last year's months.)
+    $fromPrd = date('Y') . "01";
+    $toPrd   = date('Ym');
 
     /*
     |--------------------------------------------------------------------------

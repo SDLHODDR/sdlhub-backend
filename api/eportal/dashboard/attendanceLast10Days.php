@@ -316,9 +316,9 @@ foreach ($holidayRows as $holiday) {
    FINAL RESPONSE
 ============================= */
 
-ksort($dateMap);
-
-$response = array_values($dateMap);
+// $dateMap is built oldest to newest above; show the latest day first.
+// Do not ksort it: its keys are "DD-Mon-YYYY" text, so ksort put 01-Dec before 23-Nov.
+$response = array_reverse(array_values($dateMap));
 
 /* Cache Response */
 $output = json_encode([
@@ -333,8 +333,14 @@ ob_clean();
 /* Standard API Response */
 apiResponse(true, "Attendance fetched successfully", $response, 200 );
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
 
     ob_clean();
-    apiResponse(false, $e->getMessage(), null, 500);
+    // The Oracle error goes to the error log (Reports > Application Error Logs),
+    // not to the browser.
+    logOracleError(
+        ["message" => $e->getMessage(), "file" => $e->getFile(), "line" => $e->getLine()],
+        "attendanceLast10Days.php"
+    );
+    apiResponse(false, "Unable to load the attendance.", null, 500);
 }

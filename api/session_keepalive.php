@@ -11,7 +11,12 @@ header('Cache-Control: no-store');
 
 if (empty($_SESSION['emp_code'])) {
     http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Session expired.']);
+    echo json_encode([
+        'status' => false,
+        'message' => 'Session expired.',
+        // "replaced": the account was signed in again elsewhere (config/session.php)
+        'reason' => $_SESSION['ended_reason'] ?? null,
+    ]);
     exit;
 }
 

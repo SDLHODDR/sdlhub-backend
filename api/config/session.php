@@ -85,3 +85,105 @@ if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
         session_start();
     }
 }
+
+/*
+ * One session per user: a new login ends the user's earlier session.
+ * auth.php records the session ID of the latest login per employee; any other
+ * session of that employee is ended on its next request here, and the browser
+ * is told why (X-Session-Ended header, and "reason" in session_check.php).
+ * Stored in files on this server (sessions are per server anyway).
+ */
+if (!function_exists('activeSessionFile')) {
+    function activeSessionFile(string $empCode): string
+    {
+        $dir = rtrim(sys_get_temp_dir(), '/') . '/sdlhub_active_sessions';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        return $dir . '/' . preg_replace('/[^A-Za-z0-9_-]/', '_', $empCode);
+    }
+
+    /** Called after a successful login: this session is now the only valid one. */
+    function setActiveSession(string $empCode, string $sessionId): void
+    {
+        @file_put_contents(activeSessionFile($empCode), $sessionId, LOCK_EX);
+    }
+
+    /** Called on logout: forget the session only if it is still the active one. */
+    function clearActiveSession(string $empCode, string $sessionId): void
+    {
+        $file = activeSessionFile($empCode);
+        if (@file_get_contents($file) === $sessionId) {
+            @unlink($file);
+        }
+    }
+
+    function getActiveSession(string $empCode): ?string
+    {
+        $id = @file_get_contents(activeSessionFile($empCode));
+        return ($id === false || $id === '') ? null : $id;
+    }
+
+    /**
+     * True while that session still belongs to $empCode and has been used within
+     * SESSION_IDLE_TIMEOUT. Reads the PHP session file (save_handler = files);
+     * a missing file, a logged-out or an idle session counts as ended.
+     */
+    function isSessionAlive(string $sessionId, string $empCode): bool
+    {
+        if (!preg_match('/^[A-Za-z0-9,-]{1,128}$/', $sessionId)) {
+            return false;
+        }
+
+        $savePath = (string)(session_save_path() ?: ini_get('session.save_path'));
+        $savePath = substr($savePath, (int)strrpos($savePath, ';')); // "N;/path" form
+        $savePath = ltrim($savePath, ';') ?: sys_get_temp_dir();
+
+        $data = @file_get_contents(rtrim($savePath, '/') . '/sess_' . $sessionId);
+        if ($data === false || $data === '') {
+            return false;
+        }
+
+        // Session data is "key|serialized;..." (session.serialize_handler = php)
+        $code = preg_match('/(?:^|;|})emp_code\|s:\d+:"([^"]*)"/', $data, $m) ? $m[1] : null;
+        if ($code !== $empCode) {
+            return false;
+        }
+
+        $last = preg_match('/(?:^|;|})last_activity\|i:(\d+);/', $data, $m) ? (int)$m[1] : 0;
+        return time() - $last < SESSION_IDLE_TIMEOUT;
+    }
+}
+
+if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
+    $activeSessionId = getActiveSession((string)$_SESSION['emp_code']);
+
+    // No record (e.g. logged in before this check existed): leave the session alone.
+    if ($activeSessionId !== null && !hash_equals($activeSessionId, session_id())) {
+        $replacedEmpCode = (string)$_SESSION['emp_code'];
+        register_shutdown_function(function () use ($replacedEmpCode) {
+            try {
+                require_once __DIR__ . '/logger.php';
+                $conn = $GLOBALS['login_conn'] ?? null;
+                if (!$conn) {
+                    require_once __DIR__ . '/db.php';
+                    $conn = $login_conn ?? null;
+                }
+                recordUserAuthLog($conn, $replacedEmpCode, 'O', SDL_AUTH_APP_ID);
+            } catch (Throwable $e) {
+                error_log('Replaced-session logout log failed: ' . $e->getMessage());
+            }
+        });
+
+        // Continue with a new empty session, so endpoints see "not logged in".
+        $_SESSION = [];
+        session_destroy();
+        session_id(session_create_id());
+        session_start();
+        $_SESSION['ended_reason'] = 'replaced';
+
+        if (!headers_sent()) {
+            header('X-Session-Ended: replaced');
+        }
+    }
+}

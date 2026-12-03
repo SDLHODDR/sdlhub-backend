@@ -35,7 +35,9 @@ if (isset($_SESSION['emp_code'])) {
     ]);
 } else {
     echo json_encode([
-        "logged_in" => false
+        "logged_in" => false,
+        // "replaced": the account was signed in again elsewhere (config/session.php)
+        "reason" => $_SESSION['ended_reason'] ?? null
     ]);
 }
 

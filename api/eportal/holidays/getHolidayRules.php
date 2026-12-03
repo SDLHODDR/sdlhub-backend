@@ -28,12 +28,9 @@ try {
        Get Year Parameter
        ======================== */
 
-    $year = isset($_GET['year']) ? intval($_GET['year']) : date('Y');
-
-    /*
-       Remove this after testing  */
-       $year = 2025;
-   
+    // The year the page shows (it sends ?year=); this year when none is sent.
+    // (A testing line here used to force 2025, so 2026 showed "No rules available".)
+    $year = isset($_GET['year']) ? intval($_GET['year']) : (int)date('Y');
 
     /* ========================
        Get Employee Holiday Group
@@ -76,11 +73,17 @@ try {
 
     foreach ($sqlRaw as $row) {
 
+        // DESCR may be a CLOB: multiRec returns it as a LOB object, not text.
+        $descr = $row['DESCR'];
+        if (is_object($descr) && method_exists($descr, 'load')) {
+            $descr = $descr->load();
+        }
+
         // Remove html wrapper if exists
         $cleanHtml = preg_replace(
             '/<\/?html>/i',
             '',
-            $row['DESCR']
+            (string)$descr
         );
 
         $rules[] = [
