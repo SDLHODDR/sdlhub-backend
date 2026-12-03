@@ -120,6 +120,9 @@ try {
 
     session_regenerate_id(true);
 
+    // EPP year / site are chosen once per login: a new login asks again.
+    unset($_SESSION['epp_context']);
+
     $_SESSION['emp_code'] = $user['EMP_CODE'];
     $_SESSION['name'] = $user['NAME'];
     $_SESSION['last_activity'] = time();
