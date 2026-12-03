@@ -333,8 +333,14 @@ ob_clean();
 /* Standard API Response */
 apiResponse(true, "Attendance fetched successfully", $response, 200 );
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
 
     ob_clean();
-    apiResponse(false, $e->getMessage(), null, 500);
+    // The Oracle error goes to the error log (Reports > Application Error Logs),
+    // not to the browser.
+    logOracleError(
+        ["message" => $e->getMessage(), "file" => $e->getFile(), "line" => $e->getLine()],
+        "attendanceLast10Days.php"
+    );
+    apiResponse(false, "Unable to load the attendance.", null, 500);
 }

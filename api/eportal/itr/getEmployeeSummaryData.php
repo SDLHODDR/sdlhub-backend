@@ -1,7 +1,10 @@
 <?php
 
+// Never print PHP warnings into the response: an HTML warning before the JSON
+// breaks it, and the IT Return page then shows only "Unable to fetch employee summary."
+// Errors are logged (logOracleError) instead.
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
 require_once __DIR__ . "/../../config/session.php";
 require_once __DIR__ . "/../../cors.php";
@@ -470,7 +473,7 @@ function getEmployeeSummaryData(
             "data" => $response
         ];
 
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
 
         // Log the real error; users get a plain message, not the database text.
         if (function_exists("logOracleError")) {

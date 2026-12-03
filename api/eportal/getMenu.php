@@ -13,6 +13,37 @@ require_once __DIR__ . "/../config/utils.php";
 header("Content-Type: application/json");
 
 /* ===========================================
+   OLD EPORTAL PAGE -> SDL HUB ROUTE
+   EPT_SUBMENU.PROG_URL may still hold the old ePortal page name (e.g. on the
+   live DB, which cannot be changed). Those pages exist in SDL Hub under new
+   routes; values already in "eportal/..." form, and old pages not yet built
+   in SDL Hub, are returned unchanged.
+=========================================== */
+
+function menuRoute(?string $progUrl): string
+{
+    static $oldPages = [
+        'dashboard.php'           => 'eportal/dashboard',
+        'profile.php'             => 'eportal/my-profile',
+        'leave.php'               => 'eportal/leave',
+        'attendance_info.php'     => 'eportal/attendance-info',
+        'holid_cal.php'           => 'eportal/holiday-calendar',
+        'policies.php'            => 'eportal/policies',
+        'document_management.php' => 'eportal/my-documents',
+        'it_return.php'           => 'eportal/it-return',
+        'it_12b.php'              => 'eportal/download-itr',
+        'emp_profile.php'         => 'eportal/profile-maintenance',
+        'emp_access.php'          => 'eportal/employee-access',
+        'ticket_booking_req.php'  => 'eportal/ticket-booking-req',
+        'gatepass.php'            => 'eportal/gatepass',
+        'conf_room_req.php'       => 'eportal/conference-room',
+    ];
+
+    $url = trim((string)$progUrl);
+    return $oldPages[strtolower($url)] ?? $url;
+}
+
+/* ===========================================
    DATABASE CONNECTION
 =========================================== */
 
@@ -98,7 +129,7 @@ try {
             $children[] = [
                 "id"    => (int)$sub["ID"],
                 "label" => $sub["LABEL"],
-                "route" => $sub["PROG_URL"]
+                "route" => menuRoute($sub["PROG_URL"])
             ];
         }
 
