@@ -48,7 +48,18 @@ try {
     ");
 
     if (empty($employee["ID"])) {
-        apiResponse(false, "Employee not found.", null, 404);
+        // Not in the payroll employee master (EPT_BCS_EMPLOYEE), e.g. not yet created in EPP:
+        // show the widget empty instead of an error popup on every dashboard load.
+        apiResponse(true, "No payroll record for this employee.", [
+            "summary" => [
+                ["category" => "Work", "value" => 0],
+                ["category" => "Week Off", "value" => 0],
+                ["category" => "Holidays", "value" => 0],
+                ["category" => "Leave", "value" => 0]
+            ],
+            "duration" => date("M-Y", strtotime("first day of january this year")) . " To " . date("M-Y"),
+            "avgWorkHrs" => 0
+        ]);
     }
 
     /*
