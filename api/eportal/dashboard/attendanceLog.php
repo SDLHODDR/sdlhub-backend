@@ -77,7 +77,13 @@ try {
     ");
 
     if (empty($employee)) {
-        apiResponse(false, "Profile not found.", null, 404);
+        // Not in the payroll employee master (EPT_BCS_EMPLOYEE), e.g. not yet created in EPP:
+        // show the widget empty instead of an error popup on every dashboard load.
+        apiResponse(true, "No payroll record for this employee.", [
+            "date" => $date,
+            "records" => [],
+            "summary" => ["byLocation" => [], "totalOfficeTime" => "00h 00m"]
+        ]);
     }
 
     $empId = $employee["ID"];
