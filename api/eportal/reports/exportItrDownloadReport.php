@@ -10,6 +10,7 @@ require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/db.php";
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/itrDownloadReportCommon.php";
 
 require_once __DIR__ . "/../../../vendor/autoload.php";
 
@@ -61,7 +62,7 @@ try {
 
     if (!empty($empCode)) {
         $where .= "
-            AND EMP_CODE = :emp_code
+            AND (EMP_CODE = :emp_code OR TARGET_EMP_CODE = :emp_code)
         ";
     }
 
@@ -92,25 +93,25 @@ try {
     */
 
     $sql = "
-
         SELECT
-            EMP_CODE,
-            DOWNLOAD_TYPE,
-            TARGET_EMP_CODE,
-            FINANCIAL_YEAR,
-            FILE_NAME,
-            FILE_SIZE_MB,
-            IP_ADDRESS,
-            BROWSER_NAME,
-            STATUS,
-            REMARKS,
-            TO_CHAR(
-                DOWNLOAD_TIME,
-                'dd-Mon-yyyy HH24:MI:SS'
-            ) DOWNLOAD_TIME
-        FROM EPT_ITR_DOWNLOAD_LOG
-        $where
-        ORDER BY DOWNLOAD_TIME DESC
+            L.EMP_CODE,
+            TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) EMP_NAME,
+            L.DOWNLOAD_CATEGORY,
+            L.DOWNLOAD_TYPE,
+            L.TARGET_EMP_CODE,
+            TRIM(T.EMP_FNAME || ' ' || T.EMP_LNAME) TARGET_EMP_NAME,
+            L.FINANCIAL_YEAR,
+            L.FILE_NAME,
+            L.FILE_SIZE_MB,
+            L.IP_ADDRESS,
+            L.BROWSER_NAME,
+            L.STATUS,
+            L.REMARKS,
+            TO_CHAR(L.DOWNLOAD_TIME, 'dd-Mon-yyyy HH24:MI:SS') DOWNLOAD_TIME
+        FROM (SELECT * FROM EPT_ITR_DOWNLOAD_LOG $where) L
+        LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = L.EMP_CODE
+        LEFT JOIN EPT_BCS_EMPLOYEE T ON T.EMP_CODE = L.TARGET_EMP_CODE
+        ORDER BY L.DOWNLOAD_TIME DESC
     ";
 
     $stmt = oci_parse($con, $sql);
@@ -124,7 +125,19 @@ try {
         $toDate
     );
 
-    oci_execute($stmt);
+    if (!oci_execute($stmt)) {
+        $e = oci_error($stmt);
+        throw new Exception($e["message"] ?? "Query failed");
+    }
+
+    // Nothing matches the filters: say so instead of sending an empty sheet.
+    $row = oci_fetch_assoc($stmt);
+    if (!$row) {
+        if (ob_get_length()) {
+            ob_end_clean();
+        }
+        apiResponse(true, "No download records found for the selected filters.", ["action" => "none"]);
+    }
 
     /*
     =========================================
@@ -135,9 +148,13 @@ try {
     $spreadsheet = new Spreadsheet();
     $sheet = $spreadsheet->getActiveSheet();
     $headers = [
+        "Download Time",
         "Employee Code",
+        "Employee Name",
+        "Category",
         "Download Type",
         "Target Employee",
+        "Target Employee Name",
         "Financial Year",
         "File Name",
         "File Size MB",
@@ -145,21 +162,23 @@ try {
         "Browser",
         "Status",
         "Remarks",
-        "Download Time",
     ];
 
-    foreach ($headers as $index => $header) {
-        $sheet->setCellValueByColumnAndRow($index + 1, 1, $header);
-    }
+    // setCellValueByColumnAndRow() was removed in PhpSpreadsheet 2+.
+    $sheet->fromArray($headers, null, "A1");
 
     $rowNo = 2;
 
-    while ($row = oci_fetch_assoc($stmt)) {
+    do {
         $sheet->fromArray(
             [
+                $row["DOWNLOAD_TIME"],
                 $row["EMP_CODE"],
-                $row["DOWNLOAD_TYPE"],
+                $row["EMP_NAME"],
+                ($row["DOWNLOAD_CATEGORY"] ?? "") === "declaration" ? "ITR Declaration" : "ITR Documents",
+                $row["DOWNLOAD_TYPE"] === "all" ? "All Employees" : ($row["DOWNLOAD_TYPE"] === "single" ? "Single Employee" : $row["DOWNLOAD_TYPE"]),
                 $row["TARGET_EMP_CODE"],
+                $row["TARGET_EMP_NAME"],
                 $row["FINANCIAL_YEAR"],
                 $row["FILE_NAME"],
                 $row["FILE_SIZE_MB"],
@@ -167,20 +186,27 @@ try {
                 $row["BROWSER_NAME"],
                 $row["STATUS"],
                 $row["REMARKS"],
-                $row["DOWNLOAD_TIME"],
             ],
             null,
             "A" . $rowNo
         );
 
         $rowNo++;
-    }
+    } while ($row = oci_fetch_assoc($stmt));
 
     /*
     =========================================
     DOWNLOAD FILE
     =========================================
     */
+
+    // Bold header, readable column widths, header row stays visible.
+    $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+    $sheet->getStyle("A1:{$lastCol}1")->getFont()->setBold(true);
+    $sheet->freezePane("A2");
+    for ($c = 1; $c <= count($headers); $c++) {
+        $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c))->setAutoSize(true);
+    }
 
     $fileName = "ITR_Download_Report_" . date("Ymd_His") . ".xlsx";
 

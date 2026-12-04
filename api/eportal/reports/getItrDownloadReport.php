@@ -10,6 +10,7 @@ $con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/itrDownloadReportCommon.php";
 
 header("Content-Type: application/json");
 
@@ -56,7 +57,7 @@ try {
 
     if (!empty($empCode)) {
         $where .= "
-            AND EMP_CODE = :emp_code
+            AND (EMP_CODE = :emp_code OR TARGET_EMP_CODE = :emp_code)
         ";
     }
 
@@ -129,28 +130,31 @@ try {
     =========================================
     */
 
+    // Names from EPT_BCS_EMPLOYEE (both the downloader and the target employee).
+    // The filters apply to the log in the inner query, so their column names
+    // stay unambiguous. Sorted on the real timestamp, not its text.
     $sql = "
-
         SELECT
-            LOG_ID,
-            EMP_CODE,
-            DOWNLOAD_TYPE,
-            TARGET_EMP_CODE,
-            FINANCIAL_YEAR,
-            FILE_NAME,
-            FILE_SIZE_MB,
-            IP_ADDRESS,
-            USER_AGENT,
-            BROWSER_NAME,
-            STATUS,
-            REMARKS,
-            TO_CHAR(
-                DOWNLOAD_TIME,
-                'DD-Mon-YYYY HH24:MI:SS'
-            ) DOWNLOAD_TIME
-        FROM EPT_ITR_DOWNLOAD_LOG
-        $where
-        ORDER BY DOWNLOAD_TIME DESC
+            L.LOG_ID,
+            L.EMP_CODE,
+            TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) EMP_NAME,
+            L.DOWNLOAD_CATEGORY,
+            L.DOWNLOAD_TYPE,
+            L.TARGET_EMP_CODE,
+            TRIM(T.EMP_FNAME || ' ' || T.EMP_LNAME) TARGET_EMP_NAME,
+            L.FINANCIAL_YEAR,
+            L.FILE_NAME,
+            L.FILE_SIZE_MB,
+            L.IP_ADDRESS,
+            L.BROWSER_NAME,
+            L.STATUS,
+            L.REMARKS,
+            TO_CHAR(L.DOWNLOAD_TIME, 'DD-Mon-YYYY HH24:MI:SS') DOWNLOAD_TIME,
+            TO_CHAR(L.DOWNLOAD_TIME, 'YYYY-MM-DD HH24:MI:SS') DOWNLOAD_TS
+        FROM (SELECT * FROM EPT_ITR_DOWNLOAD_LOG $where) L
+        LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = L.EMP_CODE
+        LEFT JOIN EPT_BCS_EMPLOYEE T ON T.EMP_CODE = L.TARGET_EMP_CODE
+        ORDER BY L.DOWNLOAD_TIME DESC
     ";
 
     $stmt = oci_parse($con, $sql);
@@ -164,7 +168,10 @@ try {
         $toDate
     );
 
-    oci_execute($stmt);
+    if (!oci_execute($stmt)) {
+        $e = oci_error($stmt);
+        throw new Exception($e["message"] ?? "Query failed");
+    }
 
     $data = [];
 
@@ -200,39 +207,4 @@ try {
     logOracleError($e);
 
     apiResponse(false, "Unable to fetch ITR download logs", null, 500);
-}
-
-/*
-=========================================
-COMMON BIND FUNCTION
-=========================================
-*/
-
-function bindFilters(
-    $stmt,
-    $financialYear,
-    $empCode,
-    $downloadType,
-    $fromDate,
-    $toDate
-) {
-    if (!empty($financialYear)) {
-        oci_bind_by_name($stmt, ":financial_year", $financialYear);
-    }
-
-    if (!empty($empCode)) {
-        oci_bind_by_name($stmt, ":emp_code", $empCode);
-    }
-
-    if (!empty($downloadType)) {
-        oci_bind_by_name($stmt, ":download_type", $downloadType);
-    }
-
-    if (!empty($fromDate)) {
-        oci_bind_by_name($stmt, ":from_date", $fromDate);
-    }
-
-    if (!empty($toDate)) {
-        oci_bind_by_name($stmt, ":to_date", $toDate);
-    }
 }

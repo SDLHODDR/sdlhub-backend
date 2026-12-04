@@ -74,9 +74,10 @@ try {
             "docType"    => $doc["DOCTYP_CODE"],
             "docDesc"    => $doc["DOCTYP_DESC"],
             "docDate"    => $doc["CHG_ON"],
-            "previewUrl" => !empty($doc["DOC_PATH"])
-                ? rtrim($_ENV["PUBLIC_PATH"], "/") . "/" . ltrim($doc["DOC_PATH"], "/")
-                : null
+            // Opened through viewMyDocument.php?id= (own documents only; this
+            // server, else the legacy HRMS server). PUBLIC_PATH was a disk path,
+            // not a URL, so the old preview link could never load.
+            "hasFile"    => !empty($doc["DOC_PATH"])
         ];
     }
 

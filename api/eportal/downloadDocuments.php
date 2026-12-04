@@ -86,6 +86,13 @@ ALL EMPLOYEES - BACKGROUND JOB
 
 if ($type === "all") {
 
+    // Nothing for this year: tell the user now rather than queue a job that
+    // would never send a link.
+    $fyFolder = INCOME_TAX_PATH . "/" . $financialYear;
+    if (!is_dir($fyFolder) || !folderHasFiles($fyFolder)) {
+        noDocumentsResponse("No ITR documents are available for FY {$financialYear}.");
+    }
+
     $jobId = createDocumentDownloadJob(
         $con,
         $financialYear,

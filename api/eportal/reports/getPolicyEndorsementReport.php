@@ -76,13 +76,11 @@ try {
 
             ) AS TARGET_EMPLOYEES,
             (
-                SELECT COUNT(
-                    DISTINCT CASE
-                        WHEN NVL(A.ACCEPTED_FLAG,'N') = 'Y'
-                        THEN E.EMP_CODE
-                    END
-                )
-
+                -- Accepted = targeted active employees with an accepted log row.
+                -- EXISTS instead of LEFT JOIN ... ON A.POLICY_ID = P.POLI_ID:
+                -- Oracle rejects the outer P inside a join ON clause here
+                -- (ORA-00904 P.POLI_ID invalid identifier), which left the report empty.
+                SELECT COUNT(DISTINCT E.EMP_CODE)
                 FROM (
                     SELECT *
                     FROM (
@@ -96,30 +94,28 @@ try {
                     )
                     WHERE RN = 1
                 ) H
-
                 JOIN EPT_BCS_EMPLOYEE E
                     ON E.EMP_CODE = H.EMP_CODE
-
-                LEFT JOIN EPT_USER_POLICY_VIEW_LOG A
-                    ON A.EMP_CODE = E.EMP_CODE
-                   AND A.POLICY_ID = P.POLI_ID
-
                 WHERE E.STATUS='A'
-
                 AND EXISTS (
                     SELECT 1
                     FROM EPT_HR_POLICY_DIVSN D
                     WHERE D.POLICY_ID = P.POLI_ID
                     AND D.DIVSN_ID = H.DIVSN_ID
                 )
-
                 AND EXISTS (
                     SELECT 1
                     FROM EPT_HR_POLICY_DEPT DP
                     WHERE DP.POLICY_ID = P.POLI_ID
                     AND DP.DEPT_ID = H.DEPT_ID
                 )
-
+                AND EXISTS (
+                    SELECT 1
+                    FROM EPT_USER_POLICY_VIEW_LOG A
+                    WHERE A.EMP_CODE = E.EMP_CODE
+                    AND A.POLICY_ID = P.POLI_ID
+                    AND NVL(A.ACCEPTED_FLAG,'N') = 'Y'
+                )
             ) AS ACCEPTED_COUNT
 
         FROM EPT_HR_POLICY P
@@ -134,7 +130,10 @@ try {
         $sql___func___con,
         $sql
     );
-    oci_execute($stmt);
+    if (!oci_execute($stmt)) {
+        $e = oci_error($stmt);
+        throw new Exception($e["message"] ?? "Policy report query failed");
+    }
 
     $data = [];
 

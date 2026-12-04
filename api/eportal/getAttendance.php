@@ -101,6 +101,12 @@ function secondsToTime($seconds) {
            str_pad($m, 2, '0', STR_PAD_LEFT);
 }
 
+// HH:MM:SS, as the old ePortal shows In / Out / Late / Early / Extra.
+function secondsToHms($seconds) {
+    if ($seconds <= 0) return null;
+    return sprintf('%02d:%02d:%02d', floor($seconds / 3600), floor(($seconds % 3600) / 60), $seconds % 60);
+}
+
 function normalizeKeys($arr) {
     return $arr ? array_change_key_case($arr, CASE_UPPER) : [];
 }
@@ -170,8 +176,8 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
     /* ===== Attendance ===== */
     $att = normalizeKeys(singRec("
         SELECT 
-            to_char(in_time,'HH24:MI') IN_TIME,
-            to_char(out_time,'HH24:MI') OUT_TIME,
+            to_char(in_time,'HH24:MI:SS') IN_TIME,
+            to_char(out_time,'HH24:MI:SS') OUT_TIME,
             to_char(in_time,'DD-Mon-YYYY HH24:MI:SS') IN_DT,
             to_char(out_time,'DD-Mon-YYYY HH24:MI:SS') OUT_DT,
             WORK_HOUR
@@ -231,17 +237,19 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
     }
 
     /* ===== Late ===== */
+    // As the old ePortal (myspace/attendance_info.php) shows it: any punch-in after
+    // the shift start is late, by (in time - shift start), and counts as a late day.
+    // The old page meant to allow GRACE_HRS, but it compares "HHMM" with "HHMMSS"
+    // ("0930" < "091238"), so in practice the grace never applies. Matched here;
+    // only a punch before the shift start is not late.
     $late = null;
     if (!empty($att['IN_TIME']) && !empty($shift['START_TIME'])) {
 
         $shiftStart = strtotime($dateYmd . ' ' . $shift['START_TIME']);
-        $inTime     = strtotime($dateYmd . ' ' . $att['IN_TIME']);
+        $inTime     = strtotime($dateYmd . ' ' . $att['IN_TIME']);   // to the second
 
-        list($gH, $gM) = explode(":", $shift['GRACE_HRS']);
-        $graceEnd = strtotime("+{$gH} hours +{$gM} minutes", $shiftStart);
-
-        if ($inTime > $graceEnd) {
-            $late = secondsToTime($inTime - $shiftStart);
+        if ($inTime > $shiftStart) {
+            $late = secondsToHms($inTime - $shiftStart);
             $summary['lateDays']++;
         }
     }
@@ -254,7 +262,7 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
         $shiftEnd = strtotime($dateYmd . ' ' . $shift['END_TIME']);
 
         if ($outTime < $shiftEnd) {
-            $early = secondsToTime($shiftEnd - $outTime);
+            $early = secondsToHms($shiftEnd - $outTime);
         }
     }
 
@@ -264,7 +272,7 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
     $fullSec = timeToSeconds($shift['FDAY_HRS']);
 
     if ($workSec > $fullSec) {
-        $extra = secondsToTime($workSec - $fullSec);
+        $extra = secondsToHms($workSec - $fullSec);
     }
 
     /* ===== Status ===== */
@@ -297,6 +305,12 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
     } else {
         $summary['absent']++;
     }
+
+    /* ===== Leave / Week Off / Holiday column ===== */
+    $leaveWoHol = '';
+    if ($status === 'L')      $leaveWoHol = $leave['LVE_CODE'] ?? 'L';
+    elseif ($status === 'W')  $leaveWoHol = 'W';
+    elseif ($status === 'H')  $leaveWoHol = $hol['HOL_TYPE'] ?? 'H';
 
     /* ===== Tour ===== */
     $tour = '';
@@ -337,6 +351,7 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
         "late" => $late,
         "early" => $early,
         "status" => $status,
+        "leaveWoHol" => $leaveWoHol,
         "tour" => $tour,
         "workHr" => $workHr,
         "onDesk" => $onDesk['TM'] ?? '00:00',

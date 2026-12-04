@@ -177,6 +177,18 @@ try {
         exit;
     }
 
+    // The Oracle directory EPORTAL_LOG_DIR is missing, not granted to this
+    // schema, or points to a folder that does not exist on the DB server.
+    // A setup problem, not a code one: say what to fix.
+    if ((int)$nval !== 0 && trim((string)$vval) === "Invalid Path") {
+
+        throw new Exception(
+            "The error log folder is not set up on the database server "
+            . "(Oracle directory EPORTAL_LOG_DIR is missing or not granted). Please contact the DBA.",
+            422   // known setup problem: sent as a normal reply so the page can show it
+        );
+    }
+
     if ((int)$nval !== 0) {
 
         throw new Exception(
@@ -498,7 +510,7 @@ try {
 }
 catch (Throwable $e) {
 
-    http_response_code(500);
+    http_response_code($e->getCode() === 422 ? 200 : 500);
 
     $response = [
         "status"  => false,

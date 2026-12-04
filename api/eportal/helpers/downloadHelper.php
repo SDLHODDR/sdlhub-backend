@@ -149,6 +149,26 @@ function getDirectoryFiles(
 PROCESS DOCUMENT DOWNLOAD
 =====================================================
 */
+/** Nothing to download: a message for the user, not an error. */
+function noDocumentsResponse(string $message): void
+{
+    apiResponse(true, $message, ["action" => "none"]);
+    exit;
+}
+
+/** True when the folder (or a sub-folder) holds at least one file. */
+function folderHasFiles(string $dir): bool
+{
+    foreach (new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)
+    ) as $f) {
+        if ($f->isFile()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function processDocumentDownload(
     ZipArchive $zip,
     string $financialYear,
@@ -170,8 +190,10 @@ function processDocumentDownload(
 			$empCode
 		);
        
-        if (!is_dir($empFolder)) {           
-            responseError("Employee folder not found.");
+        // No folder = nothing uploaded for this employee yet: information for
+        // the user, not an error (status true, action "none").
+        if (!is_dir($empFolder) || !folderHasFiles($empFolder)) {
+            noDocumentsResponse("No ITR documents are available for employee {$empCode} for FY {$financialYear}.");
         }
               
        foreach(getDirectoryFiles($empFolder) as $file){
@@ -207,8 +229,8 @@ function processDocumentDownload(
 		$financialYear
 	);
 
-    if (!is_dir($fyFolder)) {
-        responseError("Financial year folder not found.");
+    if (!is_dir($fyFolder) || !folderHasFiles($fyFolder)) {
+        noDocumentsResponse("No ITR documents are available for FY {$financialYear}.");
     }
 
     foreach(getDirectoryFiles($fyFolder) as $file){
