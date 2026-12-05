@@ -143,9 +143,8 @@ try {
 
     session_regenerate_id(true);
 
-    // This session is now the user's only valid one (see config/session.php).
-    setActiveSession((string)$user['EMP_CODE'], session_id());
-    unset($_SESSION['ended_reason']);
+    // EPP year / site are chosen once per login: a new login asks again.
+    unset($_SESSION['epp_context']);
 
     $_SESSION['emp_code'] = $user['EMP_CODE'];
     $_SESSION['name'] = $user['NAME'];

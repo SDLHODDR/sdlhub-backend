@@ -159,6 +159,16 @@ while ($row = oci_fetch_assoc($stmt))
     }
 }
 
+// Plain arrays in display order (objects keyed by numeric IDs would be re-ordered by ID in JS).
+foreach ($modules as &$module) {
+    foreach ($module['menus'] as &$menu) {
+        $menu['submenus'] = array_values($menu['submenus']);
+    }
+    unset($menu);
+    $module['menus'] = array_values($module['menus']);
+}
+unset($module);
+
 echo json_encode([
     'status' => true,
     'data' => array_values($modules)
