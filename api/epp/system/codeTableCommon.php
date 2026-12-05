@@ -9,6 +9,13 @@
  *   tranref    Transaction Reference (old tran_ref.php) BCS_TRAN_REF, key TRAN_REF
  *   distorder  Dist Order A/c Inst (old distorder_type.php, "Distribution Order Type")
  *                                                 BCS_DISTORDER_TYPE, key ID (automatic)
+ *   finent     Companies (old finent.php, "Company Maintenance")  BCS_FINENT, key FIN_ENTITY
+ *   site       Sites (old site.php, "Site Maintenance")           BCS_SITE,   key SITE_CODE
+ *
+ * Field options beyond type / required: section (heading the field sits under), wide (a
+ * double-width box), keepCase (saved as typed, not in capitals), format (pin: digits only;
+ * email: one address), readonly (shown, never saved). Columns that aren't on the form are
+ * left as they are on update (the old pages blanked some of them).
  *
  * As before: values are saved in capitals; records aren't deleted; the change date / user
  * columns record the change. A typed key (code) is set when adding and can't change; an
@@ -126,6 +133,66 @@ const EPP_CT_CONFIG = [
             ['col' => 'CHG_SITE',       'label' => 'Change Site',       'type' => 'select', 'required' => false, 'options' => 'yesNo'],
         ],
     ],
+    'finent' => [
+        'title'     => 'Company',
+        'proc'      => ['finent.php', 'edit_finent.php'],
+        'table'     => 'BCS_FINENT',
+        'key'       => 'FIN_ENTITY',
+        'keyLabel'  => 'Company Code',
+        'newStatus' => 'A',
+        // Set once when adding (as before): the short name from the code, the start date today.
+        // The old page also reset the start date and the status on every update: not any more.
+        'insertFromCode' => ['SH_DESCR'],
+        'insertSysdate'  => ['DATE_START'],
+        'fields'    => [
+            ['col' => 'DESCR',      'label' => 'Company Name', 'type' => 'text',   'required' => true,  'section' => 'General Information', 'wide' => true],
+            ['col' => 'CURR_CODE',  'label' => 'Currency',     'type' => 'select', 'required' => true,  'section' => 'General Information', 'options' => 'currency'],
+            ['col' => 'CIN_NO',     'label' => 'CIN No',       'type' => 'text',   'required' => false, 'section' => 'General Information'],
+            ['col' => 'ADDR1',      'label' => 'Address 1',    'type' => 'text',   'required' => true,  'section' => 'Address'],
+            ['col' => 'ADDR2',      'label' => 'Address 2',    'type' => 'text',   'required' => true,  'section' => 'Address'],
+            ['col' => 'CITY',       'label' => 'City',         'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'PIN',        'label' => 'Pincode',      'type' => 'text',   'required' => false, 'section' => 'Address', 'format' => 'pin'],
+            ['col' => 'STATE_CODE', 'label' => 'State',        'type' => 'select', 'required' => false, 'section' => 'Address', 'options' => 'state'],
+            ['col' => 'TELE1',      'label' => 'Telephone 1',  'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'TELE2',      'label' => 'Telephone 2',  'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'TELE3',      'label' => 'Telephone 3',  'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'FAX',        'label' => 'Fax',          'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'WEB_SITE',   'label' => 'Website',      'type' => 'text',   'required' => false, 'section' => 'Address', 'wide' => true, 'keepCase' => true],
+            // The logo file sits on the old EPP server (assets/comp logo/<code>.jpg): shown, not uploaded here.
+            ['col' => 'LOGO_URL',   'label' => 'Logo',         'type' => 'text',   'required' => false, 'section' => 'Address', 'readonly' => true],
+        ],
+    ],
+    'site' => [
+        'title'     => 'Site',
+        'proc'      => ['site.php', 'edit_site.php'],
+        'table'     => 'BCS_SITE',
+        'key'       => 'SITE_CODE',
+        'keyLabel'  => 'Site Code',
+        'newStatus' => 'A',
+        // The old page blanked MODEM, STAN_CODE, CASH_CODE, HOL_TBLNO, UDF1/2, CHG_TERM, SH_DESCR and
+        // SITE_CODE_ACCT on every save (they aren't on the form) and set the status back to A: both are kept now.
+        'fields'    => [
+            ['col' => 'DESCR',          'label' => 'Description',        'type' => 'text',   'required' => true,  'section' => 'General Information', 'wide' => true],
+            ['col' => 'SITE_TYPE',      'label' => 'Site Type',          'type' => 'select', 'required' => true,  'section' => 'General Information', 'options' => 'siteType'],
+            ['col' => 'FIN_ENTITY',     'label' => 'Company',            'type' => 'select', 'required' => true,  'section' => 'General Information', 'options' => 'finent', 'wide' => true],
+            ['col' => 'DOC_PREFIX',     'label' => 'Document Prefix',    'type' => 'text',   'required' => true,  'section' => 'General Information'],
+            ['col' => 'PAY_TABLE',      'label' => 'Pay Table',          'type' => 'select', 'required' => false, 'section' => 'General Information', 'options' => 'payTable'],
+            ['col' => 'SITE_CODE_CONS', 'label' => 'Consolidation Site', 'type' => 'select', 'required' => true,  'section' => 'General Information', 'options' => 'consSite'],
+            ['col' => 'ADD1',           'label' => 'Address 1',          'type' => 'text',   'required' => true,  'section' => 'Address'],
+            ['col' => 'ADD2',           'label' => 'Address 2',          'type' => 'text',   'required' => true,  'section' => 'Address'],
+            ['col' => 'ADD3',           'label' => 'Address 3',          'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'CITY',           'label' => 'City',               'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'PIN',            'label' => 'Pincode',            'type' => 'text',   'required' => false, 'section' => 'Address', 'format' => 'pin'],
+            ['col' => 'STATE_CODE',     'label' => 'State',              'type' => 'select', 'required' => true,  'section' => 'Address', 'options' => 'state'],
+            ['col' => 'AREA_CODE',      'label' => 'GST State',          'type' => 'select', 'required' => true,  'section' => 'Address', 'options' => 'gstState'],
+            ['col' => 'GEO_LOC',        'label' => 'Zone',               'type' => 'select', 'required' => false, 'section' => 'Address', 'options' => 'zone'],
+            ['col' => 'TELE1',          'label' => 'Telephone 1',        'type' => 'text',   'required' => true,  'section' => 'Address'],
+            ['col' => 'TELE2',          'label' => 'Telephone 2',        'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'TELE3',          'label' => 'Telephone 3',        'type' => 'text',   'required' => false, 'section' => 'Address'],
+            ['col' => 'EMAIL_ADDR',     'label' => 'Email Address',      'type' => 'text',   'required' => false, 'section' => 'Address', 'keepCase' => true, 'format' => 'email'],
+            ['col' => 'FAX',            'label' => 'Fax',                'type' => 'text',   'required' => false, 'section' => 'Address'],
+        ],
+    ],
 ];
 
 /** The kind the request names; 400 when unknown, 403 without the screen. Returns its config. */
@@ -137,7 +204,7 @@ function eppCtKind($kind, string $empCode): array
     }
     $cfg = EPP_CT_CONFIG[$kind] + [
         'kind' => $kind, 'autoKey' => false, 'listCols' => null,
-        'chgOn' => 'CHG_ON', 'chgBy' => 'CHG_BY', 'newStatus' => 'A', 'insertFromCode' => [],
+        'chgOn' => 'CHG_ON', 'chgBy' => 'CHG_BY', 'newStatus' => 'A', 'insertFromCode' => [], 'insertSysdate' => [],
     ];
 
     // The screen's menu proc (or any of them, when more than one name is possible).
@@ -187,7 +254,7 @@ function eppCtWithColumns(array $cfg): array
         if (!$c) {
             continue;
         }
-        $f['required'] = $f['required'] || $c['NULLABLE'] === 'N';
+        $f['required'] = empty($f['readonly']) && ($f['required'] || $c['NULLABLE'] === 'N');
         $f['max'] = (int)$c['CHAR_LENGTH'] ?: null;
         if ($f['type'] === 'number') {
             $f['digits'] = (int)$c['DATA_PRECISION'] ?: ($f['digits'] ?? 10);
@@ -206,6 +273,7 @@ function eppCtWithColumns(array $cfg): array
     }
     $cfg['fields'] = $fields;
     $cfg['insertFromCode'] = array_values(array_filter($cfg['insertFromCode'], fn($c) => isset($cols[$c])));
+    $cfg['insertSysdate'] = array_values(array_filter($cfg['insertSysdate'], fn($c) => isset($cols[$c])));
 
     // List label: the configured columns that exist (else the key and DESCR).
     $listCols = array_values(array_filter($cfg['listCols'] ?? [], fn($c) => isset($cols[$c])));
@@ -300,6 +368,31 @@ function eppCtOptions(array $cfg): array
             case 'yesNo':
                 $rows = [['V' => 'Y', 'D' => 'Yes'], ['V' => 'N', 'D' => 'No']];
                 break;
+            case 'finent':
+                $rows = multiRec("SELECT FIN_ENTITY AS V, DESCR AS D FROM BCS_FINENT WHERE STATUS = 'A' ORDER BY DESCR");
+                break;
+            case 'siteType':
+                $rows = [['V' => 'B', 'D' => 'Branch'], ['V' => 'D', 'D' => 'DD'], ['V' => 'F', 'D' => 'Factory'],
+                         ['V' => 'H', 'D' => 'Head Office'], ['V' => 'M', 'D' => 'MM']];
+                break;
+            case 'zone':
+                $rows = [['V' => 'E', 'D' => 'East'], ['V' => 'W', 'D' => 'West'], ['V' => 'S', 'D' => 'South'], ['V' => 'N', 'D' => 'North']];
+                break;
+            case 'payTable':
+                $rows = multiRec("SELECT PTAB_CODE AS V, PTAB_DESC AS D FROM BCS_PAY_TABLE ORDER BY PTAB_CODE");
+                break;
+            case 'gstState':
+                $rows = multiRec("SELECT GSTAT_CODE AS V, GSTAT_DESC AS D FROM BCS_GST_STATES ORDER BY GSTAT_DESC");
+                break;
+            case 'consSite':
+                // As before: the sites of the login's company (all active sites when it isn't known).
+                $finEntity = eppCtFinEntity();
+                $rows = multiRec(
+                    "SELECT SITE_CODE AS V, DESCR AS D FROM BCS_SITE"
+                        . ($finEntity !== '' ? " WHERE FIN_ENTITY = :p_fin" : " WHERE STATUS = 'A'") . " ORDER BY SITE_CODE",
+                    $finEntity !== '' ? [':p_fin' => $finEntity] : []
+                );
+                break;
             default:
                 $rows = [];
         }
@@ -389,6 +482,11 @@ function eppCtPublic(array $cfg): array
             'max'      => $f['max'],
             'scale'    => $f['scale'] ?? null,
             'options'  => $f['options'] ?? null,
+            'section'  => $f['section'] ?? null,
+            'wide'     => !empty($f['wide']),
+            'keepCase' => !empty($f['keepCase']),
+            'format'   => $f['format'] ?? null,
+            'readonly' => !empty($f['readonly']),
         ], $cfg['fields']),
     ];
 }

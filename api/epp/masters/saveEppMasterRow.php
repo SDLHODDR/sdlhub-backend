@@ -5,7 +5,8 @@
  * Response: { id, [code,] description }
  *
  * Masters ("master"): the description is saved as typed (trimmed); the same description
- * twice in one master (ignoring case and spaces) is refused.
+ * twice in one master (ignoring case and spaces) is refused. Entries can only be added:
+ * changing an existing one is refused.
  * Master Code ("code"): code and description are saved in capitals (as before); the code
  * is required when adding, must be new in that table, and can't be changed afterwards.
  */
@@ -29,6 +30,9 @@ try {
 
     $id = trim((string)($data['id'] ?? ''));
     $isNew = $id === '';
+    if (!$isNew && $kind === 'master') {
+        apiResponse(false, "Master entries can't be changed once added.", null, 403);
+    }
     $clean = fn($v) => trim(preg_replace('/\s+/u', ' ', (string)$v));
     $description = $clean($data['description'] ?? '');
     $code = $hasCode ? $clean($data['code'] ?? '') : '';
