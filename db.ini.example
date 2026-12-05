@@ -1,4 +1,4 @@
-; SDL Hub database logins. Copy to /etc/sdlhub/db.ini (outside the web root) and fill in the passwords:
+; SDL Hub server config: database logins, SMS gateway, OTP switch. Copy to /etc/sdlhub/db.ini (outside the web root) and fill in the passwords:
 ;   sudo mkdir -p /etc/sdlhub
 ;   sudo cp db.ini.example /etc/sdlhub/db.ini
 ;   sudo nano /etc/sdlhub/db.ini
@@ -31,3 +31,18 @@ conn = 192.168.20.150:1521/ora19csdl
 user = teamsdl
 pass = "CHANGE_ME"
 conn = 192.168.20.150:1521/ora19csdl
+
+; SMS gateway (cell24x7, DLT). Used for Careers and ePortal OTPs (api/config/sms.php).
+[sms]
+url = https://sms.cell24x7.com:1111/mspProducerM/sendSMS
+user = CHANGE_ME
+pass = "CHANGE_ME"
+sender = AyHelp
+; DLT template ID of the ePortal contact change OTP (fill in once registered; empty = SMS OTP off).
+; Registered text: Your OTP to update your contact details on SDL ePortal is {#var#}. It is valid for 10 minutes. Do not share it with anyone. -teamSDL
+tpl_contact_otp =
+
+; OTPs. debug = 1 ONLY on a development machine: OTPs are then not sent by SMS or
+; email but returned to the browser. Must be 0 (or left out) on every real server.
+[otp]
+debug = 0
