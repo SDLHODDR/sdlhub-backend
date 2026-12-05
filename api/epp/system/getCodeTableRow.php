@@ -1,7 +1,7 @@
 <?php
 /*
  * Code table screens: one record.
- * Request:  GET ?kind=state|station|country|currency|tranref|distorder&code=   (the code exactly as listed)
+ * Request:  GET ?kind=state|station|country|currency|tranref|distorder|finent|site&code=   (the code exactly as listed)
  * Response: { code, values: {FIELD: value}, changedOn, changedBy, status }
  */
 

@@ -1,0 +1,239 @@
+<?php
+/*
+ * EPP maker-checker tasks (BCS_USER_TASKS), as the old EPP's generateTask() / taskUpdate():
+ *
+ *   eppTaskRaise()   a change was saved: the record's task (one per task type + record + site)
+ *                    is opened again, or created, for the checkers to authorize.
+ *   eppTaskLoad()    a task as the approval screen shows it, with whether this user may decide.
+ *   eppTaskDecide()  authorize (task C, the record back to A) or reject (task X, with remarks;
+ *                    the record stays pending until the maker saves it again).
+ *
+ * Every change of a task is also written to BCS_USER_TASKS_LOG, as before. Task types come
+ * from BCS_TASK_MASTER (TASK_GRP, EXPIRY_DAYS, PROG_URL); who may authorize from
+ * BCS_PROFILE_TASK. Only "task" types are raised here (notification types 'N' aren't used
+ * by these screens).
+ *
+ * EPP_TASK_RECORDS: the record each task group approves (table, key column, status column).
+ * The old EPP's authorize step on reject also set the record Active: not any more.
+ *
+ * Callers run inside their own transaction (statements here don't commit).
+ * Needs eppHead.php (connection, $empCode, session).
+ */
+
+const EPP_TASK_RECORDS = [
+    'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer'],
+];
+
+/** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
+function eppTaskExec(string $sql, array &$binds, array $out = []): int
+{
+    global $sql___func___con;
+
+    $stmt = oci_parse($sql___func___con, $sql);
+    if (!$stmt) {
+        throw new RuntimeException(oci_error($sql___func___con)['message'] ?? 'Unable to prepare the query.');
+    }
+    foreach ($binds as $name => $value) {
+        oci_bind_by_name($stmt, $name, $binds[$name], in_array($name, $out, true) ? 40 : -1);
+    }
+    if (!oci_execute($stmt, OCI_NO_AUTO_COMMIT)) {
+        $error = oci_error($stmt);
+        oci_free_statement($stmt);
+        throw new RuntimeException($error['message'] ?? 'Unable to save.');
+    }
+    $count = oci_num_rows($stmt);
+    oci_free_statement($stmt);
+
+    return $count;
+}
+
+/** The EPP site chosen for this login ('' when none). */
+function eppTaskSite(): string
+{
+    return (string)($_SESSION['epp_context']['site'] ?? '');
+}
+
+/** A task type by group: {ID, TASK_TYPE, EXPIRY_DAYS, PROG_URL, TASK_DESC} or null. */
+function eppTaskMaster(string $group): ?array
+{
+    $rows = multiRec(
+        "SELECT ID, TASK_TYPE, EXPIRY_DAYS, PROG_URL, TASK_DESC FROM BCS_TASK_MASTER WHERE LOWER(TRIM(TASK_GRP)) = :p_grp",
+        [':p_grp' => strtolower($group)]
+    );
+    return $rows[0] ?? null;
+}
+
+/** Writes one line to BCS_USER_TASKS_LOG. */
+function eppTaskLog(string $userTaskId, string $taskId, string $tranCode, string $site, string $status, ?string $remarks, string $empCode): void
+{
+    $binds = [
+        ':p_utid' => $userTaskId, ':p_tid' => $taskId, ':p_code' => $tranCode, ':p_site' => $site,
+        ':p_status' => $status, ':p_rem' => $remarks, ':p_ip' => mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100),
+        ':p_by' => mb_substr($empCode, 0, 10),
+    ];
+    eppTaskExec(
+        "INSERT INTO BCS_USER_TASKS_LOG (USER_TASKID, TASK_ID, TRAN_CODE, SITE_CODE, STATUS, REMARKS, EMP_CODE_FOR, IP_ADDR, CHG_ON, CHG_BY)
+         VALUES (TO_NUMBER(:p_utid), TO_NUMBER(:p_tid), :p_code, :p_site, :p_status, :p_rem, NULL, :p_ip, SYSDATE, :p_by)",
+        $binds
+    );
+}
+
+/**
+ * A change of a record was saved: opens its task again (the same task type, record and site),
+ * or creates it. Returns the task's ID, or null when the task type isn't set up.
+ */
+function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string $empCode): ?string
+{
+    $master = eppTaskMaster($group);
+    if (!$master) {
+        error_log("eppTaskRaise: no BCS_TASK_MASTER row for task group '{$group}'");
+        return null;
+    }
+    $site = eppTaskSite();
+    $tranCode = mb_strtoupper(trim($tranCode));
+    $desc = mb_substr(mb_strtoupper(trim($tranDesc)), 0, 120);
+    $days = (int)($master['EXPIRY_DAYS'] ?? 0);
+    $by = mb_substr(mb_strtoupper($empCode), 0, 10);
+
+    $existing = multiRec(
+        "SELECT MAX(ID) AS ID FROM BCS_USER_TASKS WHERE TASK_ID = :p_tid AND TRAN_CODE = :p_code AND SITE_CODE = :p_site",
+        [':p_tid' => $master['ID'], ':p_code' => $tranCode, ':p_site' => $site]
+    );
+    $id = (string)($existing[0]['ID'] ?? '');
+
+    if ($id !== '') {
+        $binds = [':p_by' => $by, ':p_days' => $days, ':p_desc' => $desc, ':p_id' => $id];
+        eppTaskExec(
+            "UPDATE BCS_USER_TASKS
+                SET CREATED_ON = SYSDATE, CREATED_BY = :p_by, EXPIRE_ON = TRUNC(SYSDATE) + :p_days, STATUS = 'O',
+                    TRAN_DESC = :p_desc, REF_TASK_ID = NULL, EMP_CODE_FOR = NULL, REMARKS = NULL
+              WHERE ID = TO_NUMBER(:p_id)",
+            $binds
+        );
+    } else {
+        $binds = [
+            ':p_tid' => $master['ID'], ':p_by' => $by, ':p_days' => $days, ':p_code' => $tranCode,
+            ':p_desc' => $desc, ':p_site' => $site, ':p_new' => '',
+        ];
+        eppTaskExec(
+            "INSERT INTO BCS_USER_TASKS (TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, TRAN_CODE, TASK_TYPE, TRAN_DESC, SITE_CODE)
+             VALUES (:p_tid, SYSDATE, :p_by, TRUNC(SYSDATE) + :p_days, 'O', :p_code, 'A', :p_desc, :p_site)
+             RETURNING TO_CHAR(ID) INTO :p_new",
+            $binds,
+            [':p_new']
+        );
+        $id = (string)$binds[':p_new'];
+    }
+    eppTaskLog($id, (string)$master['ID'], $tranCode, $site, 'O', null, $empCode);
+
+    return $id;
+}
+
+/** Whether the user's profiles hold the task type (may authorize it). */
+function eppTaskHasProfile(string $taskTypeId, string $empCode): bool
+{
+    return !empty(multiRec(
+        "SELECT 1 AS OK FROM BCS_PROFILE_TASK PT
+           JOIN BCS_USER_RIGHTS UR ON UR.PROFILE_ID = PT.PROFILE_ID AND UR.STATUS = 'A'
+          WHERE PT.TASK_ID = :p_tid AND TRIM(UR.USER_CODE) = :p_user AND ROWNUM = 1",
+        [':p_tid' => $taskTypeId, ':p_user' => $empCode]
+    ));
+}
+
+/**
+ * A task for the approval screen, or null:
+ * {id, group, proc, tranCode, description, status, createdBy, createdByName, createdOn,
+ *  authBy, authOn, remarks, canDecide}.
+ * canDecide: open, the user's profiles hold the task type, and it is assigned to the user or
+ * unassigned and raised by someone else (as the task list's "for authorization").
+ */
+function eppTaskLoad(string $taskId, string $empCode): ?array
+{
+    if (!ctype_digit($taskId)) {
+        return null;
+    }
+    $rows = multiRec(
+        "SELECT T.ID, T.TASK_ID, LOWER(TRIM(M.TASK_GRP)) AS GRP, M.PROG_URL, M.TASK_DESC, T.TRAN_CODE, T.TRAN_DESC,
+                T.STATUS, T.CREATED_BY, NVL(GET_EMP_NAME(T.CREATED_BY), T.CREATED_BY) AS CREATED_NAME,
+                TO_CHAR(T.CREATED_ON, 'DD-Mon-YYYY HH:MI AM') AS CREATED_TXT, T.EMP_CODE_FOR,
+                NVL(GET_EMP_NAME(T.AUTH_BY), T.AUTH_BY) AS AUTH_NAME, TO_CHAR(T.AUTH_ON, 'DD-Mon-YYYY HH:MI AM') AS AUTH_TXT,
+                T.REMARKS
+           FROM BCS_USER_TASKS T JOIN BCS_TASK_MASTER M ON M.ID = T.TASK_ID
+          WHERE T.ID = TO_NUMBER(:p_id)",
+        [':p_id' => $taskId]
+    );
+    if (empty($rows)) {
+        return null;
+    }
+    $r = $rows[0];
+    $me = mb_strtoupper(trim($empCode));
+    $for = trim((string)($r['EMP_CODE_FOR'] ?? ''));
+    $mine = $for !== '' ? mb_strtoupper($for) === $me : mb_strtoupper(trim((string)$r['CREATED_BY'])) !== $me;
+    $open = trim((string)$r['STATUS']) === 'O';
+
+    return [
+        'id'            => (string)$r['ID'],
+        'taskTypeId'    => (string)$r['TASK_ID'],
+        'group'         => (string)$r['GRP'],
+        'name'          => trim((string)$r['TASK_DESC']),
+        'proc'          => trim((string)($r['PROG_URL'] ?? '')),
+        'tranCode'      => trim((string)$r['TRAN_CODE']),
+        'description'   => trim((string)($r['TRAN_DESC'] ?? '')),
+        'status'        => trim((string)$r['STATUS']),
+        'createdBy'     => trim((string)($r['CREATED_BY'] ?? '')),
+        'createdByName' => trim((string)($r['CREATED_NAME'] ?? '')),
+        'createdOn'     => (string)($r['CREATED_TXT'] ?? ''),
+        'authByName'    => trim((string)($r['AUTH_NAME'] ?? '')),
+        'authOn'        => (string)($r['AUTH_TXT'] ?? ''),
+        'remarks'       => trim((string)($r['REMARKS'] ?? '')),
+        'canDecide'     => $open && $mine && eppTaskHasProfile((string)$r['TASK_ID'], $empCode),
+    ];
+}
+
+/**
+ * Authorize ('C') or reject ('X') an open task; authorizing also sets the record Active
+ * (from pending 'T'). Returns the reloaded task. Stops with a 4xx response when the task
+ * can't be decided by this user. Doesn't commit.
+ */
+function eppTaskDecide(string $taskId, string $decision, string $remarks, string $empCode): array
+{
+    $task = eppTaskLoad($taskId, $empCode);
+    if (!$task) {
+        apiResponse(false, "This task no longer exists.", null, 404);
+    }
+    if ($task['status'] !== 'O') {
+        $what = $task['status'] === 'C' ? 'authorized' : ($task['status'] === 'X' ? 'rejected' : 'closed');
+        $by = $task['authByName'] !== '' ? " by {$task['authByName']}" . ($task['authOn'] !== '' ? " on {$task['authOn']}" : '') : '';
+        apiResponse(false, "This task was already {$what}{$by}.", null, 409);
+    }
+    if (!$task['canDecide']) {
+        apiResponse(false, "You can't authorize this task.", null, 403);
+    }
+
+    // Lock the task so two checkers can't decide it at once.
+    $lock = [':p_id' => $taskId];
+    $still = eppTaskExec("UPDATE BCS_USER_TASKS SET STATUS = STATUS WHERE ID = TO_NUMBER(:p_id) AND STATUS = 'O'", $lock);
+    if ($still !== 1) {
+        apiResponse(false, "This task was just decided by someone else. Please reload.", null, 409);
+    }
+
+    $binds = [
+        ':p_status' => $decision, ':p_by' => mb_substr(mb_strtoupper($empCode), 0, 20),
+        ':p_rem' => $remarks === '' ? null : mb_substr(mb_strtoupper($remarks), 0, 200),
+        ':p_ip' => mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100), ':p_id' => $taskId,
+    ];
+    eppTaskExec(
+        "UPDATE BCS_USER_TASKS SET STATUS = :p_status, AUTH_BY = :p_by, AUTH_ON = SYSDATE, REMARKS = :p_rem, IP_ADDR = :p_ip
+          WHERE ID = TO_NUMBER(:p_id)",
+        $binds
+    );
+    eppTaskLog($taskId, $task['taskTypeId'], $task['tranCode'], eppTaskSite(), $decision, $binds[':p_rem'], $empCode);
+
+    $record = EPP_TASK_RECORDS[$task['group']] ?? null;
+    if ($decision === 'C' && $record) {
+        $rb = [':p_code' => $task['tranCode']];
+        eppTaskExec("UPDATE {$record['table']} SET STATUS = 'A' WHERE {$record['key']} = :p_code AND STATUS = 'T'", $rb);
+    }
+
+    return $task;
+}

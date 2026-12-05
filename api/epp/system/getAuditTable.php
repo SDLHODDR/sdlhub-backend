@@ -3,7 +3,8 @@
  * Audit Log: one table.
  * Request:  GET ?table=
  * Response: { table, group, description, configured, columns: [{ name, type, pk, auditable }],
- *             pkColumns, keyColumns, available: [column], audited: [{ column, description }],
+ *             pkColumns, keyColumns, available: [column],
+ *             audited: [{ column, description, lastChange: { oldValue, newValue, by, byName, on } | null }],
  *             trigger: { name, exists, status, enabled } }
  */
 

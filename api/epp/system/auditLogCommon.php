@@ -8,6 +8,10 @@
  * is rebuilt (or dropped when no column is left); the trigger writes inserts, deletes
  * and changes of the audited columns to BCS_TRAN_AUDIT_LOG, as before.
  *
+ * The log (BCS_TRAN_AUDIT_LOG: OBJECT_NAME, OBJ_COL_NAME, OLD_VALUE, NEW_VALUE, OPERATION
+ * I / U / D, COLUMN_VALUE_PK = the row key, CHG_BY, CHG_ON) is shown per table: each audited
+ * column's latest change, and the table's change history.
+ *
  * Only users whose EPP profiles have the Audit Log screen may use these APIs (they
  * create triggers). Table and column names are taken only from the data dictionary
  * (USER_TABLES / USER_TAB_COLUMNS) and checked against a strict name pattern; values
@@ -267,6 +271,33 @@ END;");
     }
 }
 
+/** Latest logged change of each audited column of a table: {COLUMN: {oldValue, newValue, by, byName, on}}. */
+function eppAuditLastChanges(string $table): array
+{
+    $rows = multiRec(
+        "SELECT OBJ_COL_NAME, OLD_VALUE, NEW_VALUE, CHG_BY,
+                NVL(GET_EMP_NAME(CHG_BY), CHG_BY) AS BY_NAME,
+                TO_CHAR(CHG_ON, 'DD-Mon-YYYY HH:MI AM') AS ON_TXT
+           FROM (SELECT L.OBJ_COL_NAME, L.OLD_VALUE, L.NEW_VALUE, L.CHG_BY, L.CHG_ON,
+                        ROW_NUMBER() OVER (PARTITION BY L.OBJ_COL_NAME ORDER BY L.CHG_ON DESC) AS RN
+                   FROM BCS_TRAN_AUDIT_LOG L
+                  WHERE L.OBJECT_NAME = :p_tab AND L.OPERATION = 'U')
+          WHERE RN = 1",
+        [':p_tab' => $table]
+    );
+    $out = [];
+    foreach ($rows ?: [] as $r) {
+        $out[strtoupper(trim((string)$r['OBJ_COL_NAME']))] = [
+            "oldValue" => (string)($r['OLD_VALUE'] ?? ''),
+            "newValue" => (string)($r['NEW_VALUE'] ?? ''),
+            "by"       => trim((string)($r['CHG_BY'] ?? '')),
+            "byName"   => trim((string)($r['BY_NAME'] ?? '')),
+            "on"       => (string)($r['ON_TXT'] ?? ''),
+        ];
+    }
+    return $out;
+}
+
 /** Everything the screen shows for one table. */
 function eppAuditTableData(string $table): array
 {
@@ -274,6 +305,7 @@ function eppAuditTableData(string $table): array
     $columns = eppAuditTableColumns($table);
     $pk = eppAuditPkColumns($table);
     $audited = array_map(fn($r) => strtoupper(trim((string)$r['COLUMN_NAME'])), $setup);
+    $last = !empty($setup) ? eppAuditLastChanges($table) : [];
 
     $keys = !empty($setup)
         ? array_values(array_filter(array_map('trim', explode(',', (string)$setup[0]['COLUMN_NAME_PK']))))
@@ -294,6 +326,7 @@ function eppAuditTableData(string $table): array
         "audited"     => array_map(fn($r) => [
             "column"      => strtoupper(trim((string)$r['COLUMN_NAME'])),
             "description" => trim((string)$r['COLUMN_DESC']),
+            "lastChange"  => $last[strtoupper(trim((string)$r['COLUMN_NAME']))] ?? null,
         ], $setup),
         "trigger"     => eppAuditTrigger($table),
     ];

@@ -1,13 +1,15 @@
 <?php
 /*
- * Code table screens (State, Station): adds a record, or changes one.
- * Request:  POST { kind, isNew, code, values: {FIELD: value} }   (kind state | station | distorder)
+ * Code table screens (State, Station, ..., Companies, Sites): adds a record, or changes one.
+ * Request:  POST { kind, isNew, code, values: {FIELD: value} }   (kind as codeTableCommon.php)
  * Response: { record, list }
  *
  * New: the code is required, saved in capitals (letters, digits, - and _), and must not
  * exist yet; with an automatic key (Dist Order) the record gets MAX + 1 instead. Change: the code is the record's code exactly as listed and doesn't change.
- * Text is saved in capitals with single spaces (as before); a select must hold one of its
- * options (or the value the record already has); a number must be whole and fit the column.
+ * Text is saved in capitals with single spaces (as before; keepCase fields as typed); a select
+ * must hold one of its options (or the value the record already has); a number must be whole
+ * and fit the column; a pin code is digits only, an email one valid address. Read-only fields
+ * are never saved.
  */
 
 require_once __DIR__ . "/codeTableCommon.php";
@@ -20,7 +22,8 @@ try {
     $cfg = eppCtKind($data['kind'] ?? '', $empCode);
     $isNew = !empty($data['isNew']);
     $input = is_array($data['values'] ?? null) ? $data['values'] : [];
-    $clean = fn($v) => mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string)($v ?? ''))));
+    $tidy = fn($v) => trim(preg_replace('/\s+/u', ' ', (string)($v ?? '')));
+    $clean = fn($v) => mb_strtoupper($tidy($v));
 
     $errors = [];
     $current = null;
@@ -57,9 +60,12 @@ try {
     $options = eppCtOptions($cfg);
     $values = [];
     foreach ($cfg['fields'] as $f) {
+        if (!empty($f['readonly'])) {
+            continue;
+        }
         $col = $f['col'];
         $name = strtolower($f['label']);
-        $value = $clean($input[$col] ?? '');
+        $value = !empty($f['keepCase']) ? $tidy($input[$col] ?? '') : $clean($input[$col] ?? '');
 
         if ($value === '') {
             if ($f['required']) {
@@ -93,6 +99,10 @@ try {
             }
         } elseif ($f['max'] && mb_strlen($value) > $f['max']) {
             $errors[$col] = "{$f['label']} can be at most {$f['max']} characters.";
+        } elseif (($f['format'] ?? '') === 'pin' && !ctype_digit($value)) {
+            $errors[$col] = "{$f['label']} can have only digits.";
+        } elseif (($f['format'] ?? '') === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+            $errors[$col] = "Please enter a valid email address.";
         }
         // A unique field (e.g. the transaction type) can't repeat another record's value.
         if (!empty($f['unique']) && empty($errors[$col])) {
@@ -139,6 +149,12 @@ try {
             if (!isset($set[$col])) {
                 $cols[] = $col;
                 $vals[] = ':p_code';
+            }
+        }
+        foreach ($cfg['insertSysdate'] as $col) {
+            if (!isset($set[$col])) {
+                $cols[] = $col;
+                $vals[] = 'SYSDATE';
             }
         }
         if ($cfg['hasStatus']) {
