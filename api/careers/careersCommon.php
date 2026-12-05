@@ -38,6 +38,7 @@ class CareersException extends RuntimeException
 }
 
 require_once __DIR__ . '/../cors.php';
+require_once __DIR__ . '/../config/sms.php';
 
 // Start the candidate session before the shared config: config/logger.php pulls in
 // config/session.php, which would otherwise start the employee session first.
@@ -353,49 +354,16 @@ function careersNewOtp()
     return (string)random_int(100000, 999999);
 }
 
-/** Development switch (config/env.php): OTPs are returned instead of sent. */
+/** Development switch ([otp] debug in the server config): OTPs are returned instead of sent. */
 function careersOtpDebug()
 {
-    return !empty($_ENV['CAREERS_OTP_DEBUG']);
+    return otpDebug();
 }
 
-/** Send one SMS through the DLT gateway. Never throws; returns success. */
+/** Send one SMS through the DLT gateway (config/sms.php). Never throws; returns success. */
 function careersSendSms($mobile, $message, $templateId)
 {
-    if (careersOtpDebug()) {
-        return true;
-    }
-    $mobile = preg_replace('/[^0-9]/', '', (string)$mobile);
-    if (strlen($mobile) > 10) {
-        $mobile = substr($mobile, -10);
-    }
-    if (empty($_ENV['SMS_GATEWAY_URL']) || empty($_ENV['SMS_USER']) || strlen($mobile) !== 10) {
-        return false;
-    }
-    $url = $_ENV['SMS_GATEWAY_URL'] . '?' . http_build_query([
-        'user' => $_ENV['SMS_USER'],
-        'pwd' => $_ENV['SMS_PASSWORD'] ?? '',
-        'sender' => $_ENV['SMS_SENDER'] ?? '',
-        'mobile' => $mobile,
-        'msg' => $message,
-        'mt' => '0',
-        'tempId' => $templateId,
-    ], '', '&', PHP_QUERY_RFC3986);
-    $curl = curl_init($url);
-    curl_setopt_array($curl, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 10,
-    ]);
-    $response = curl_exec($curl);
-    $status = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    $error = curl_error($curl);
-    curl_close($curl);
-    if ($response === false || $status >= 400) {
-        logOracleError(['message' => "SMS failed (HTTP {$status}): {$error}"], 'careers SMS');
-        return false;
-    }
-    return true;
+    return smsSend((string)$mobile, (string)$message, (string)$templateId);
 }
 
 /**

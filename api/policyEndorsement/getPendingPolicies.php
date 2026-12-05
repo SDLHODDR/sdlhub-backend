@@ -35,18 +35,16 @@ try {
        GET EMPLOYEE DIVISION & DEPARTMENT
     =========================================== */
 
-    $empCodeEsc = str_replace("'", "''", $empCode);
-
     $employeeSql = "
         SELECT
             EMP_CODE,
             DIVSN_ID,
             DEPT_ID
         FROM EPT_HR_EMP_OFFICE_DET
-        WHERE EMP_CODE = '{$empCodeEsc}'
+        WHERE EMP_CODE = :emp_code
     ";
 
-    $employee = singRec($employeeSql);
+    $employee = singRec($employeeSql, [":emp_code" => $empCode]);
 
     if (empty($employee) || !is_array($employee)) {
         apiResponse(
@@ -99,27 +97,27 @@ try {
                 SELECT 1
                 FROM EPT_HR_POLICY_DIVSN D
                 WHERE D.POLICY_ID = P.POLI_ID
-                  AND D.DIVSN_ID = {$divisionId}
+                  AND D.DIVSN_ID = :divsn_id
           )
 
           AND EXISTS (
                 SELECT 1
                 FROM EPT_HR_POLICY_DEPT DP
                 WHERE DP.POLICY_ID = P.POLI_ID
-                  AND DP.DEPT_ID = {$departmentId}
+                  AND DP.DEPT_ID = :dept_id
           )
 
           AND NOT EXISTS (
                 SELECT 1
                 FROM EPT_USER_POLICY_VIEW_LOG L
                 WHERE L.POLICY_ID = P.POLI_ID
-                  AND L.EMP_CODE = '{$empCodeEsc}'
+                  AND L.EMP_CODE = :emp_code
           )
 
         ORDER BY P.START_DATE DESC
     ";
 
-    $policies = multiRec($policySql);
+    $policies = multiRec($policySql, [":emp_code" => $empCode, ":divsn_id" => $divisionId, ":dept_id" => $departmentId]);
 
     /* ===========================================
        VALIDATE QUERY RESULT

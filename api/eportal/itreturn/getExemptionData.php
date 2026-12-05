@@ -38,8 +38,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -82,10 +82,10 @@ try {
             LANDLORD_PAN_ATTACH,
             AGREEMENT_ATTACH
         FROM EPT_BCS_ITAX_EXEMPTION
-        WHERE EMP_ID = '$empId'
-        AND FY = '$financialYear'
+        WHERE EMP_ID = :emp_id
+        AND FY = :fy
         ORDER BY ID DESC
-    ");
+    ", [':emp_id' => $empId, ':fy' => $financialYear]);
 
     /* =====================================================
        FORMAT RESPONSE

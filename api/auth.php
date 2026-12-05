@@ -46,7 +46,7 @@ if ($username === '' || $password === '') {
 $captchaError = captchaVerify((string)($data['captcha'] ?? ''));
 if ($captchaError !== '') {
     // Logged as 'C' so captcha failures can be told apart from wrong passwords ('N').
-    recordUserAuthLog($login_conn ?? null, $username, 'C', $appId);
+    recordUserAuthLog(db_login(), $username, 'C', $appId);
     apiResponse(false, $captchaError, null, 400, ['captcha' => $captchaError]);
 }
 
@@ -61,7 +61,7 @@ try {
        LOGIN DATABASE
     =========================================== */
 
-    $conn = $login_conn;
+    $conn = db_login();
 
     if (!$conn) {
         apiResponse(false, 'Database connection failed.', null, 500);
@@ -133,7 +133,13 @@ try {
 
     /* ===========================================
        LOG SUCCESS
+       An earlier session that simply timed out (browser closed) gets its
+       logout row first, so every login in the log has a matching logout.
     =========================================== */
+
+    if ($activeSessionId !== null && !hash_equals($activeSessionId, session_id())) {
+        closeAbandonedSession($activeSessionId, (string)$user['EMP_CODE'], $conn);
+    }
 
     recordUserAuthLog($conn, $user['EMP_CODE'], 'Y', $appId);
 

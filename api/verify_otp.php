@@ -3,7 +3,7 @@
 require_once __DIR__ . "/cors.php";
 require_once __DIR__ . "/config/db.php";
 
-global $login_conn;
+$login_conn = db_login();
 $sql___func___con = $login_conn;
 
 require_once __DIR__ . "/config/functions.php";

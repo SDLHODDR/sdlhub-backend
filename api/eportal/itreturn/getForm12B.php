@@ -31,8 +31,8 @@ try {
             ID,
             DATE_JOIN
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     if (empty($employee)) {
         apiResponse(false, "Employee not found.");
@@ -82,8 +82,8 @@ try {
             TOTAL_TAX_DEDUCTED,
             REMARKS
         FROM EPT_BCS_ITAX_12B
-        WHERE EMP_ID = '$empId'
-    ");
+        WHERE EMP_ID = :emp_id
+    ", [':emp_id' => $empId]);
 
     /* =====================================================
        SUCCESS RESPONSE

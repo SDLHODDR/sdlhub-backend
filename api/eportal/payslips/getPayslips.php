@@ -11,6 +11,7 @@ $sql___func___con = db_eportal();
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
 require_once __DIR__ . "/../../config/env.php";
+require_once __DIR__ . "/payslipCommon.php";
 
 header("Content-Type: application/json");
 
@@ -53,14 +54,7 @@ try {
        EMPLOYEE DETAILS
     ===================================================== */
 
-    $employee = singRec("
-        SELECT
-            EMP_CODE,
-            PROC_GROUP,
-            PAY_SITE
-        FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '{$empCode}'
-    ");
+    $employee = payslipEmployee($empCode);
 
     if (empty($employee)) {
         apiResponse(false, "Employee not found", null, 404);
@@ -78,34 +72,13 @@ try {
         $year  = $row["YEAR"];
         $prdCode = $year . $month;
 
-        $exists = singRec("
-            SELECT 1
-            FROM EPT_BCS_PAYROLL_VOUCHER
-            WHERE CONFIRMED='Y'
-            AND TRAN_TYPE='PAY'
-            AND PRD_CODE='{$prdCode}'
-            AND EMP_CODE='{$empCode}'
-        ");
-
-        if (empty($exists)) {
+        if (!payslipExists($empCode, $prdCode)) {
             continue;
         }
 
         /* ===============================================
-           Remote Payslip URL
-        =============================================== */
-
-        $remoteUrl =
-            rtrim($_ENV["EPP_PAYSLIP_URL"], "?") . "?"
-            . "SITE_CODE=" . urlencode($employee["PAY_SITE"])
-            . "&PRD_CODE=" . urlencode($prdCode)
-            . "&PROC_GRP_FROM=" . urlencode($employee["PROC_GROUP"])
-            . "&PROC_GRP_TO=" . urlencode($employee["PROC_GROUP"])
-            . "&EMP_CODE=" . urlencode($empCode)
-            . "&empportaldownload=1";
-
-        /* ===============================================
-           Proxy URL
+           PDF link: only the month. Payslip.pdf.php builds the
+           EPP URL itself for the logged-in employee.
         =============================================== */
 
         $fileName = $year . "-" . $month . "-Payslip.pdf";
@@ -114,8 +87,7 @@ try {
             rtrim($_ENV["API_ROOT_PATH"], "/")
             . "/eportal/payslips/Payslip.pdf.php/"
             . urlencode($fileName)
-            . "?url=" . urlencode($remoteUrl)
-            . "&filename=" . urlencode($fileName);
+            . "?prd=" . urlencode($prdCode);
 
         $paySlips[] = [
             "month"       => $month,
@@ -135,7 +107,8 @@ try {
 
     apiResponse(true, "Payslips fetched successfully", $paySlips);
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
 
-    apiResponse(false, $e->getMessage(), null, 500);
+    logOracleError(["message" => $e->getMessage()], "getPayslips.php");
+    apiResponse(false, "Unable to load payslips.", null, 500);
 }

@@ -1,7 +1,7 @@
 <?php
 
 require_once __DIR__ . "/cors.php";
-require_once __DIR__ . "/config/db.php";       // <-- Added: provides $login_conn
+require_once __DIR__ . "/config/db.php";       // db_login() for the logout log
 require_once __DIR__ . "/config/session.php";
 require_once __DIR__ . "/config/utils.php";
 
@@ -23,8 +23,8 @@ try {
 
     $empCode = $_SESSION["emp_code"] ?? null;
 
-    if ($empCode && isset($login_conn) && $login_conn) {
-        recordUserAuthLog($login_conn, $empCode, 'O');
+    if ($empCode) {
+        recordUserAuthLog(db_login(), $empCode, 'O');
     }
 
     if ($empCode) {
@@ -70,7 +70,7 @@ try {
 
 } catch (Throwable $e) {
 
-    apiResponse(false, "Unable to logout.", null, 500, [
-        "error" => $e->getMessage()
-    ]);
+    // apiResponse() writes the 500 to the error log; the details stay out of the response.
+    error_log("logout.php: " . $e->getMessage());
+    apiResponse(false, "Unable to logout.", null, 500);
 }

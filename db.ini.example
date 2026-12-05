@@ -1,0 +1,33 @@
+; SDL Hub database logins. Copy to /etc/sdlhub/db.ini (outside the web root) and fill in the passwords:
+;   sudo mkdir -p /etc/sdlhub
+;   sudo cp db.ini.example /etc/sdlhub/db.ini
+;   sudo nano /etc/sdlhub/db.ini
+;   sudo chown root:www-data /etc/sdlhub/db.ini && sudo chmod 640 /etc/sdlhub/db.ini
+; Never commit the real file. Put each password in double quotes; it must not contain a double quote.
+
+[sdlusers]
+user = sdlusers
+pass = "CHANGE_ME"
+conn = 192.168.20.150:1521/ora19csdl
+
+; ePortal (db_eportal and the ePortal error logger)
+[eportal]
+user = eportaldec
+pass = "CHANGE_ME"
+conn = 192.168.20.150:1521/ora19csdl
+
+[hrms]
+user = hrmslive
+pass = "CHANGE_ME"
+conn = 192.168.20.150:1521/ora19csdl
+
+[epp]
+user = epplive
+pass = "CHANGE_ME"
+conn = 192.168.20.150:1521/ora19csdl
+
+; SFM / TeamSDL
+[sfm]
+user = teamsdl
+pass = "CHANGE_ME"
+conn = 192.168.20.150:1521/ora19csdl

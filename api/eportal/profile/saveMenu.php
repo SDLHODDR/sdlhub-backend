@@ -74,13 +74,14 @@ try {
 
     executeQry("
         DELETE FROM EPT_PROFILE_MENU
-        WHERE PROFILE_ID = {$profile}
-    ");
+        WHERE PROFILE_ID = :profile_id
+    ", '', '', [':profile_id' => $profile]);
 
     /* ===========================================
        FETCH MENU MAPPINGS
     =========================================== */
 
+    // Whole numbers only ((int) above), so the list is safe to put in the SQL.
     $subIds = implode(",", $checkedSubmenus);
 
     $submenuRows = multiRec("

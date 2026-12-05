@@ -548,13 +548,49 @@ function getOptionsArray($optsArray,$value=array(),$output='')
 	return $optionList;
 }
 
-function startQry()
+/*
+ * Transactions: startQry() ... executeQry() / execQry() ... endQry().
+ * endQry() commits, or rolls back when any step failed ($qry_____result = 1).
+ *
+ * ePortal requests (sqlKeepsFailure()): a failed step stays failed until endQry(),
+ * so the whole transaction is rolled back. Elsewhere (HRMS, EPP, SFM) the old
+ * behaviour is kept for now: each executeQry() clears the flag, so only a failure
+ * in the last step counts.
+ */
+
+/** True for ePortal requests (config/logger.php resolveLogPortal(): folder or X-Portal header). */
+function sqlKeepsFailure(): bool
 {
-	$qry_____result=0;
+    static $keep = null;
+    if ($keep === null) {
+        $keep = function_exists('resolveLogPortal') && resolveLogPortal() === 'eportal';
+    }
+    return $keep;
 }
 
+function startQry()
+{
+	global $qry_____result;
+	if (sqlKeepsFailure()) {
+		$qry_____result = 0;   // a new transaction starts clean
+	}
+}
+
+/**
+ * Builds and runs an INSERT or UPDATE from ['type', 'table', 'data', 'where', 'return'].
+ *
+ * 'bind' => true (use it in new code): every value is sent as a bind variable, so
+ * quotes in user text are stored as typed and cannot change the statement. Only a
+ * plain SYSDATE or SYSDATE +/- n is written into the SQL.
+ * Without it, values are put into the SQL text as before (older callers escape
+ * quotes themselves, so their behaviour must not change).
+ */
 function execQry($paramArr = [])
 {
+    if (!empty($paramArr['bind'])) {
+        return execQryBound($paramArr);
+    }
+
     $sqlVal = "";
 
     /* ==========================
@@ -683,7 +719,63 @@ function execQry($paramArr = [])
     return executeQry($sqlVal, $returnVal);
 }
 
-function executeQry($sqlVal, $returnId = '', $echo = '')
+/** execQry() with 'bind' => true. */
+function execQryBound(array $paramArr)
+{
+    $binds = [];
+    $n = 0;
+
+    $value = function ($data) use (&$binds, &$n) {
+        if (is_string($data) && preg_match('/^\s*SYSDATE(\s*[+-]\s*\d+(\.\d+)?)?\s*$/i', $data)) {
+            return strtoupper(trim($data));
+        }
+        $name = ':b' . (++$n);
+        $binds[$name] = $data === null ? null : (string)$data;
+        return $name;
+    };
+
+    if (($paramArr['type'] ?? '') === 'insert') {
+        $cols = [];
+        $vals = [];
+        foreach (check_array($paramArr['data']) as $field => $data) {
+            $cols[] = $field;
+            $vals[] = $value($data);
+        }
+        $sqlVal = "INSERT INTO " . $paramArr['table'] . " (" . implode(", ", $cols) . ") VALUES (" . implode(", ", $vals) . ")";
+    } elseif (($paramArr['type'] ?? '') === 'update') {
+        $set = [];
+        foreach (check_array($paramArr['data']) as $field => $data) {
+            $set[] = $field . " = " . $value($data);
+        }
+        $where = [];
+        foreach (check_array($paramArr['where'] ?? []) as $field => $data) {
+            $where[] = $field . " = " . $value($data);
+        }
+        if (!$where) {
+            logOracleError("execQry: UPDATE without WHERE refused", $paramArr['table']);
+            return false;
+        }
+        $sqlVal = "UPDATE " . $paramArr['table'] . " SET " . implode(", ", $set) . " WHERE " . implode(" AND ", $where);
+    } else {
+        logOracleError("execQry: unknown type", (string)($paramArr['type'] ?? ''));
+        return false;
+    }
+
+    $returnVal = '';
+    if (!empty($paramArr['return'])) {
+        $sqlVal .= " RETURNING " . $paramArr['return'] . " INTO :returnVal";
+        $returnVal = 'returnVal';
+    }
+
+    return executeQry($sqlVal, $returnVal, '', $binds);
+}
+
+/**
+ * @param array $binds optional bind variables, e.g. [':id' => $id]. Prefer them to
+ *                     putting values into $sqlVal: a quote in the value can then
+ *                     neither break the statement nor change it.
+ */
+function executeQry($sqlVal, $returnId = '', $echo = '', array $binds = [])
 {
     if (!empty($echo) || !empty($_SESSION['echo'])) {
         echo $sqlVal . '<hr style="border:2px solid #000000;" />';
@@ -691,7 +783,10 @@ function executeQry($sqlVal, $returnId = '', $echo = '')
 
     global $sql___func___con, $qry_____result;
 
-    $qry_____result = 0;
+    // Outside ePortal each statement clears the flag (old behaviour, see startQry()).
+    if (!sqlKeepsFailure()) {
+        $qry_____result = 0;
+    }
 
     /* ==========================
        PARSE QUERY
@@ -717,6 +812,15 @@ function executeQry($sqlVal, $returnId = '', $echo = '')
     if (!empty($_SESSION['DEBUG']) && $_SESSION['DEBUG'] == 'Y') {
         write_log($sqlVal);
     }
+
+    /* ==========================
+       BIND VARIABLES
+    ========================== */
+
+    foreach ($binds as $bindName => &$bindValue) {
+        oci_bind_by_name($sql, $bindName, $bindValue, $bindValue === null ? 4000 : -1);
+    }
+    unset($bindValue);
 
     /* ==========================
        RETURNING CLAUSE
@@ -831,6 +935,10 @@ function endQry($message='')
 			if(!empty($message))$_SESSION['status']=$message;
 			//~ else $_SESSION['status']='Insert Successfully';
 		}
+	}
+	// ePortal: the transaction is finished; the next one starts clean.
+	if (sqlKeepsFailure()) {
+		$qry_____result = 0;
 	}
 	//oci_close($con);
 }

@@ -39,10 +39,10 @@ try {
     $empSql = "
         SELECT HOL_TBLNO
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
+        WHERE EMP_CODE = :emp_code
     ";
 
-    $employee = singRec($empSql);
+    $employee = singRec($empSql, [':emp_code' => $empCode]);
 
     if (empty($employee)) {
         apiResponse(false, "Employee holiday group not found", null, 404);
@@ -59,11 +59,11 @@ try {
             ID,
             DESCR
         FROM EPT_BCS_HOLIDAYS_INSTR
-        WHERE HOL_GRP = '$holGrp'
-        AND HOL_YEAR = '$year'
+        WHERE HOL_GRP = :hol_grp
+        AND HOL_YEAR = :hol_year
         ORDER BY ID ASC
     ";
-    $sqlRaw = multiRec($sql);
+    $sqlRaw = multiRec($sql, [':hol_grp' => $holGrp, ':hol_year' => (string)$year]);
 
     /* ========================
        Prepare Response Data

@@ -48,8 +48,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $empId = $employee['ID'] ?? null;
 
@@ -85,10 +85,10 @@ try {
         FROM EPT_BCS_ALLW_DEDN_ITAX a
         INNER JOIN EPT_BCS_ALLW_DEDN b
             ON a.AD_CODE = b.AD_CODE
-        WHERE a.EMP_CODE = '$empCode'
-        AND a.FIN_YEAR = '$financialYear'
+        WHERE a.EMP_CODE = :emp_code
+        AND a.FIN_YEAR = :fy
         ORDER BY b.SEQ_NO
-    ");
+    ", [':emp_code' => $empCode, ':fy' => $financialYear]);
 
     /* =====================================================
        OTHER INCOME
@@ -101,13 +101,13 @@ try {
             b.AMOUNT,
             b.AGREEMENT_ATTACH,
             b.FY,
-            '$empCode' EMP_CODE
+            :emp_code EMP_CODE
         FROM EPT_BCS_ITAX_HEADS a
 
         LEFT JOIN EPT_BCS_ITAX_OTHER_INCOME b
             ON a.ITAX_ID = b.HEAD_ID
-            AND b.EMP_ID = '$empId'
-            AND b.FY = '$financialYear'
+            AND b.EMP_ID = :emp_id
+            AND b.FY = :fy
 
         WHERE a.ITAX_ID IN (
             SELECT HEAD
@@ -116,7 +116,7 @@ try {
         )
 
         ORDER BY a.ITAX_ID
-    ");
+    ", [':emp_code' => $empCode, ':emp_id' => $empId, ':fy' => $financialYear]);
 
     /* =====================================================
        DEDUCTION SECTIONS
@@ -141,9 +141,9 @@ try {
     $regimeData = singRec("
         SELECT REGIME
         FROM EPT_BCS_ITAX_EMP_REGIME
-        WHERE EMP_ID = '$empId'
-        AND FY = '$financialYear'
-    ");
+        WHERE EMP_ID = :emp_id
+        AND FY = :fy
+    ", [':emp_id' => $empId, ':fy' => $financialYear]);
 
     $regime = $regimeData['REGIME'] ?? '';
 

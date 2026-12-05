@@ -81,12 +81,13 @@ try {
             (
                 SELECT PROFILE_ID
                 FROM EPT_EMP_PROFILE
-                WHERE EMP_CODE = '{$empCode}'
+                WHERE EMP_CODE = :emp_code
             )
         )
         AND STATUS = 'A'
         ORDER BY SEQ
         ",
+        [':emp_code' => $empCode],
         [
             "encodeHtml" => false
         ]
@@ -110,13 +111,14 @@ try {
                 (
                     SELECT PROFILE_ID
                     FROM EPT_EMP_PROFILE
-                    WHERE EMP_CODE = '{$empCode}'
+                    WHERE EMP_CODE = :emp_code
                 )
             )
-            AND SUB.MENU_ID = {$menu['ID']}
+            AND SUB.MENU_ID = :menu_id
             AND SUB.STATUS = 'A'
             ORDER BY SEQ
             ",
+            [':emp_code' => $empCode, ':menu_id' => $menu['ID']],
             [
                 "encodeHtml" => false
             ]

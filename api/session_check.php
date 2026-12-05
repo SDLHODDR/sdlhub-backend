@@ -1,23 +1,7 @@
 <?php
-/*session_start();
-if(!isset($_SESSION['emp_code'])){
-    header("Location: /"); exit;
-}*/
 
 require_once __DIR__ . '/config/session.php';
-
-$allowed_origins = [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://localhost:5173",
-    "http://localhost:5174"
-];
-
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if (in_array($origin, $allowed_origins)) {
-    header("Access-Control-Allow-Origin: $origin");
-    header("Access-Control-Allow-Credentials: true");
-}
+require_once __DIR__ . '/cors.php';
 
 header("Content-Type: application/json");
 

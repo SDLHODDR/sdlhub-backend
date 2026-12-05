@@ -40,8 +40,8 @@ function getEmployeeSummaryData(
         $empId = singRec("
             SELECT ID
             FROM EPT_BCS_EMPLOYEE
-            WHERE EMP_CODE = '{$empCode}'
-        ")['ID'] ?? null;
+            WHERE EMP_CODE = :emp_code
+        ", [':emp_code' => $empCode])['ID'] ?? null;
 
         if (!$empId) {
 
@@ -78,9 +78,9 @@ function getEmployeeSummaryData(
             $selectedFy = singRec("
                 SELECT A.*, TO_CHAR(A.FR_DATE, 'YYYY-MM-DD') AS FY_START, TO_CHAR(A.TO_DATE, 'YYYY-MM-DD') AS FY_END
                 FROM EPT_BCS_ACCT_PERIOD A
-                WHERE DESCR = '{$financialYear}'
-                OR CODE = '{$financialYear}'
-            ");
+                WHERE DESCR = :fin_year_in
+                OR CODE = :fin_year_in
+            ", [':fin_year_in' => $financialYear]);
 
             if (empty($selectedFy)) {
                 return [
@@ -127,8 +127,8 @@ function getEmployeeSummaryData(
             INNER JOIN EPT_HR_EMP_BASIC_INFO HBI
                 ON HBI.EMP_CODE = HEI.EMP_CODE
 
-            WHERE HEI.EMP_CODE = '{$empCode}'
-        ");
+            WHERE HEI.EMP_CODE = :emp_code
+        ", [':emp_code' => $empCode]);
 
         if (empty($employee)) {
             return [
@@ -141,14 +141,16 @@ function getEmployeeSummaryData(
         REGIME AND RULES
         ===================================================== */
 
+        // Latest row. ROWNUM, not FETCH FIRST: the database is Oracle 11g.
         $emp_regime = singRec("
-            SELECT *
-            FROM EPT_BCS_ITAX_EMP_REGIME
-            WHERE EMP_ID = '{$empId}'
-            AND FY = '{$finYear}'
-            ORDER BY ID DESC
-            FETCH FIRST 1 ROWS ONLY
-        ");
+            SELECT * FROM (
+                SELECT *
+                FROM EPT_BCS_ITAX_EMP_REGIME
+                WHERE EMP_ID = :emp_id
+                AND FY = :fin_year
+                ORDER BY ID DESC
+            ) WHERE ROWNUM = 1
+        ", [':emp_id' => $empId, ':fin_year' => $finYear]);
 
         $regime = ($emp_regime['REGIME'] ?? 'N') === 'O' ? 'O' : 'N';
         $rules = itrRules($fy, $regime);
@@ -168,10 +170,10 @@ function getEmployeeSummaryData(
         foreach (multiRec("
             SELECT AD_CODE, SUM(AMOUNT) AS AMOUNT
             FROM EPT_BCS_ALLW_DEDN_ITAX
-            WHERE EMP_CODE = '{$empCode}'
-            AND FIN_YEAR = '{$finYear}'
+            WHERE EMP_CODE = :emp_code
+            AND FIN_YEAR = :fin_year
             GROUP BY AD_CODE
-        ") as $row) {
+        ", [':emp_code' => $empCode, ':fin_year' => $finYear]) as $row) {
             $emp_ad_arr[$row['AD_CODE']] = (float)$row['AMOUNT'];
         }
 
@@ -191,14 +193,16 @@ function getEmployeeSummaryData(
         ended inside this financial year
         ===================================================== */
 
+        // Latest row. ROWNUM, not FETCH FIRST: the database is Oracle 11g.
         $form12b = singRec("
-            SELECT NAME_PREVEMP, TOTAL_5_6_7, AMOUNT_DEDUCTED_LI_PF, TOTAL_TAX_DEDUCTED
-            FROM EPT_BCS_ITAX_12B
-            WHERE EMP_ID = '{$empId}'
-            AND TO_PREVEMP BETWEEN TO_DATE('{$fyStart}', 'YYYY-MM-DD') AND TO_DATE('{$fyEnd}', 'YYYY-MM-DD')
-            ORDER BY ID DESC
-            FETCH FIRST 1 ROWS ONLY
-        ");
+            SELECT * FROM (
+                SELECT NAME_PREVEMP, TOTAL_5_6_7, AMOUNT_DEDUCTED_LI_PF, TOTAL_TAX_DEDUCTED
+                FROM EPT_BCS_ITAX_12B
+                WHERE EMP_ID = :emp_id
+                AND TO_PREVEMP BETWEEN TO_DATE(:fy_start, 'YYYY-MM-DD') AND TO_DATE(:fy_end, 'YYYY-MM-DD')
+                ORDER BY ID DESC
+            ) WHERE ROWNUM = 1
+        ", [':emp_id' => $empId, ':fy_start' => $fyStart, ':fy_end' => $fyEnd]);
 
         $prevSalary  = (float)($form12b['TOTAL_5_6_7'] ?? 0);
         $prevLiPf    = (float)($form12b['AMOUNT_DEDUCTED_LI_PF'] ?? 0);
@@ -227,11 +231,11 @@ function getEmployeeSummaryData(
                 ON A.ITAX_ID = C.HEAD
             LEFT JOIN EPT_BCS_ITAX_DEDUCTIONS B
                 ON A.ITAX_ID = B.HEAD_ID
-                AND B.EMP_ID = '{$empId}'
-                AND B.FY = '{$finYear}'
+                AND B.EMP_ID = :emp_id
+                AND B.FY = :fin_year
             WHERE UPPER(TRIM(C.SUB_SECTION)) NOT IN ('OTHER INCOME', 'OTHER SECTIONS')
             ORDER BY 1, A.ITAX_DESC
-        ");
+        ", [':emp_id' => $empId, ':fin_year' => $finYear]);
 
         $sections = [];
         foreach ($deductionRows as $record) {
@@ -293,12 +297,12 @@ function getEmployeeSummaryData(
             FROM EPT_BCS_ITAX_HEADS A
             LEFT JOIN EPT_BCS_ITAX_OTHER_INCOME B
                 ON A.ITAX_ID = B.HEAD_ID
-                AND B.EMP_ID = '{$empId}'
-                AND B.FY = '{$finYear}'
+                AND B.EMP_ID = :emp_id
+                AND B.FY = :fin_year
             WHERE A.ITAX_ID IN (
                 SELECT HEAD FROM EPT_BCS_ITAX_SETUP WHERE SUB_SECTION = 'OTHER INCOME'
             )
-        ") as $row) {
+        ", [':emp_id' => $empId, ':fin_year' => $finYear]) as $row) {
             $otherIncomeHeads[(int)$row['ITAX_ID']] = $row;
         }
 
@@ -355,10 +359,10 @@ function getEmployeeSummaryData(
         $exemptions = multiRec("
             SELECT ID, MONTHLY_RENT, ANNUAL_RENT, CITY, LANDLORD_PAN, FROM_MONTH, TO_MONTH
             FROM EPT_BCS_ITAX_EXEMPTION
-            WHERE EMP_ID = '{$empId}'
-            AND FY = '{$fy}'
+            WHERE EMP_ID = :emp_id
+            AND FY = :fy
             ORDER BY ID
-        ");
+        ", [':emp_id' => $empId, ':fy' => $fy]);
 
         $empExemptions = [];
         $rentPeriods = [];

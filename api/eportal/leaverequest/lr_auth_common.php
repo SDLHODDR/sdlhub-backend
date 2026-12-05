@@ -141,11 +141,14 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
         $offDays = $holidays[$req['HOL_GRP']] ?? [];
 
         // Balance of this leave type on the first leave day, less other pending requests.
+        // Latest row. ROWNUM, not FETCH FIRST: the database is Oracle 11g.
         $balanceRow = singRec("
-            SELECT AVAIL_DAYS, CONS_DAYS, BAL_DAYS FROM EPT_BCS_LEAVE_BALANCE
-            WHERE EMP_CODE = :p_emp AND TRIM(LVE_CODE) = :p_type
-              AND TO_DATE(:p_fr, 'YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE + 1
-            ORDER BY EFF_DATE DESC FETCH FIRST 1 ROWS ONLY
+            SELECT AVAIL_DAYS, CONS_DAYS, BAL_DAYS FROM (
+                SELECT AVAIL_DAYS, CONS_DAYS, BAL_DAYS FROM EPT_BCS_LEAVE_BALANCE
+                WHERE EMP_CODE = :p_emp AND TRIM(LVE_CODE) = :p_type
+                  AND TO_DATE(:p_fr, 'YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE + 1
+                ORDER BY EFF_DATE DESC
+            ) WHERE ROWNUM = 1
         ", [':p_emp' => $empCode, ':p_type' => $type, ':p_fr' => $req['FR_ISO']]);
         $otherPending = (float)(singRec("
             SELECT NVL(SUM(TOTAL_DAYS), 0) D FROM EPT_BCS_EMP_LEAVES_TEMP

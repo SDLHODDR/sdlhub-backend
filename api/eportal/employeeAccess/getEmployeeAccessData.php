@@ -62,19 +62,23 @@ try {
 
     $officeWhere = "
         b.STATUS = 'A'
-        AND COMP_ID = '{$comp}'
+        AND COMP_ID = :comp_id
     ";
+    $officeBinds = [':comp_id' => (string)$comp];
 
     if (!empty($div)) {
-        $officeWhere .= " AND DIVSN_ID = '{$div}'";
+        $officeWhere .= " AND DIVSN_ID = :divsn_id";
+        $officeBinds[':divsn_id'] = (string)$div;
     }
 
     if (!empty($dept)) {
-        $officeWhere .= " AND DEPT_ID = '{$dept}'";
+        $officeWhere .= " AND DEPT_ID = :dept_id";
+        $officeBinds[':dept_id'] = (string)$dept;
     }
 
     if (!empty($emp)) {
-        $officeWhere .= " AND b.EMP_CODE = '{$emp}'";
+        $officeWhere .= " AND b.EMP_CODE = :emp_code";
+        $officeBinds[':emp_code'] = (string)$emp;
     }
 
     $officeWhere .= "
@@ -102,7 +106,7 @@ try {
                 WHERE $officeWhere
             )
             ORDER BY e.PROC_GROUP, e.EMP_CODE
-        ");
+        ", $officeBinds);
 
     } else {
         // No department -> show employees having profile access
@@ -122,7 +126,7 @@ try {
                 WHERE $officeWhere
             )
             ORDER BY e.PROC_GROUP, e.EMP_CODE
-        ");
+        ", $officeBinds);
     }
 
     /* ===========================================
@@ -139,8 +143,8 @@ try {
         $empProfiles = multiRec("
             SELECT PROFILE_ID
             FROM EPT_EMP_PROFILE
-            WHERE EMP_CODE = '{$employeeCode}'
-        ");
+            WHERE EMP_CODE = :emp_code
+        ", [':emp_code' => $employeeCode]);
 
         $profileIds = [];
 
@@ -153,8 +157,8 @@ try {
             $groupInfo = singRec("
                 SELECT PGRP_DESC
                 FROM EPT_BCS_PAYROLL_GROUPS
-                WHERE PGRP_CODE = '{$groupCode}'
-            ");
+                WHERE PGRP_CODE = :pgrp_code
+            ", [':pgrp_code' => $groupCode]);
 
             $groupMap[$groupCode] = [
                 "groupCode" => $groupCode,

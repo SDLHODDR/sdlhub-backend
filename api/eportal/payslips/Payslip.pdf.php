@@ -1,70 +1,76 @@
 <?php
+/*
+ * GET ?prd=YYYYMM  -> the logged-in employee's payslip PDF for that month,
+ * fetched from EPP (shown in the My Documents iframe).
+ *
+ * Only the month comes from the browser. The employee is always the one in the
+ * session and the EPP URL is built here (payslipCommon.php), so nobody can open
+ * another employee's payslip by editing the link.
+ */
 
-ob_clean();
-header_remove();
+require_once __DIR__ . "/../../config/session.php";
+require_once __DIR__ . "/../../config/db.php";
 
-if (empty($_GET['url'])) {
-    http_response_code(400);
-    exit("Bad Request");
+$sql___func___con = db_eportal();
+
+require_once __DIR__ . "/../../config/functions.php";
+require_once __DIR__ . "/../../config/env.php";
+require_once __DIR__ . "/payslipCommon.php";
+
+function payslipFail(int $code, string $message): void
+{
+    http_response_code($code);
+    header("Content-Type: text/plain; charset=UTF-8");
+    exit($message);
 }
 
-$remote = urldecode($_GET['url']);
-
-$parts = parse_url($remote);
-
-if ($parts === false || !isset($parts['host'])) {
-    http_response_code(400);
-    exit("Invalid URL");
+if (empty($_SESSION['emp_code'])) {
+    payslipFail(401, "Your session has ended. Please log in again.");
 }
 
-// allow only trusted host
-$allowed_hosts = ['epp.sdlindia.com'];
+$empCode = trim((string)$_SESSION['emp_code']);
+session_write_close();
 
-if (!in_array(strtolower($parts['host']), $allowed_hosts, true)) {
-    http_response_code(403);
-    exit("Forbidden");
+$prdCode = (string)($_GET['prd'] ?? '');
+if (!preg_match('/^\d{4}(0[1-9]|1[0-2])$/', $prdCode)) {
+    payslipFail(400, "Invalid payslip month.");
 }
 
-$ch = curl_init($remote);
+$employee = payslipEmployee($empCode);
+if (empty($employee) || !payslipExists($empCode, $prdCode)) {
+    payslipFail(404, "Payslip not found.");
+}
 
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-
-// forward user agent
-curl_setopt($ch, CURLOPT_USERAGENT, $_SERVER['HTTP_USER_AGENT'] ?? 'PHP-Proxy');
+$ch = curl_init(payslipRemoteUrl($empCode, $employee, $prdCode));
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER  => true,
+    CURLOPT_FOLLOWLOCATION  => true,
+    CURLOPT_MAXREDIRS       => 3,
+    CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+    CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+    CURLOPT_SSL_VERIFYPEER  => true,
+    CURLOPT_SSL_VERIFYHOST  => 2,
+    CURLOPT_CONNECTTIMEOUT  => 10,
+    CURLOPT_TIMEOUT         => 30,
+    CURLOPT_USERAGENT       => 'SDLHub-Payslip',
+]);
 
 $response = curl_exec($ch);
-
-if ($response === false) {
-    http_response_code(502);
-    exit("Remote fetch failed");
-}
-
-$contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
+$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$curlError = curl_error($ch);
 curl_close($ch);
 
-if ($httpCode !== 200) {
-    http_response_code($httpCode);
-    exit("Remote server error");
+if ($response === false || $httpCode !== 200) {
+    writeErrorLog("Payslip.pdf.php: EPP fetch failed for {$empCode} {$prdCode} (HTTP {$httpCode}) {$curlError}");
+    payslipFail(502, "The payslip could not be loaded right now. Please try again later.");
 }
 
-$filename = "Payslip.pdf";
+$filename = substr($prdCode, 0, 4) . '-' . substr($prdCode, 4, 2) . '-Payslip.pdf';
 
-if (!empty($_GET['filename'])) {
-    // sanitize filename
-    $filename = basename($_GET['filename']);
-}
-
-// force PDF inline
 header("Content-Type: application/pdf");
 header('Content-Disposition: inline; filename="' . $filename . '"');
-header("Cache-Control: private, max-age=60");
+header("Cache-Control: private, no-store");
+header("X-Content-Type-Options: nosniff");
 
 echo $response;
 exit;

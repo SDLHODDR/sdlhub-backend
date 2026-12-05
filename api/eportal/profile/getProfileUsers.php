@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
    GET PROFILE ID
 ========================================= */
 
-$profileId = $_GET['profileId'] ?? '';
+$profileId = trim((string)($_GET['profileId'] ?? ''));
 
 if (empty($profileId)) {
     apiResponse(false, "Profile ID is required", null, 400);
@@ -62,12 +62,12 @@ $sql = "
     FROM EPT_EMP_PROFILE p
     INNER JOIN EPT_BCS_EMPLOYEE e
         ON p.EMP_CODE = e.EMP_CODE   
-    WHERE p.PROFILE_ID = '$profileId'
+    WHERE p.PROFILE_ID = :profile_id
         AND e.STATUS = 'A'
     ORDER BY e.EMP_CODE ASC
 ";
 
-$results = multiRec($sql);
+$results = multiRec($sql, [':profile_id' => $profileId]);
 
 if (!empty($results)) {
     foreach ($results as $row) {

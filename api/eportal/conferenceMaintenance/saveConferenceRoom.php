@@ -226,34 +226,6 @@ try {
     );
 
     /* ============================================================
-       ESCAPE STRING VALUES
-    ============================================================ */
-
-    $roomLabelEsc = str_replace(
-        "'",
-        "''",
-        $roomLabel
-    );
-
-    $roomLocationEsc = str_replace(
-        "'",
-        "''",
-        $roomLocation
-    );
-
-    $facilityStringEsc = str_replace(
-        "'",
-        "''",
-        $facilityString
-    );
-
-    $teleExtEsc = str_replace(
-        "'",
-        "''",
-        $teleExt
-    );
-
-    /* ============================================================
        CHECK ROOM EXISTS
     ============================================================ */
 
@@ -262,8 +234,8 @@ try {
             ID,
             ROOM_LABEL
         FROM EPT_CONF_ROOMS
-        WHERE ID = {$id}
-    ");
+        WHERE ID = :id
+    ", [':id' => $id]);
 
     if (empty($existingRoom)) {
 
@@ -284,9 +256,9 @@ try {
             ID
         FROM EPT_CONF_ROOMS
         WHERE UPPER(TRIM(ROOM_LABEL))
-              = UPPER(TRIM('{$roomLabelEsc}'))
-        AND ID <> {$id}
-    ");
+              = UPPER(TRIM(:room_label))
+        AND ID <> :id
+    ", [':room_label' => $roomLabel, ':id' => $id]);
 
     if (!empty($duplicateRoom)) {
 
@@ -305,12 +277,12 @@ try {
     $updateSql = "
         UPDATE EPT_CONF_ROOMS
         SET
-            ROOM_LABEL = '{$roomLabelEsc}',
-            ROOM_LOCATION = '{$roomLocationEsc}',
-            ROOM_CAPACITY = {$roomCapacity},
-            ROOM_FACILITY = '{$facilityStringEsc}',
-            TELE_EXT = '{$teleExtEsc}'
-        WHERE ID = {$id}
+            ROOM_LABEL = :room_label,
+            ROOM_LOCATION = :room_location,
+            ROOM_CAPACITY = :room_capacity,
+            ROOM_FACILITY = :room_facility,
+            TELE_EXT = :tele_ext
+        WHERE ID = :id
     ";
 
     $stmt = oci_parse(
@@ -329,6 +301,19 @@ try {
                 ?? "Unable to prepare update query."
         );
     }
+
+    $updateBinds = [
+        ':room_label'    => $roomLabel,
+        ':room_location' => $roomLocation,
+        ':room_capacity' => $roomCapacity,
+        ':room_facility' => $facilityString,
+        ':tele_ext'      => $teleExt,
+        ':id'            => $id,
+    ];
+    foreach ($updateBinds as $bindName => &$bindValue) {
+        oci_bind_by_name($stmt, $bindName, $bindValue);
+    }
+    unset($bindValue);
 
     if (!oci_execute(
         $stmt,

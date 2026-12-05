@@ -41,9 +41,9 @@ try {
     $employeeSql = "
         SELECT HOL_TBLNO
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
+        WHERE EMP_CODE = :emp_code
     ";
-    $employee = singRec($employeeSql);
+    $employee = singRec($employeeSql, [':emp_code' => $empCode]);
 
     if (empty($employee)) {
         apiResponse(false, "Employee holiday group not found", null,404);
@@ -62,15 +62,15 @@ try {
             TO_CHAR(BH.HOL_DATE,'YYYY-MM-DD') AS HOLDATE,
             BH.HOL_TYPE
         FROM EPT_BCS_HOLIDAYS BH
-        WHERE BH.HOL_GRP = '$holGrp'
+        WHERE BH.HOL_GRP = :hol_grp
         AND BH.HOL_TYPE IN ('H','O')
         AND BH.HOL_DATE BETWEEN
-            TO_DATE('$strtDate','DD-Mon-YYYY')
-            AND TO_DATE('$endDate','DD-Mon-YYYY')
+            TO_DATE(:strt_date,'DD-Mon-YYYY')
+            AND TO_DATE(:end_date,'DD-Mon-YYYY')
         ORDER BY BH.HOL_DATE
     ";
 
-    $sqlRaw = multiRec($sql);
+    $sqlRaw = multiRec($sql, [':hol_grp' => $holGrp, ':strt_date' => $strtDate, ':end_date' => $endDate]);
 
     /* ========================
        Prepare Response

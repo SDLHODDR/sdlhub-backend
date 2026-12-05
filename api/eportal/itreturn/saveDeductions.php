@@ -141,10 +141,10 @@ try {
         $existingRecord = singRec("
             SELECT ATTACHMENTS
             FROM EPT_BCS_ITAX_DEDUCTIONS
-            WHERE EMP_ID = '{$empId}'
-            AND FY = '{$financialYear}'
-            AND HEAD_ID = '{$headId}'
-        ");
+            WHERE EMP_ID = :emp_id
+            AND FY = :fy
+            AND HEAD_ID = :head_id
+        ", [':emp_id' => $empId, ':fy' => $financialYear, ':head_id' => $headId]);
 
         $recordExists = !empty($existingRecord);
 

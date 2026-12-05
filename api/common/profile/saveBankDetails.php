@@ -88,8 +88,8 @@ try {
     $empOfficeInfo = singRec("
         SELECT o.DIVSN_ID, o.DEPT_ID
         FROM EPT_HR_EMP_OFFICE_DET o
-        WHERE o.EMP_CODE = '{$empCode}'
-    ");
+        WHERE o.EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $divsnId = !empty($empOfficeInfo['DIVSN_ID']) ? (int) $empOfficeInfo['DIVSN_ID'] : 0;
     $deptId  = !empty($empOfficeInfo['DEPT_ID'])  ? (int) $empOfficeInfo['DEPT_ID']  : 0;
@@ -264,15 +264,9 @@ try {
        RESOLVE CLIENT IP ADDRESS
     =========================================== */
 
-    $clientIp = $_SERVER['HTTP_X_FORWARDED_FOR'] 
-        ?? $_SERVER['HTTP_CLIENT_IP'] 
-        ?? $_SERVER['REMOTE_ADDR'] 
-        ?? 'UNKNOWN';
+    // Client IP for the task log (X-Forwarded-For only from trusted proxies, see config/logger.php)
 
-    if (strpos($clientIp, ',') !== false) {
-        $clientIp = trim(explode(',', $clientIp)[0]);
-    }
-    $clientIp = substr(trim($clientIp), 0, 100);
+    $clientIp = authClientIp();
 
     /* ===========================================
        STEP 1: INSERT INTO EPT_HR_EMP_BANK_REQ

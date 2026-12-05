@@ -67,11 +67,8 @@ if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
         register_shutdown_function(function () use ($idleEmpCode, $idleSecondsAgo) {
             try {
                 require_once __DIR__ . '/logger.php';
-                $conn = $GLOBALS['login_conn'] ?? null;
-                if (!$conn) {
-                    require_once __DIR__ . '/db.php';
-                    $conn = $login_conn ?? null;
-                }
+                require_once __DIR__ . '/db.php';
+                $conn = db_login();
                 recordUserAuthLog($conn, $idleEmpCode, 'O', SDL_AUTH_APP_ID, $idleSecondsAgo);
             } catch (Throwable $e) {
                 error_log('Inactivity logout log failed: ' . $e->getMessage());
@@ -131,27 +128,57 @@ if (!function_exists('activeSessionFile')) {
      */
     function isSessionAlive(string $sessionId, string $empCode): bool
     {
+        $info = readSessionFile($sessionId, $empCode);
+        return $info !== null && time() - $info['last_activity'] < SESSION_IDLE_TIMEOUT;
+    }
+
+    /**
+     * The file and last activity of another session of $empCode, or null when that
+     * session no longer exists or belongs to someone else.
+     * Reads the PHP session file directly (save_handler = files).
+     */
+    function readSessionFile(string $sessionId, string $empCode): ?array
+    {
         if (!preg_match('/^[A-Za-z0-9,-]{1,128}$/', $sessionId)) {
-            return false;
+            return null;
         }
 
         $savePath = (string)(session_save_path() ?: ini_get('session.save_path'));
         $savePath = substr($savePath, (int)strrpos($savePath, ';')); // "N;/path" form
         $savePath = ltrim($savePath, ';') ?: sys_get_temp_dir();
+        $file = rtrim($savePath, '/') . '/sess_' . $sessionId;
 
-        $data = @file_get_contents(rtrim($savePath, '/') . '/sess_' . $sessionId);
+        $data = @file_get_contents($file);
         if ($data === false || $data === '') {
-            return false;
+            return null;
         }
 
         // Session data is "key|serialized;..." (session.serialize_handler = php)
         $code = preg_match('/(?:^|;|})emp_code\|s:\d+:"([^"]*)"/', $data, $m) ? $m[1] : null;
         if ($code !== $empCode) {
-            return false;
+            return null;
         }
 
         $last = preg_match('/(?:^|;|})last_activity\|i:(\d+);/', $data, $m) ? (int)$m[1] : 0;
-        return time() - $last < SESSION_IDLE_TIMEOUT;
+        return ['file' => $file, 'last_activity' => $last];
+    }
+
+    /**
+     * Called on login. An earlier session of $empCode that timed out without ever
+     * coming back (browser closed, computer shut down) has no logout in
+     * SDL_USER_LOGIN_LOG yet: write it now, dated when the session ran out, and
+     * delete that session so it is not logged a second time if the old browser returns.
+     */
+    function closeAbandonedSession(string $sessionId, string $empCode, $loginConn): void
+    {
+        $info = readSessionFile($sessionId, $empCode);
+        if ($info === null || time() - $info['last_activity'] < SESSION_IDLE_TIMEOUT) {
+            return; // already ended (and logged), or still in use
+        }
+
+        $endedAt = $info['last_activity'] > 0 ? $info['last_activity'] + SESSION_IDLE_TIMEOUT : time();
+        recordUserAuthLog($loginConn, $empCode, 'O', SDL_AUTH_APP_ID, max(0, time() - $endedAt));
+        @unlink($info['file']);
     }
 }
 
@@ -164,11 +191,8 @@ if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
         register_shutdown_function(function () use ($replacedEmpCode) {
             try {
                 require_once __DIR__ . '/logger.php';
-                $conn = $GLOBALS['login_conn'] ?? null;
-                if (!$conn) {
-                    require_once __DIR__ . '/db.php';
-                    $conn = $login_conn ?? null;
-                }
+                require_once __DIR__ . '/db.php';
+                $conn = db_login();
                 recordUserAuthLog($conn, $replacedEmpCode, 'O', SDL_AUTH_APP_ID);
             } catch (Throwable $e) {
                 error_log('Replaced-session logout log failed: ' . $e->getMessage());

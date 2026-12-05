@@ -3,6 +3,7 @@
 require_once __DIR__ . "/cors.php";
 require_once __DIR__ . "/config/db.php";
 
+$login_conn = db_login();
 $sql___func___con = $login_conn;   // SDL_USERS database
 
 require_once __DIR__ . "/config/functions.php";
