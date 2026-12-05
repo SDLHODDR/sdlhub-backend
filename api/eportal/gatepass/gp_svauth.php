@@ -26,7 +26,7 @@ if ($data['authForm'] == true)
 
     startQry();
 
-    $gpass = singRec("select * from ept_employee_gpass where id='" . $requestId . "'");
+    $gpass = gpRequest($requestId);
     if (empty($gpass['ID']) || $gpass['STATUS'] !== 'T') {
         apiResponse(false, "This outdoor duty request is no longer pending.", null, 409);
     }
@@ -40,7 +40,7 @@ if ($data['authForm'] == true)
         $ok = gpRejectRequest($gpass, $taskId, $remarks, $empCode);
         if (!$ok) forceRollback('gp_svauth reject failed');
 
-        $chk = singRec("select * from EPT_USER_TASKS where id='" . $taskId . "'");
+        $chk = singRec("SELECT * FROM EPT_USER_TASKS WHERE ID = :id", [':id' => $taskId]);
 
         endQry('Task Rejected');
 
@@ -56,14 +56,18 @@ if ($data['authForm'] == true)
         endQry('Task Approved');
         apiResponse($ok, $ok ? "Record Authroized successfully" : "Unable to approve the outdoor duty request.");
     }
-} else if($data['closeTask']) {
+} else if (!empty($data['closeTask'])) {
+    $taskId = trim((string)($data['TASK_ID'] ?? ''));
+    if (!ctype_digit($taskId)) {
+        apiResponse(false, "Invalid task.", null, 422);
+    }
     startQry();
-    $chk = singRec("select * from EPT_USER_TASKS where id='" . $data['TASK_ID'] . "'");
-    if($chk && !empty($chk)){
+    $chk = singRec("SELECT * FROM EPT_USER_TASKS WHERE ID = :id", [':id' => $taskId]);
+    if (!empty($chk)) {
         // Reviewing the post remarks only closes the review task (21).
         // The outdoor duty stays Approved (A), as in the old ePortal, where an
         // approved request was never changed to Cancelled after the fact.
-        taskUpdate('C', "OUtDuty Progress and POST Remarks reviewed", $data['TASK_ID']);
+        taskUpdate('C', "OUtDuty Progress and POST Remarks reviewed", $taskId);
     }
     endQry('Task Clossed');
     apiResponse(true,"Record Clossed successfully");

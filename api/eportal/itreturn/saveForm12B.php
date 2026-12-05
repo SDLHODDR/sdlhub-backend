@@ -42,8 +42,8 @@ $empCode = $_SESSION['emp_code'] ?? '';
 $empId = singRec("
     SELECT ID 
     FROM EPT_BCS_EMPLOYEE 
-    WHERE emp_code = '".$empCode."'
-")['ID'] ?? null;
+    WHERE emp_code = :emp_code
+", [':emp_code' => (string)$empCode])['ID'] ?? null;
 
 if (!$empId) {
     apiResponse(false, "Profile Not Found", null, 404);

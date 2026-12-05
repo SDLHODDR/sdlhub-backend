@@ -45,8 +45,8 @@ $empCode = $_SESSION["emp_code"] ?? "";
 $empData = singRec("
     SELECT ID
     FROM EPT_BCS_EMPLOYEE
-    WHERE EMP_CODE = '".$empCode."'
-");
+    WHERE EMP_CODE = :emp_code
+", [':emp_code' => (string)$empCode]);
 
 $empId = $empData["ID"] ?? null;
 

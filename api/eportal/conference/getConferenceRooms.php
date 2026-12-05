@@ -126,7 +126,10 @@ try {
     |--------------------------------------------------------------------------
     */
 
+    // Page of rows with ROWNUM: OFFSET / FETCH NEXT need Oracle 12c, the database is 11g.
     $sql = "
+      SELECT * FROM (
+        SELECT q.*, ROWNUM RN__ FROM (
         SELECT
             C.ID,
             C.ROOM_ID,
@@ -170,10 +173,14 @@ try {
         AND C.START_TIME >= ADD_MONTHS( TRUNC(SYSDATE), -1 )
 
         ORDER BY C.START_TIME DESC
-
-        OFFSET :offset ROWS
-        FETCH NEXT :limit ROWS ONLY
+        ) q
+        WHERE ROWNUM <= :row_to
+      )
+      WHERE RN__ > :row_from
     ";
+
+    $rowFrom = $offset;
+    $rowTo = $offset + $limit;
 
     $stmt = oci_parse(
         $sql___func___con,
@@ -191,21 +198,8 @@ try {
         $empCode
     );
 
-    oci_bind_by_name(
-        $stmt,
-        ":offset",
-        $offset,
-        -1,
-        SQLT_INT
-    );
-
-    oci_bind_by_name(
-        $stmt,
-        ":limit",
-        $limit,
-        -1,
-        SQLT_INT
-    );
+    oci_bind_by_name($stmt, ":row_from", $rowFrom, -1, SQLT_INT);
+    oci_bind_by_name($stmt, ":row_to", $rowTo, -1, SQLT_INT);
 
     if (!oci_execute($stmt)) {
         $e = oci_error($stmt);
@@ -215,6 +209,7 @@ try {
     $data = [];
 
     while ($row = oci_fetch_assoc($stmt)) {
+        unset($row["RN__"]);
         $data[] = $row;
     }
 

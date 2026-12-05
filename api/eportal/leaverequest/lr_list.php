@@ -29,28 +29,47 @@ $cnt = 1;
 /* =========================
    BUILD STATUS CONDITION
 ========================= */
+// Values go in as bind variables; each query gets only the binds its text uses.
+$baseBinds = [
+    ':emp_code'   => (string)$empCode,
+    ':first_date' => $first_date,
+    ':last_date'  => $last_date,
+];
+$bindsTemp = $baseBinds;
+$bindsMain = $baseBinds;
+
 $statusConditionTemp = "AND STATUS IN ('T','R')";
 $statusConditionMain = "AND STATUS IN ('A','N')";
 
 if ($status !== 'ALL') {
-    if (in_array($status, ['T','R'])) {
-        $statusConditionTemp = "AND STATUS = '".$status."'";
+    if (in_array($status, ['T','R'], true)) {
+        $statusConditionTemp = "AND STATUS = :status";
+        $bindsTemp[':status'] = (string)$status;
         $statusConditionMain = "AND 1=0"; // skip main table
     } else {
         $statusConditionTemp = "AND 1=0"; // skip temp
-        $statusConditionMain = "AND STATUS = '".$status."'";
+        $statusConditionMain = "AND STATUS = :status";
+        $bindsMain[':status'] = (string)$status;
     }
 }
 
 /* =========================
    SEARCH CONDITION
 ========================= */
-$searchCondition = "";
+// The pending table keeps the reason in REASON, the approved table in REMARKS.
+$searchConditionTemp = "";
+$searchConditionMain = "";
 if (!empty($search)) {
-    $searchCondition = " AND (
-        LOWER(LVE_CODE) LIKE '%".$search."%' OR
-        LOWER(REMARKS) LIKE '%".$search."%'
+    $searchConditionTemp = " AND (
+        LOWER(LVE_CODE) LIKE '%' || :search || '%' OR
+        LOWER(REASON) LIKE '%' || :search || '%'
     )";
+    $searchConditionMain = " AND (
+        LOWER(LVE_CODE) LIKE '%' || :search || '%' OR
+        LOWER(REMARKS) LIKE '%' || :search || '%'
+    )";
+    $bindsTemp[':search'] = $search;
+    $bindsMain[':search'] = $search;
 }
 
 /* =========================
@@ -58,13 +77,13 @@ if (!empty($search)) {
 ========================= */
 $tourDetail_unapproved = multiRec("
   SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP 
-  WHERE EMP_CODE = '".$empCode."'
-  AND LVE_DATE_FR >= TO_DATE('".$first_date."','dd-Mon-yy')
-  AND LVE_DATE_TO <= TO_DATE('".$last_date."','dd-Mon-yy')
+  WHERE EMP_CODE = :emp_code
+  AND LVE_DATE_FR >= TO_DATE(:first_date,'dd-Mon-yy')
+  AND LVE_DATE_TO <= TO_DATE(:last_date,'dd-Mon-yy')
   $statusConditionTemp
-  $searchCondition
+  $searchConditionTemp
   ORDER BY LVE_DATE_FR DESC, ID DESC
-");
+", $bindsTemp);
 
 if (!empty($tourDetail_unapproved)) {
   foreach ($tourDetail_unapproved as $tour) {
@@ -94,13 +113,13 @@ if (!empty($tourDetail_unapproved)) {
 ========================= */
 $tourDetail_approved = multiRec("
   SELECT * FROM EPT_BCS_EMP_LEAVES
-  WHERE EMP_CODE = '".$empCode."'
-  AND LVE_DATE_FR >= TO_DATE('".$first_date."','dd-Mon-yy')
-  AND LVE_DATE_TO <= TO_DATE('".$last_date."','dd-Mon-yy')
+  WHERE EMP_CODE = :emp_code
+  AND LVE_DATE_FR >= TO_DATE(:first_date,'dd-Mon-yy')
+  AND LVE_DATE_TO <= TO_DATE(:last_date,'dd-Mon-yy')
   $statusConditionMain
-  $searchCondition
+  $searchConditionMain
   ORDER BY ID DESC, LVE_DATE_FR DESC
-");
+", $bindsMain);
 
 if (!empty($tourDetail_approved)) {
   foreach ($tourDetail_approved as $tour) {

@@ -6,8 +6,8 @@ $result = [];
 // ============================
 // INPUT PARAMS
 // ============================
-$page   = isset($data['page']) ? (int)$data['page'] : 1;
-$limit  = isset($data['limit']) ? (int)$data['limit'] : 10;
+$page   = max(isset($data['page']) ? (int)$data['page'] : 1, 1);
+$limit  = min(max(isset($data['limit']) ? (int)$data['limit'] : 10, 1), 100);
 $status = $data['status'] ?? '';
 $search = $data['search'] ?? '';
 
@@ -16,24 +16,26 @@ $offset = ($page - 1) * $limit;
 // ============================
 // WHERE CLAUSE (Dynamic)
 // ============================
-$where = "WHERE REQ_BY = '".$empCode."'";
+// Filter values go in as bind variables.
+$where = "WHERE REQ_BY = :emp_code";
+$binds = [':emp_code' => (string)$empCode];
 
-// // Status filter
+// Status filter
 if ($status !== 'ALL' && $status !== '') {
-    $where .= " AND STATUS = '".$status."'";
+    $where .= " AND STATUS = :status";
+    $binds[':status'] = (string)$status;
 }
 
 // Search filter
 if (!empty($search)) {
-    $search = strtoupper(trim($search));
-
     $where .= " AND (
-        UPPER(PERSON_NAME) LIKE '%$search%' OR
-        UPPER(TRVL_FROM_LOC) LIKE '%$search%' OR
-        UPPER(TRVL_TO_LOC) LIKE '%$search%' OR
-        UPPER(TRVL_FT_NAME) LIKE '%$search%' OR
-        UPPER(TRVL_FT_NO) LIKE '%$search%'
+        UPPER(PERSON_NAME) LIKE '%' || :search || '%' OR
+        UPPER(TRVL_FROM_LOC) LIKE '%' || :search || '%' OR
+        UPPER(TRVL_TO_LOC) LIKE '%' || :search || '%' OR
+        UPPER(TRVL_FT_NAME) LIKE '%' || :search || '%' OR
+        UPPER(TRVL_FT_NO) LIKE '%' || :search || '%'
     )";
+    $binds[':search'] = strtoupper(trim((string)$search));
 }
 
 // // ============================
@@ -43,14 +45,17 @@ $totalCountData = singRec("
     SELECT COUNT(*) AS CNT 
     FROM EPT_BCS_TRVLTKT_REQUEST
     $where
-");
+", $binds);
 
 $totalCount = $totalCountData['CNT'] ?? 0;
 
 // ============================
 // PAGINATED QUERY
 // ============================
+// Page of rows with ROWNUM: OFFSET / FETCH NEXT need Oracle 12c, the database is 11g.
 $query = "
+SELECT * FROM (
+SELECT q.*, ROWNUM RN__ FROM (
 SELECT 
     REQ_DATE, ID, SITE_CODE, TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME,
     decode(TRVL_MODE , 'F','Flight','T','Train','B','Bus') TRVL_MODE,
@@ -62,10 +67,11 @@ SELECT
 FROM EPT_BCS_TRVLTKT_REQUEST
 $where
 ORDER BY ID DESC
-OFFSET $offset ROWS FETCH NEXT $limit ROWS ONLY
+) q WHERE ROWNUM <= :row_to
+) WHERE RN__ > :row_from
 ";
 
-$TbrDetails = multiRec($query);
+$TbrDetails = multiRec($query, $binds + [':row_from' => (string)$offset, ':row_to' => (string)($offset + $limit)]);
 
 // ============================
 // FORMAT RESPONSE

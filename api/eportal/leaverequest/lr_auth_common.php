@@ -307,12 +307,48 @@ function lrHistory(string $empCode, string $beforeIso, int $days, array $offDays
  * ---------------------------------------------------------------------- */
 
 /** Runs a statement; on failure marks the request failed. Returns executeQry's result. */
-function lrExec(bool &$ok, string $sql, string $returnId = '')
+function lrExec(bool &$ok, string $sql, string $returnId = '', array $binds = [])
 {
     global $qry_____result;
-    $result = executeQry($sql, $returnId);
+    $result = executeQry($sql, $returnId, '', $binds);
     if ($qry_____result == 1) $ok = false;
     return $result;
+}
+
+/* Personal e-mail of the employee who applied (EPT_HR_EMPLOYEE_INFO.COM_EMAIL). */
+function lrRequesterEmail(array $leave): string
+{
+    $row = singRec("SELECT COM_EMAIL FROM EPT_HR_EMPLOYEE_INFO WHERE EMP_CODE = :emp_code", [':emp_code' => (string)$leave['EMP_CODE']]);
+    return (string)($row['COM_EMAIL'] ?? '');
+}
+
+/* Mail to the employee that the leave was APPROVED / REJECTED (values HTML-escaped). */
+function lrMailDecision(bool &$ok, array $leave, string $decision, string $approverCode, string $chgBy): void
+{
+    global $qry_____result;
+    $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $verb = $decision === 'APPROVED' ? 'approved' : 'rejected';
+
+    $body = 'Hi ' . $h(ucwords(strtolower(getEmpInfoByCode($leave['EMP_CODE'])))) . '<br><br>'
+        . $h(ucwords(strtolower(getEmpInfoByCode($approverCode)))) . ' has ' . $verb . ' your leave request, the details are as follows.<br><br>'
+        . '<b>Leave from Date:</b> ' . $h($leave['LVE_DATE_FR']) . '<br>'
+        . '<b>Leave to Date:</b> ' . $h($leave['LVE_DATE_TO']) . '<br>'
+        . '<b>Total Days:</b> ' . $h($leave['TOTAL_DAYS']) . '<br>'
+        . '<b>Leave Type:</b> ' . $h($leave['LVE_CODE']) . '<br>'
+        . '<b>Reason:</b> ' . $h($leave['REASON']) . '<br>'
+        . ($decision === 'REJECTED' ? '<b>Status:</b> <b>REJECTED</b><br>' : '')
+        . '<br>Regards,<br>Admin';
+
+    queueEportalMail(
+        ($decision === 'APPROVED' ? 'Leave APPROVED of ' : 'Leave Rejected of ') . getEmpInfoByCode($leave['EMP_CODE'])
+            . ' from ' . $leave['LVE_DATE_FR'] . ' to ' . $leave['LVE_DATE_TO'],
+        $body,
+        lrRequesterEmail($leave),
+        'attendance@sdlindia.com',
+        'Leave',
+        $chgBy
+    );
+    if ($qry_____result == 1) $ok = false;
 }
 
 /**
@@ -322,25 +358,11 @@ function lrExec(bool &$ok, string $sql, string $returnId = '')
 function lrRejectRequest(array $leave, string $taskId, ?string $remarks, string $empCode): bool
 {
     $ok = true;
-    $empmail_self = singRec("select com_email from ept_hr_employee_info where emp_code='" . $leave['EMP_CODE'] . "' ");
 
     taskUpdate('C', $remarks, $taskId);
-    lrExec($ok, "update EPT_BCS_EMP_LEAVES_TEMP set status='R' where id='" . $leave['ID'] . "'");
+    lrExec($ok, "UPDATE EPT_BCS_EMP_LEAVES_TEMP SET STATUS = 'R' WHERE ID = :id", '', [':id' => (string)$leave['ID']]);
 
-    $mailBody = 'Hi ' . ucwords(strtolower(getEmpInfoByCode($leave['EMP_CODE']))) . ucwords(strtolower(getEmpInfoByCode($leave['ID']))) . '<br><br>' . ucwords(strtolower(getEmpInfoByCode($empCode))) . ' has rejected your leave request, the details are as follows.
-        <br>
-        <br>
-            <b>  Leave from  Date:</b> ' . $leave['LVE_DATE_FR'] . '<br>
-            <b>  Leave to Date: </b> ' . $leave['LVE_DATE_TO'] . ' <br>
-            <b>  Total Days: </b> ' . $leave['TOTAL_DAYS'] . ' <br>
-            <b>  Leave Type:</b> ' . $leave['LVE_CODE'] . ' <br>
-            <b>  Reason:</b> ' . $leave['REASON'] . ' <br>
-            <b>  Status:</b> <b>REJECTED</b> <br><br>
-        <br> Regards,<br> Admin';
-
-    $maild = lrExec($ok, "INSERT INTO EPT_bcs_mailbox_epp(ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS,CHG_ON,CHG_BY,MAIL_DESCR) values(null,'Leave Rejected of " . getEmpInfoByCode($leave['EMP_CODE']) . " from  " . $leave['LVE_DATE_FR'] . " to " . $leave['LVE_DATE_TO'] . "', '" . trim($mailBody) . "',null,'N',SYSDATE,'" . $empCode . "','Leave') returning ID into :mid", 'mid');
-
-    lrExec($ok, "INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $maild . "', '" . strtolower($empmail_self['COM_EMAIL'] ?? '') . " ','attendance@sdlindia.com',null)");
+    lrMailDecision($ok, $leave, 'REJECTED', $empCode, $empCode);
 
     return $ok;
 }
@@ -350,90 +372,77 @@ function lrRejectRequest(array $leave, string $taskId, ?string $remarks, string 
  * that already has leave), the balance updated, the task closed and the mail queued.
  * $leaveEmpCode is the request's employee (what lr_auth.php received as EMP_CODE).
  * Returns true when every step succeeded.
+ * Dates are bound as the same text the old SQL put in quotes, so Oracle converts them
+ * exactly as before.
  */
 function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string $leaveEmpCode): bool
 {
     $ok = true;
-    $empmail_self = singRec("select com_email from ept_hr_employee_info where emp_code='" . $leave['EMP_CODE'] . "' ");
 
     $consume_days = $leave['TOTAL_DAYS'];
     $dateArr = getbtwn_twodate($leave['LVE_DATE_FR'], $leave['LVE_DATE_TO']);
     $lvdate = null;
+    $balanceKey = [
+        ':emp_code' => trim((string)$leave['EMP_CODE']),
+        ':lve_code' => trim((string)$leave['LVE_CODE']),
+    ];
 
     foreach ($dateArr as $lvdate) {
-        $already_lv = singRec("select ID from EPT_bcs_emp_leaves where LVE_DATE_FR='".$lvdate."' and LVE_DATE_TO='".$lvdate."' and emp_code='".$leaveEmpCode."' ");
+        $already_lv = singRec("SELECT ID FROM EPT_BCS_EMP_LEAVES WHERE LVE_DATE_FR = :lv_date AND LVE_DATE_TO = :lv_date AND EMP_CODE = :emp_code",
+            [':lv_date' => $lvdate, ':emp_code' => $leaveEmpCode]);
 
         if (($already_lv['ID'] ?? '') == '') {
             $no_days = (($consume_days > 0.5) ? 1 : 0.5);
             $consume_days = $consume_days - $no_days;
 
-            $prd = singRec("select CODE from EPT_BCS_PERIOD where '" . $lvdate . "' between FR_DATE and TO_DATE");
+            $prd = singRec("SELECT CODE FROM EPT_BCS_PERIOD WHERE :lv_date BETWEEN FR_DATE AND TO_DATE", [':lv_date' => $lvdate]);
 
-            lrExec($ok, "insert into EPT_bcs_emp_leaves(EMP_CODE,LVE_DATE_FR,LVE_DATE_TO,LVE_CODE, EMP_CODE_APRV,APRV_DATE,LVE_TYPE,ENCH_AMT,NO_DAYS,STATUS,STATUS_DATE, PRD_CODE,CHG_ON,CHG_BY,REMARKS,TRAN_ID_PAYR,NO_DAYS_ADV,APPL_DATE,AUTH_EMP, AUTH_EMP_ALTERNATE,TRAN_ID,LEAVE_STARTS,LEAVE_ENDS,START_TIME,END_TIME)
-                values
-                (
-                '" . $leave['EMP_CODE'] . "',
-                '" . $lvdate . "',
-                '" . $lvdate . "',
-                '" . trim($leave['LVE_CODE']) . "',
-                '" . $leaveEmpCode . "',
-                SYSDATE,
-                null,
-                null,
-                '" . $no_days . "',
-                'N',
-                SYSDATE,
-                '" . ($prd['CODE'] ?? '') . "',
-                SYSDATE,
-                '" . $leaveEmpCode . "',
-                '" . $leave['REASON'] . "',
-                null,
-                null,
-                '" . $leave['CHG_ON'] . "',
-                null,
-                null,
-                '" . $leave['ID'] . "',
-                '" . $leave['LVE_START_ON'] . "',
-                '" . $leave['LVE_END_ON'] . "',
-                null,
-                null
-                ) returning  ID into :newId ", 'newId');
+            lrExec($ok, "
+                INSERT INTO EPT_BCS_EMP_LEAVES (EMP_CODE, LVE_DATE_FR, LVE_DATE_TO, LVE_CODE, EMP_CODE_APRV, APRV_DATE, LVE_TYPE, ENCH_AMT,
+                    NO_DAYS, STATUS, STATUS_DATE, PRD_CODE, CHG_ON, CHG_BY, REMARKS, TRAN_ID_PAYR, NO_DAYS_ADV, APPL_DATE, AUTH_EMP,
+                    AUTH_EMP_ALTERNATE, TRAN_ID, LEAVE_STARTS, LEAVE_ENDS, START_TIME, END_TIME)
+                VALUES (:emp_code, :lv_date, :lv_date, :lve_code, :aprv_emp, SYSDATE, NULL, NULL,
+                    :no_days, 'N', SYSDATE, :prd_code, SYSDATE, :aprv_emp, :reason, NULL, NULL, :appl_date, NULL,
+                    NULL, :tran_id, :leave_starts, :leave_ends, NULL, NULL)
+                RETURNING ID INTO :newId", 'newId', [
+                ':emp_code'     => (string)$leave['EMP_CODE'],
+                ':lv_date'      => $lvdate,
+                ':lve_code'     => trim((string)$leave['LVE_CODE']),
+                ':aprv_emp'     => $leaveEmpCode,
+                ':no_days'      => (string)$no_days,
+                ':prd_code'     => (string)($prd['CODE'] ?? ''),
+                ':reason'       => (string)$leave['REASON'],
+                ':appl_date'    => (string)$leave['CHG_ON'],
+                ':tran_id'      => (string)$leave['ID'],
+                ':leave_starts' => (string)$leave['LVE_START_ON'],
+                ':leave_ends'   => (string)$leave['LVE_END_ON'],
+            ]);
 
-            lrExec($ok, "update EPT_bcs_leave_balance set
-						cons_days=cons_days+'" . $no_days . "',
-						bal_days=bal_days-'" . $no_days . "'
-						where emp_code='" . trim($leave['EMP_CODE']) . "'
-						and lve_code='" . trim($leave['LVE_CODE']) . "'
-						and '" . $lvdate . "' between eff_date and upto_date+1");
+            lrExec($ok, "
+                UPDATE EPT_BCS_LEAVE_BALANCE
+                   SET CONS_DAYS = CONS_DAYS + :no_days,
+                       BAL_DAYS = BAL_DAYS - :no_days
+                 WHERE EMP_CODE = :emp_code AND LVE_CODE = :lve_code
+                   AND :lv_date BETWEEN EFF_DATE AND UPTO_DATE + 1", '',
+                $balanceKey + [':no_days' => (string)$no_days, ':lv_date' => $lvdate]);
         } else {
             // A day that already has leave: stop here (as before).
             break;
         }
     }
 
-    lrExec($ok, "update EPT_bcs_leave_balance set
-								APPLY_COUNT=nvl(APPLY_COUNT,0)+1
-								where emp_code='" . trim($leave['EMP_CODE']) . "'
-								and lve_code='" . trim($leave['LVE_CODE']) . "'
-								and '" . $lvdate . "' between eff_date and upto_date+1");
+    lrExec($ok, "
+        UPDATE EPT_BCS_LEAVE_BALANCE
+           SET APPLY_COUNT = NVL(APPLY_COUNT, 0) + 1
+         WHERE EMP_CODE = :emp_code AND LVE_CODE = :lve_code
+           AND :lv_date BETWEEN EFF_DATE AND UPTO_DATE + 1", '',
+        $balanceKey + [':lv_date' => (string)$lvdate]);
 
     taskUpdate('C', $remarks, $taskId);
 
-    lrExec($ok, "update EPT_BCS_EMP_LEAVES_TEMP set status='A' where id='" . $leave['ID'] . "'");
+    lrExec($ok, "UPDATE EPT_BCS_EMP_LEAVES_TEMP SET STATUS = 'A' WHERE ID = :id", '', [':id' => (string)$leave['ID']]);
 
-    $mailBody = 'Hi ' . ucwords(strtolower(getEmpInfoByCode($leave['EMP_CODE']))) . ucwords(strtolower(getEmpInfoByCode($leave['ID']))) . '<br><br>' . ucwords(strtolower(getEmpInfoByCode($_SESSION['emp_code'] ?? ''))) . ' has approved your leave request, the details are as follows.
-        <br>
-            <br><br>
-                <b>  Leave from  Date:</b> ' . $leave['LVE_DATE_FR'] . '<br>
-                <b>  Leave to Date: </b> ' . $leave['LVE_DATE_TO'] . ' <br>
-                <b>  Total Days: </b> ' . $leave['TOTAL_DAYS'] . ' <br>
-                <b>  Leave Type:</b> ' . $leave['LVE_CODE'] . ' <br>
-                <b>  Reason:</b> ' . $leave['REASON'] . ' <br>
-            <br><br> Regards,<br> Admin';
-
-    $maild = lrExec($ok, "INSERT INTO EPT_bcs_mailbox_epp(ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS, CHG_ON,CHG_BY,MAIL_DESCR) values(null,'Leave APPROVED of " . getEmpInfoByCode($leave['EMP_CODE']) . " from " . $leave['LVE_DATE_FR'] . " to " . $leave['LVE_DATE_TO'] . "', '" . trim($mailBody) . "',null,'N',SYSDATE,'" . $leave['EMP_CODE'] . "','Leave') returning ID into :mid", 'mid');
-
-    lrExec($ok, "INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $maild . "', '" . strtolower($empmail_self['COM_EMAIL'] ?? '') . " ','attendance@sdlindia.com',null)");
+    lrMailDecision($ok, $leave, 'APPROVED', (string)($_SESSION['emp_code'] ?? ''), (string)$leave['EMP_CODE']);
 
     return $ok;
 }

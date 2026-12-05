@@ -163,9 +163,8 @@ try {
        ========================================================= */
 
     $name = singRec(
-        "SELECT ept_hr_get_emp_mgr('" .
-        addslashes($empCode) .
-        "', SYSDATE) AS EMP_CODE FROM DUAL"
+        "SELECT ept_hr_get_emp_mgr(:emp_code, SYSDATE) AS EMP_CODE FROM DUAL",
+        [':emp_code' => (string)$empCode]
     );
 
     $name1 = findParentOrgEmp($empCode);
@@ -195,7 +194,8 @@ try {
     $manageremail = singRec(
         "SELECT EMAIL_ID_OFF AS COM_EMAIL
          FROM ept_bcs_employee
-         WHERE emp_code = '" . addslashes($Manager) . "'"
+         WHERE emp_code = :emp_code",
+        [':emp_code' => (string)$Manager]
     );
 
     $managerEmail = trim($manageremail['COM_EMAIL'] ?? '');
@@ -209,7 +209,8 @@ try {
         "SELECT DEPT_CODE,
                 PROC_GROUP AS PROC_GRP
          FROM ept_bcs_employee
-         WHERE emp_code = '" . addslashes($empCode) . "'"
+         WHERE emp_code = :emp_code",
+        [':emp_code' => (string)$empCode]
     );
 
 
@@ -230,21 +231,25 @@ try {
     $overlapSql = "
         SELECT emp_code
         FROM ept_bcs_emp_leaves_temp
-        WHERE emp_code = '" . addslashes($empCode) . "'
+        WHERE emp_code = :emp_code
           AND status NOT IN ('X', 'R')
-          AND lve_date_fr <= TO_DATE('" . addslashes($toDate) . "', 'YYYY-MM-DD')
-          AND lve_date_to >= TO_DATE('" . addslashes($fromDate) . "', 'YYYY-MM-DD')
+          AND lve_date_fr <= TO_DATE(:to_date, 'YYYY-MM-DD')
+          AND lve_date_to >= TO_DATE(:from_date, 'YYYY-MM-DD')
 
         UNION
 
         SELECT emp_code
         FROM ept_bcs_emp_leaves
-        WHERE emp_code = '" . addslashes($empCode) . "'
-          AND lve_date_fr <= TO_DATE('" . addslashes($toDate) . "', 'YYYY-MM-DD')
-          AND lve_date_to >= TO_DATE('" . addslashes($fromDate) . "', 'YYYY-MM-DD')
+        WHERE emp_code = :emp_code
+          AND lve_date_fr <= TO_DATE(:to_date, 'YYYY-MM-DD')
+          AND lve_date_to >= TO_DATE(:from_date, 'YYYY-MM-DD')
     ";
 
-    $existingLeaves = multiRec($overlapSql);
+    $existingLeaves = multiRec($overlapSql, [
+        ':emp_code'  => (string)$empCode,
+        ':from_date' => (string)$fromDate,
+        ':to_date'   => (string)$toDate,
+    ]);
 
     if (!empty($existingLeaves) && count($existingLeaves) > 0) {
 
@@ -282,25 +287,29 @@ try {
             FROM (
                 SELECT LVE_DATE_FR
                 FROM EPT_BCS_EMP_LEAVES
-                WHERE EMP_CODE = '" . addslashes($empCode) . "'
+                WHERE EMP_CODE = :emp_code
                   AND LVE_CODE = 'CL'
                   AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE('" . $monthEnd . "', 'YYYY-MM-DD')
-                  AND LVE_DATE_TO >= TO_DATE('" . $monthStart . "', 'YYYY-MM-DD')
+                  AND LVE_DATE_FR <= TO_DATE(:month_end, 'YYYY-MM-DD')
+                  AND LVE_DATE_TO >= TO_DATE(:month_start, 'YYYY-MM-DD')
 
                 UNION ALL
 
                 SELECT LVE_DATE_FR
                 FROM EPT_BCS_EMP_LEAVES_TEMP
-                WHERE EMP_CODE = '" . addslashes($empCode) . "'
+                WHERE EMP_CODE = :emp_code
                   AND LVE_CODE = 'CL'
                   AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE('" . $monthEnd . "', 'YYYY-MM-DD')
-                  AND LVE_DATE_TO >= TO_DATE('" . $monthStart . "', 'YYYY-MM-DD')
+                  AND LVE_DATE_FR <= TO_DATE(:month_end, 'YYYY-MM-DD')
+                  AND LVE_DATE_TO >= TO_DATE(:month_start, 'YYYY-MM-DD')
             )
         ";
 
-        $clResult = singRec($clSql);
+        $clResult = singRec($clSql, [
+            ':emp_code'    => (string)$empCode,
+            ':month_start' => $monthStart,
+            ':month_end'   => $monthEnd,
+        ]);
 
         $clCount = (int)($clResult['CL_COUNT'] ?? 0);
 
@@ -373,36 +382,18 @@ try {
         )
         VALUES
         (
-            '" . addslashes($empCode) . "',
-
-            TO_DATE(
-                '" . addslashes($fromDate) . "',
-                'YYYY-MM-DD'
-            ),
-
-            TO_DATE(
-                '" . addslashes($toDate) . "',
-                'YYYY-MM-DD'
-            ),
-
-            '" . addslashes($leaveStarts) . "',
-
-            '" . addslashes($leaveEnds) . "',
-
-            '" . addslashes($lveCode) . "',
-
-            '" . addslashes($noDays) . "',
-
-            '" . addslashes($reason) . "',
-
-            '" . addslashes($_SESSION['eptPrimaryId'] ?? '') . "',
-
+            :emp_code,
+            TO_DATE(:from_date, 'YYYY-MM-DD'),
+            TO_DATE(:to_date, 'YYYY-MM-DD'),
+            :leave_starts,
+            :leave_ends,
+            :lve_code,
+            :no_days,
+            :reason,
+            :chg_by,
             SYSDATE,
-
-            '" . addslashes($Manager) . "',
-
-            '" . addslashes($empCode) . "',
-
+            :aprvr_id,
+            :emp_code,
             'T'
         )
         RETURNING ID INTO :newId
@@ -410,7 +401,20 @@ try {
 
     $insert_id = executeQry(
         $insertSql,
-        'newId'
+        'newId',
+        '',
+        [
+            ':emp_code'     => (string)$empCode,
+            ':from_date'    => (string)$fromDate,
+            ':to_date'      => (string)$toDate,
+            ':leave_starts' => (string)$leaveStarts,
+            ':leave_ends'   => (string)$leaveEnds,
+            ':lve_code'     => (string)$lveCode,
+            ':no_days'      => (string)$noDays,
+            ':reason'       => (string)$reason,
+            ':chg_by'       => (string)($_SESSION['eptPrimaryId'] ?? ''),
+            ':aprvr_id'     => (string)$Manager,
+        ]
     );
 
 
@@ -439,7 +443,8 @@ try {
     $get_temp_leave = singRec(
         "SELECT *
          FROM EPT_BCS_EMP_LEAVES_TEMP
-         WHERE ID = '" . addslashes($insert_id) . "'"
+         WHERE ID = :id",
+        [':id' => (string)$insert_id]
     );
 
 
@@ -495,108 +500,28 @@ try {
 
         if ($managerEmail !== '') {
 
-            $empmail_self = singRec(
-                "SELECT com_email
-                 FROM EPT_HR_EMPLOYEE_INFO
-                 WHERE emp_code = '" . addslashes($empCode) . "'"
-            );
+            $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
             $mailBody =
-                'Hi, ' .
-                ucwords(strtolower(getEmpInfoByCode($empCode))) .
-                ' has sent a leave request, the details are as follows.
-                <br><br>
+                'Hi, ' . $h(ucwords(strtolower(getEmpInfoByCode($empCode)))) .
+                ' has sent a leave request, the details are as follows.<br><br>' .
+                '<b>Leave from Date:</b> ' . $h($get_temp_leave['LVE_DATE_FR']) . '<br>' .
+                '<b>Leave to Date:</b> ' . $h($get_temp_leave['LVE_DATE_TO']) . '<br>' .
+                '<b>Total Days:</b> ' . $h($get_temp_leave['TOTAL_DAYS']) . '<br>' .
+                '<b>Leave Type:</b> ' . $h($get_temp_leave['LVE_CODE']) . '<br>' .
+                '<b>Reason:</b> ' . $h($get_temp_leave['REASON']) . '<br>' .
+                '<b>Status:</b> <b>Pending Approval</b><br><br>' .
+                'Regards,<br>Admin';
 
-                <b>Leave from Date:</b> ' .
-                $get_temp_leave['LVE_DATE_FR'] .
-                '<br>
-
-                <b>Leave to Date:</b> ' .
-                $get_temp_leave['LVE_DATE_TO'] .
-                '<br>
-
-                <b>Total Days:</b> ' .
-                $get_temp_leave['TOTAL_DAYS'] .
-                '<br>
-
-                <b>Leave Type:</b> ' .
-                $get_temp_leave['LVE_CODE'] .
-                '<br>
-
-                <b>Reason:</b> ' .
-                $get_temp_leave['REASON'] .
-                '<br>
-
-                <b>Status:</b> <b>Pending Approval</b>
-                <br><br>
-
-                Regards,<br>
-                Admin';
-
-
-            /*
-             * Insert mail.
-             *
-             * DO NOT fail leave saving if this part fails.
-             */
-
-            $maild = executeQry(
-                "INSERT INTO EPT_BCS_MAILBOX_EPP
-                (
-                    ID,
-                    SUBJECT,
-                    MAIL_BODY,
-                    ATTACHMENT,
-                    STATUS,
-                    CHG_ON,
-                    CHG_BY,
-                    MAIL_DESCR
-                )
-                VALUES
-                (
-                    null,
-                    'Leave Request of " .
-                    addslashes(
-                        getEmpInfoByCode($get_temp_leave['EMP_CODE'])
-                    ) .
-                    " from " .
-                    addslashes($get_temp_leave['LVE_DATE_FR']) .
-                    " to " .
-                    addslashes($get_temp_leave['LVE_DATE_TO']) .
-                    "',
-                    '" . addslashes(trim($mailBody)) . "',
-                    null,
-                    'N',
-                    SYSDATE,
-                    '" . addslashes($empCode) . "',
-                    'Leave'
-                )
-                RETURNING ID INTO :mid",
-                'mid'
+            queueEportalMail(
+                'Leave Request of ' . getEmpInfoByCode($get_temp_leave['EMP_CODE'])
+                    . ' from ' . $get_temp_leave['LVE_DATE_FR'] . ' to ' . $get_temp_leave['LVE_DATE_TO'],
+                $mailBody,
+                $managerEmail,
+                null,
+                'Leave',
+                (string)$empCode
             );
-
-
-            if ($maild) {
-
-                executeQry(
-                    "INSERT INTO EPT_BCS_MAILBOX_EPP_DETAILS
-                    (
-                        ID,
-                        MAIL_ID,
-                        EMAIL_TO,
-                        EMAIL_CC,
-                        EMAIL_BCC
-                    )
-                    VALUES
-                    (
-                        null,
-                        '" . addslashes($maild) . "',
-                        '" . addslashes(strtolower($managerEmail)) . "',
-                        null,
-                        null
-                    )"
-                );
-            }
         }
 
     } catch (Throwable $mailError) {

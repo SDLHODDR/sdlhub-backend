@@ -80,7 +80,7 @@ try {
         }
 
         startQry();
-        $leave = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = " . $id);
+        $leave = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$id]);
         if (empty($leave['ID']) || $leave['STATUS'] !== 'T') {
             $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => 'No longer pending'];
             continue;
