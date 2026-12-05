@@ -46,8 +46,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     if (empty($employee["ID"])) {
         // Not in the payroll employee master (EPT_BCS_EMPLOYEE), e.g. not yet created in EPP:
@@ -75,17 +75,17 @@ try {
             NVL(CONS_DAYS, 0) AS CONS_DAYS,
             NVL(BAL_DAYS, 0) AS BAL_DAYS
         FROM EPT_BCS_LEAVE_BALANCE LB
-        WHERE EMP_CODE = '".$empCode."'
+        WHERE EMP_CODE = :emp_code
         AND LVE_CODE <> 'LWP'
         AND (
             SELECT MAX(UPTO_DATE)
             FROM EPT_BCS_LEAVE_BALANCE
-            WHERE EMP_CODE = '".$empCode."'
+            WHERE EMP_CODE = :emp_code
         ) BETWEEN LB.EFF_DATE AND (LB.UPTO_DATE + 1)
         ORDER BY LVE_CODE
     ";
 
-    $rows = multiRec($sql);
+    $rows = multiRec($sql, [':emp_code' => (string)$empCode]);
 
     /*
     |--------------------------------------------------------------------------

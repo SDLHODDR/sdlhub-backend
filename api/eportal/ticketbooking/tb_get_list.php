@@ -17,10 +17,10 @@ try {
         to_char(TTNT_ARVL_TIME,'hh24:mi') TTNT_ARVL_TIME,
         REMARKS, STATUS, TRVL_TKT_ID
     FROM EPT_BCS_TRVLTKT_REQUEST
-    WHERE REQ_BY = " . $empCode . "
+    WHERE REQ_BY = :emp_code
     ORDER BY ID DESC";
 
-    $TbrDetails = multiRec($query);
+    $TbrDetails = multiRec($query, [':emp_code' => (string)$empCode]);
 
     // ============================
     // FORMAT RESPONSE

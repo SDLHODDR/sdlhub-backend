@@ -24,27 +24,27 @@ try {
                     to_char(TTNT_ARVL_TIME , 'hh24:mi') TTNT_ARVL_TIME, 
                     REMARKS, STATUS, TRVL_TKT_ID 
                 FROM EPT_BCS_TRVLTKT_REQUEST 
-                WHERE ID = '" . $data['id'] . "'
-            ");
+                WHERE ID = :id
+            ", [':id' => (string)$data['id']]);
         }
 
         // Step 1: Manager logic (reuse)
         $name  = singRec("
-            SELECT EPT_hr_get_emp_mgr('".$empCode."', SYSDATE) AS EMP_CODE 
+            SELECT EPT_hr_get_emp_mgr(:emp_code, SYSDATE) AS EMP_CODE 
             FROM dual
-        ");
+        ", [':emp_code' => (string)$empCode]);
         $name1 = findParentOrgEmp($empCode);
         $manager = !empty($name['EMP_CODE']) ? $name['EMP_CODE'] : $name1;
         
         // Step 2: Final query with categories
-        $fetOPtions = getOptionsCustom("
+        $fetOPtions = multiRec("
             SELECT emp_code, emp_name, category
             FROM (
 
                 -- Self
                 SELECT 
-                    '".$empCode."' AS emp_code,
-                    EPT_get_emp_name('".$empCode."') AS emp_name,
+                    :emp_code AS emp_code,
+                    EPT_get_emp_name(:emp_code) AS emp_name,
                     'Self' AS category
                 FROM dual
 
@@ -57,7 +57,7 @@ try {
                     'My Manager'
                 FROM EPT_bcs_employee
                 WHERE status = 'A'
-                AND emp_code = '".$manager."'
+                AND emp_code = :manager
 
                 UNION
 
@@ -68,8 +68,8 @@ try {
                     'My Colleague'
                 FROM EPT_bcs_employee
                 WHERE status = 'A'
-                AND report_to = '".$manager."'
-                AND emp_code <> '".$empCode."'
+                AND report_to = :manager
+                AND emp_code <> :emp_code
 
                 UNION
 
@@ -80,7 +80,7 @@ try {
                     'My Team'
                 FROM EPT_bcs_employee
                 WHERE status = 'A'
-                AND report_to = '".$empCode."'
+                AND report_to = :emp_code
 
             )
             ORDER BY 
@@ -91,7 +91,7 @@ try {
                     WHEN 'My Team' THEN 4
                 END,
                 emp_name
-        ");
+        ", [':emp_code' => (string)$empCode, ':manager' => (string)$manager]);
         
         /* ---------------------------------
             COMMON CLASS DEFINITIONS

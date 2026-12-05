@@ -44,8 +44,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     if (empty($employee["ID"])) {
         apiResponse(false, "Employee not found.", null, 404);

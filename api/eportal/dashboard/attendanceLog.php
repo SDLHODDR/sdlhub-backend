@@ -73,8 +73,8 @@ try {
             ID,
             WORK_SITE
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_c
+    ", [':emp_c' => (string)$empCode]);
 
     if (empty($employee)) {
         // Not in the payroll employee master (EPT_BCS_EMPLOYEE), e.g. not yet created in EPP:
@@ -105,8 +105,8 @@ try {
                     ELSE 'Office'
                 END AS LOCATION
             FROM EPT_BCS_MACHINE_ATTN_DATA
-            WHERE CARDNO LIKE '%".$empCode."%'
-            AND TRUNC(PUNCHDATETIME)=TO_DATE('".$date."','DD-MON-YYYY')
+            WHERE CARDNO LIKE '%' || :emp_code || '%'
+            AND TRUNC(PUNCHDATETIME)=TO_DATE(:log_date,'DD-MON-YYYY')
             ORDER BY PUNCHDATETIME
         ";
 
@@ -119,13 +119,13 @@ try {
             FROM EPT_BCS_MATRIX_ATTD A
             LEFT JOIN EPT_MACHINE_MASTER M
                 ON A.MASTERCONTROLLERID=M.ID
-            WHERE A.USERID='".$empCode."'
-            AND TRUNC(A.EVENTDATETIME)=TO_DATE('".$date."','DD-MON-YYYY')
+            WHERE A.USERID=:emp_code
+            AND TRUNC(A.EVENTDATETIME)=TO_DATE(:log_date,'DD-MON-YYYY')
             ORDER BY A.EVENTDATETIME
         ";
     }
 
-    $rows = multiRec($sql);
+    $rows = multiRec($sql, [':emp_code' => (string)$empCode, ':log_date' => (string)$date]);
 
     /*
     |--------------------------------------------------------------------------

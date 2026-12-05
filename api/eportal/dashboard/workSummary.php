@@ -46,8 +46,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     if (empty($employee["ID"])) {
         // Not in the payroll employee master (EPT_BCS_EMPLOYEE), e.g. not yet created in EPP:
@@ -108,12 +108,12 @@ try {
             ON a.EMP_CODE = b.EMP_CODE
         JOIN EPT_BCS_PERIOD c
             ON c.CODE = a.PRD_CODE
-        WHERE a.EMP_CODE = '".$empCode."'
-        AND a.PRD_CODE BETWEEN '".$fromPrd."' AND '".$toPrd."'
+        WHERE a.EMP_CODE = :emp_code
+        AND a.PRD_CODE BETWEEN :from_prd AND :to_prd
         AND b.DATE_JOIN <= c.TO_DATE
     ";
 
-    $row = singRec($sql);
+    $row = singRec($sql, [':emp_code' => (string)$empCode, ':from_prd' => (string)$fromPrd, ':to_prd' => (string)$toPrd]);
 
     /*
     |--------------------------------------------------------------------------
@@ -165,8 +165,8 @@ try {
     $avgWorkHrs = singRec("
         SELECT ROUND(AVG(WORK_HOUR),2) AS HRS
         FROM EPT_BCS_ATTD_REG
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     $data = [
         "summary" => $summary,
