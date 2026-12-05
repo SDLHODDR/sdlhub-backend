@@ -225,9 +225,9 @@ try {
             TO_CHAR(OUT_TIME,'HH24:MI:SS') AS OUT_TIME,
             WORK_HOUR
         FROM EPT_BCS_ATTD_REG
-        WHERE EMP_CODE = '$empCode'
+        WHERE EMP_CODE = :emp_code
         AND ATTD_DATE IN ($dateList)
-    ");
+    ", [':emp_code' => $empCode]);
 
     foreach ($punchRows as $row) {
 
@@ -256,8 +256,8 @@ $leaveRows = multiRec("
         LVE_DATE_FR,
         LVE_DATE_TO
     FROM EPT_BCS_EMP_LEAVES
-    WHERE EMP_CODE = '$empCode'
-");
+    WHERE EMP_CODE = :emp_code
+", [':emp_code' => $empCode]);
 
 foreach ($leaveRows as $leave) {
 
@@ -297,10 +297,10 @@ $holidayRows = multiRec("
     WHERE HOL_GRP = (
         SELECT HOL_TBLNO
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
+        WHERE EMP_CODE = :emp_code
     )
     AND HOL_DATE IN ($dateList)
-");
+", [':emp_code' => $empCode]);
 
 foreach ($holidayRows as $holiday) {
 

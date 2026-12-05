@@ -7,8 +7,11 @@ ini_set('display_errors', '0');
  *   default  /etc/sdlhub/db.ini   (owner root:www-data, mode 640)
  */
 
-/** Returns the [section] of the DB config: ['user' => ..., 'pass' => ..., 'conn' => ...]. */
-function dbConfig(string $name): array
+/**
+ * The whole server config file (/etc/sdlhub/db.ini). Besides the database logins it
+ * holds the other per-server secrets and switches, e.g. [sms] and [otp] (config/sms.php).
+ */
+function sdlhubServerConfig(): array
 {
     static $config = null;
 
@@ -24,7 +27,20 @@ function dbConfig(string $name): array
         }
     }
 
-    $conf = $config[$name] ?? null;
+    return $config;
+}
+
+/** One [section] of the server config, or [] when the file has no such section. */
+function serverConfig(string $section): array
+{
+    $conf = sdlhubServerConfig()[$section] ?? [];
+    return is_array($conf) ? $conf : [];
+}
+
+/** Returns the [section] of the DB config: ['user' => ..., 'pass' => ..., 'conn' => ...]. */
+function dbConfig(string $name): array
+{
+    $conf = sdlhubServerConfig()[$name] ?? null;
     if (!is_array($conf) || !isset($conf['user'], $conf['pass'], $conf['conn'])) {
         error_log("SDL Hub: database config has no complete [$name] section");
         http_response_code(500);
@@ -57,9 +73,25 @@ function dbConnect(string $name, bool $persistent = false)
     return $con;
 }
 
-/******** Central Login DB ********/
-$login_conn = dbConnect('sdlusers');
-if(!$login_conn){ die("Central DB connection failed"); }
+/******** Central Login DB (SDLUSERS) ********/
+/*
+ * Opened on first use, then reused for the rest of the request. Only the login,
+ * logout, password reset and app-list endpoints need it, so the other requests
+ * no longer open a connection here.
+ * Returns false when the database cannot be reached: callers answer with an error.
+ */
+function db_login()
+{
+    static $con = null;
+    if ($con === null) {
+        $con = dbConnect('sdlusers');
+        if (!$con) {
+            $e = oci_error();
+            error_log("SDL Hub: SDLUSERS connection failed: " . ($e['message'] ?? ''));
+        }
+    }
+    return $con;
+}
 
 /******** App DB connections ********/
 function db_eportal(){
@@ -80,11 +112,14 @@ function getDBConnection($dbName) {
     // Not persistent: a persistent connection stays open in the Apache worker for
     // hours, the network drops it silently, and the next error log written on it
     // waited forever (and held the user's session lock, freezing the portal).
+    // On failure return false (writeErrorLog then skips the log): failing to log
+    // an error must never end the user's request.
     $con = dbConnect((string)$dbName);
 
     if (!$con) {
         $e = oci_error();
-        die("Database connection failed for $dbName: " . ($e['message'] ?? ''));
+        error_log("SDL Hub: log DB connection failed for $dbName: " . ($e['message'] ?? ''));
+        return false;
     }
 
     return $con;

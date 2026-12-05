@@ -38,8 +38,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -96,16 +96,16 @@ try {
 
             LEFT JOIN EPT_BCS_ITAX_DEDUCTIONS b
                 ON a.ITAX_ID = b.HEAD_ID
-                AND b.EMP_ID = '$empId'
-                AND b.FY = '$financialYear'
+                AND b.EMP_ID = :emp_id
+                AND b.FY = :fy
 
             INNER JOIN EPT_BCS_ITAX_SETUP c
                 ON a.ITAX_ID = c.HEAD
 
-            WHERE c.SUB_SECTION = '$sectionName'
+            WHERE c.SUB_SECTION = :sub_section
 
             ORDER BY a.ITAX_DESC
-        ");
+        ", [':emp_id' => $empId, ':fy' => $financialYear, ':sub_section' => $sectionName]);
 
         $allDeductions[] = [
             "section_name" => $sectionName,

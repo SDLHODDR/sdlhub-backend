@@ -28,8 +28,6 @@ try {
 
     // For testing only
 
-    $empCodeEsc = str_replace("'", "''", $empCode);
-
     /* ===========================================
        FETCH POLICIES
     =========================================== */
@@ -49,7 +47,7 @@ try {
             DIVISION_ID = (
                 SELECT DIVISION
                 FROM EPT_BCS_EMPLOYEE
-                WHERE EMP_CODE = '{$empCodeEsc}'
+                WHERE EMP_CODE = :emp_code
             )
             OR DIVISION_ID IS NULL
         )
@@ -58,7 +56,7 @@ try {
             DEPT_ID = (
                 SELECT DEPT_ID
                 FROM EPT_BCS_EMPLOYEE
-                WHERE EMP_CODE = '{$empCodeEsc}'
+                WHERE EMP_CODE = :emp_code
             )
             OR DEPT_ID IS NULL
         )
@@ -68,7 +66,7 @@ try {
         --     AND NVL(TRUNC(END_DATE), DATE '3000-03-31')
 
         ORDER BY START_DATE DESC
-    ");
+    ", [':emp_code' => $empCode]);
 
     /* ===========================================
        FORMAT RESPONSE

@@ -39,8 +39,6 @@ try {
        FETCH POLICIES
     =========================================== */
 
-    $empCodeEsc = str_replace("'", "''", $empCode);
-
     $sql = "
         SELECT
             POLI_ID,
@@ -56,7 +54,7 @@ try {
             DIVISION_ID = (
                 SELECT DIVISION
                 FROM EPT_BCS_EMPLOYEE
-                WHERE EMP_CODE = '{$empCodeEsc}'
+                WHERE EMP_CODE = :emp_code
             )
             OR DIVISION_ID IS NULL
         )
@@ -65,7 +63,7 @@ try {
             DEPT_ID = (
                 SELECT DEPT_ID
                 FROM EPT_BCS_EMPLOYEE
-                WHERE EMP_CODE = '{$empCodeEsc}'
+                WHERE EMP_CODE = :emp_code
             )
             OR DEPT_ID IS NULL
         )
@@ -80,7 +78,7 @@ try {
         ORDER BY START_DATE DESC
     ";
 
-    $policyRows = multiRec($sql);
+    $policyRows = multiRec($sql, [":emp_code" => $empCode]);
 
     /* ===========================================
        FORMAT RESPONSE

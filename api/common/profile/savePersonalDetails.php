@@ -10,6 +10,29 @@ $sql___func___con = db_eportal();
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/employeeSync.php';
+require_once __DIR__ . '/../../config/sms.php';
+
+/*
+ * Contact change OTP (mobile, personal email, marital status).
+ * Sent by SMS to the new mobile number when it is being changed (proves the
+ * employee owns it), otherwise to the current one.
+ * The text must match the DLT template registered for it word for word; the
+ * template ID is [sms] tpl_contact_otp in the server config (/etc/sdlhub/db.ini).
+ */
+const CONTACT_OTP_VALID_MINUTES = 10;
+const CONTACT_OTP_RESEND_SECONDS = 60;
+const CONTACT_OTP_MAX_ATTEMPTS = 5;
+
+function contactOtpSms(string $otp): string
+{
+    return 'Your OTP to update your contact details on SDL ePortal is ' . $otp
+        . '. It is valid for ' . CONTACT_OTP_VALID_MINUTES . ' minutes. Do not share it with anyone. -teamSDL';
+}
+
+function maskMobile(string $mobile): string
+{
+    return str_repeat('*', max(0, strlen($mobile) - 4)) . substr($mobile, -4);
+}
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -77,7 +100,7 @@ if ($action === 'send_otp') {
     if (!$stmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $masterSql);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare employee query.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare employee query.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':emp_code', $emp_code);
@@ -86,7 +109,7 @@ if ($action === 'send_otp') {
         $error = oci_error($stmt);
         logOracleError($error, $masterSql);
         oci_free_statement($stmt);
-        apiResponse(false, $error['message'] ?? 'Unable to fetch employee details.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to fetch employee details.', null, 500);
     }
 
     $employee = oci_fetch_assoc($stmt);
@@ -109,7 +132,28 @@ if ($action === 'send_otp') {
         apiResponse(false, 'No changes detected in contact details. OTP will not be sent.', null, 400);
     }
 
-    $otp = random_int(10000, 99999);
+    /* ======================================================
+       ONE OTP PER MINUTE, AND SMS MUST BE AVAILABLE
+    ====================================================== */
+    $recent = singRec("
+        SELECT COUNT(*) AS CNT
+        FROM EPT_EMP_INFO_REQ
+        WHERE EMP_CODE = :emp_code
+          AND ASON_DATE > SYSDATE - " . CONTACT_OTP_RESEND_SECONDS . " / 86400
+    ", [':emp_code' => $emp_code]);
+    if ((int)($recent['CNT'] ?? 0) > 0) {
+        apiResponse(false, 'An OTP was sent less than a minute ago. Please wait a moment before asking for a new one.', null, 429);
+    }
+
+    $templateId = trim((string)(serverConfig('sms')['tpl_contact_otp'] ?? ''));
+    if (!otpDebug() && ($templateId === '' || !smsConfigured())) {
+        apiResponse(false, 'OTP by SMS is not available yet. Please contact HR to update your contact details.', null, 503);
+    }
+
+    // To the new number when the mobile is being changed, otherwise the current one.
+    $otpMobile = $newCell !== $existingCell ? $newCell : $existingCell;
+
+    $otp = (string)random_int(100000, 999999);
 
     /* EPT_EMP_INFO_REQ (EPORTAL): one row per contact change, the old and the new
        values with who/when, kept as the history of what the employee changed.
@@ -153,7 +197,7 @@ if ($action === 'send_otp') {
     if (!$stmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $insertSql);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare OTP request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare OTP request.', null, 500);
     }
 
     $request_id = null;
@@ -174,22 +218,37 @@ if ($action === 'send_otp') {
         logOracleError($error, $insertSql);
         oci_rollback($sql___func___con);
         oci_free_statement($stmt);
-        apiResponse(false, $error['message'] ?? 'Unable to create OTP request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to create OTP request.', null, 500);
     }
 
     oci_free_statement($stmt);
+
+    // Keep the request only when the SMS went out.
+    if (!smsSend($otpMobile, contactOtpSms($otp), $templateId)) {
+        oci_rollback($sql___func___con);
+        apiResponse(false, 'The OTP could not be sent. Please try again in a few minutes.', null, 502);
+    }
 
     if (!oci_commit($sql___func___con)) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $insertSql);
         oci_rollback($sql___func___con);
-        apiResponse(false, $error['message'] ?? 'Unable to commit OTP request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to save the OTP request.', null, 500);
     }
 
-    apiResponse(true, 'OTP sent successfully.', [
+    $_SESSION['contact_otp_attempts'][(string)$request_id] = 0;
+
+    $response = [
         'request_id' => $request_id,
-        'test_otp' => $otp
-    ], 200);
+        'sent_to'    => maskMobile($otpMobile),
+    ];
+    $message = 'OTP sent to your mobile number ' . maskMobile($otpMobile) . '.';
+    if (otpDebug()) {
+        // Development only ([otp] debug = 1): no SMS is sent, so show the OTP.
+        $response['test_otp'] = $otp;
+        $message = "Development mode, no SMS sent. Your OTP is {$otp}.";
+    }
+    apiResponse(true, $message, $response, 200);
 
 /* ==========================================================
    VERIFY OTP
@@ -201,21 +260,27 @@ if ($action === 'send_otp') {
     $otp = trim($_POST['otp'] ?? '');
 
     if ($request_id <= 0) apiResponse(false, 'Invalid OTP request.', null, 400);
-    if (!preg_match('/^[0-9]{5}$/', $otp)) apiResponse(false, 'Invalid OTP.', null, 400);
+    if (!preg_match('/^[0-9]{6}$/', $otp)) apiResponse(false, 'Please enter the 6 digit OTP.', null, 400);
 
-    $sql = '
-        SELECT ID, OTP_NO, OTP_AUTH
+    $attempts = (int)($_SESSION['contact_otp_attempts'][(string)$request_id] ?? 0);
+    if ($attempts >= CONTACT_OTP_MAX_ATTEMPTS) {
+        apiResponse(false, 'Too many wrong attempts. Please click Resend OTP to get a new one.', null, 429);
+    }
+
+    $sql = "
+        SELECT ID, OTP_NO, OTP_AUTH,
+               CASE WHEN ASON_DATE >= SYSDATE - " . CONTACT_OTP_VALID_MINUTES . " / 1440 THEN 'Y' ELSE 'N' END AS OTP_VALID
         FROM EPT_EMP_INFO_REQ
         WHERE ID = :request_id
           AND EMP_CODE = :emp_code
-    ';
+    ";
 
     $stmt = oci_parse($sql___func___con, $sql);
 
     if (!$stmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $sql);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare OTP verification.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare OTP verification.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':request_id', $request_id);
@@ -225,7 +290,7 @@ if ($action === 'send_otp') {
         $error = oci_error($stmt);
         logOracleError($error, $sql);
         oci_free_statement($stmt);
-        apiResponse(false, $error['message'] ?? 'Unable to verify OTP.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to verify OTP.', null, 500);
     }
 
     $row = oci_fetch_assoc($stmt);
@@ -233,12 +298,23 @@ if ($action === 'send_otp') {
 
     if (!$row) apiResponse(false, 'OTP request not found.', null, 404);
 
-    if (strtoupper(trim($row['OTP_AUTH'] ?? '')) === 'Y') {
+    $otpState = strtoupper(trim($row['OTP_AUTH'] ?? ''));
+    if ($otpState === 'Y') {
         apiResponse(true, 'OTP already verified.', ['request_id' => $request_id], 200);
     }
+    if ($otpState === 'U') {
+        apiResponse(false, 'These changes have already been saved. Please start again for a new change.', null, 400);
+    }
+    if (($row['OTP_VALID'] ?? 'N') !== 'Y') {
+        apiResponse(false, 'This OTP has expired. Please click Resend OTP to get a new one.', null, 400);
+    }
 
-    if (intval($row['OTP_NO']) !== intval($otp)) {
-        apiResponse(false, 'Invalid OTP.', null, 400);
+    if (!hash_equals(str_pad((string)$row['OTP_NO'], 6, '0', STR_PAD_LEFT), $otp)) {
+        $_SESSION['contact_otp_attempts'][(string)$request_id] = $attempts + 1;
+        $left = CONTACT_OTP_MAX_ATTEMPTS - $attempts - 1;
+        apiResponse(false, $left > 0
+            ? "Incorrect OTP. {$left} attempt" . ($left === 1 ? '' : 's') . " left."
+            : 'Too many wrong attempts. Please click Resend OTP to get a new one.', null, 400);
     }
 
     $updateSql = "
@@ -258,7 +334,7 @@ if ($action === 'send_otp') {
     if (!$stmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $updateSql);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare OTP update.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare OTP update.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':request_id', $request_id);
@@ -269,7 +345,7 @@ if ($action === 'send_otp') {
         logOracleError($error, $updateSql);
         oci_rollback($sql___func___con);
         oci_free_statement($stmt);
-        apiResponse(false, $error['message'] ?? 'Unable to verify OTP.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to verify OTP.', null, 500);
     }
 
     oci_free_statement($stmt);
@@ -278,7 +354,7 @@ if ($action === 'send_otp') {
         $error = oci_error($sql___func___con);
         logOracleError($error, $updateSql);
         oci_rollback($sql___func___con);
-        apiResponse(false, $error['message'] ?? 'Unable to commit OTP verification.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to commit OTP verification.', null, 500);
     }
 
     apiResponse(true, 'OTP verified successfully.', ['request_id' => $request_id], 200);
@@ -307,7 +383,7 @@ if ($action === 'send_otp') {
     if (!$stmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $sql);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare request validation.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare request validation.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':request_id', $request_id);
@@ -317,7 +393,7 @@ if ($action === 'send_otp') {
         $error = oci_error($stmt);
         logOracleError($error, $sql);
         oci_free_statement($stmt);
-        apiResponse(false, $error['message'] ?? 'Unable to validate request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to validate request.', null, 500);
     }
 
     $row = oci_fetch_assoc($stmt);
@@ -325,8 +401,23 @@ if ($action === 'send_otp') {
 
     if (!$row) apiResponse(false, 'Request not found.', null, 404);
 
+    if (strtoupper(trim($row['OTP_AUTH'] ?? '')) === 'U') {
+        apiResponse(false, 'These changes have already been saved.', null, 400);
+    }
     if (strtoupper(trim($row['OTP_AUTH'] ?? '')) !== 'Y') {
         apiResponse(false, 'OTP verification is required.', null, 400);
+    }
+
+    /* One save per verified request: OTP_AUTH Y -> U (used). Claimed first, so the
+       same request cannot be saved twice; given back if the update below fails. */
+    $claimSql = "UPDATE EPT_EMP_INFO_REQ SET OTP_AUTH = 'U', CHG_ON = SYSDATE, CHG_BY = :emp_code
+                  WHERE ID = :request_id AND EMP_CODE = :emp_code AND OTP_AUTH = 'Y'";
+    $claim = oci_parse($sql___func___con, $claimSql);
+    oci_bind_by_name($claim, ':request_id', $request_id);
+    oci_bind_by_name($claim, ':emp_code', $emp_code);
+    if (!@oci_execute($claim, OCI_COMMIT_ON_SUCCESS) || oci_num_rows($claim) !== 1) {
+        logOracleError(oci_error($claim) ?: ['message' => 'request already used'], $claimSql);
+        apiResponse(false, 'These changes have already been saved, or the request is no longer valid.', null, 400);
     }
 
     /* ======================================================
@@ -355,9 +446,15 @@ if ($action === 'send_otp') {
         }
     } catch (Throwable $e) {
         oci_rollback($hrmsConn);
+        // Give the verified request back so the employee can press Submit again.
+        $undo = oci_parse($sql___func___con, "UPDATE EPT_EMP_INFO_REQ SET OTP_AUTH = 'Y' WHERE ID = :request_id AND EMP_CODE = :emp_code AND OTP_AUTH = 'U'");
+        oci_bind_by_name($undo, ':request_id', $request_id);
+        oci_bind_by_name($undo, ':emp_code', $emp_code);
+        @oci_execute($undo, OCI_COMMIT_ON_SUCCESS);
         apiResponse(false, 'Failed to update personal details. Nothing was changed.', null, 500);
     }
 
+    unset($_SESSION['contact_otp_attempts'][(string)$request_id]);
     apiResponse(true, 'Personal details updated successfully.', ['request_id' => $request_id], 200);
 
 /* =========================================================================
@@ -415,7 +512,7 @@ if ($action === 'send_otp') {
     if (!$pendingStmt) {
         $error = oci_error($sql___func___con);
         logOracleError($error, $pendingSql);
-        apiResponse(false, $error['message'] ?? 'Unable to check existing address request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to check existing address request.', null, 500);
     }
 
     oci_bind_by_name($pendingStmt, ':emp_code', $emp_code);
@@ -424,7 +521,7 @@ if ($action === 'send_otp') {
         $error = oci_error($pendingStmt);
         logOracleError($error, $pendingSql);
         oci_free_statement($pendingStmt);
-        apiResponse(false, $error['message'] ?? 'Unable to check existing address request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to check existing address request.', null, 500);
     }
 
     $pendingRequest = oci_fetch_assoc($pendingStmt);
@@ -537,7 +634,7 @@ if ($action === 'send_otp') {
         $error = oci_error($sql___func___con);
         logOracleError($error, $masterSql);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare employee query.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare employee query.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':emp_code', $emp_code);
@@ -547,7 +644,7 @@ if ($action === 'send_otp') {
         logOracleError($error, $masterSql);
         oci_free_statement($stmt);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to fetch employee details.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to fetch employee details.', null, 500);
     }
 
     $employee = oci_fetch_assoc($stmt);
@@ -579,8 +676,8 @@ if ($action === 'send_otp') {
             o.DIVSN_ID,
             o.DEPT_ID
         FROM EPT_HR_EMP_OFFICE_DET o
-        WHERE o.EMP_CODE = '{$emp_code}'
-    ");
+        WHERE o.EMP_CODE = :emp_code
+    ", [':emp_code' => $emp_code]);
 
     $DIVSN_ID = !empty($empOfficeInfo['DIVSN_ID']) ? $empOfficeInfo['DIVSN_ID'] : 0;
     $DEPT_ID = !empty($empOfficeInfo['DEPT_ID']) ? $empOfficeInfo['DEPT_ID'] : 0;
@@ -663,7 +760,7 @@ if ($action === 'send_otp') {
         $error = oci_error($sql___func___con);
         logOracleError($error, $insertSql);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare address request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare address request.', null, 500);
     }
 
     oci_bind_by_name($stmt, ':emp_code', $emp_code);
@@ -698,7 +795,7 @@ if ($action === 'send_otp') {
         oci_rollback($sql___func___con);
         oci_free_statement($stmt);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to create address request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to create address request.', null, 500);
     }
 
     oci_free_statement($stmt);
@@ -715,16 +812,9 @@ if ($action === 'send_otp') {
        RESOLVE CLIENT IP ADDRESS
     ========================================================== */
 
-    $clientIp = $_SERVER['HTTP_X_FORWARDED_FOR'] 
-        ?? $_SERVER['HTTP_CLIENT_IP'] 
-        ?? $_SERVER['REMOTE_ADDR'] 
-        ?? 'UNKNOWN';
+    // Client IP for the task log (X-Forwarded-For only from trusted proxies, see config/logger.php)
 
-    if (strpos($clientIp, ',') !== false) {
-        $clientIp = trim(explode(',', $clientIp)[0]);
-    }
-
-    $clientIpEsc = str_replace("'", "''", substr(trim($clientIp), 0, 100));
+    $clientIp = authClientIp();
 
     $taskInsertSql = "
         INSERT INTO EPT_HR_USER_TASKS
@@ -774,7 +864,7 @@ if ($action === 'send_otp') {
         logOracleError($error, $taskInsertSql);
         oci_rollback($sql___func___con);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare authorization task.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare authorization task.', null, 500);
     }
 
     oci_bind_by_name($taskStmt, ':task_id', $task['ID']);
@@ -787,7 +877,7 @@ if ($action === 'send_otp') {
     oci_bind_by_name($taskStmt, ':expire_on', $task['EXPDT']);
     oci_bind_by_name($taskStmt, ':created_by', $emp_code);
     oci_bind_by_name($taskStmt, ':user_task_id', $user_task_id, 10);
-    oci_bind_by_name($taskStmt, ':ip_addr', $clientIpEsc, 100);
+    oci_bind_by_name($taskStmt, ':ip_addr', $clientIp, 100);
 
     if (!oci_execute($taskStmt, OCI_NO_AUTO_COMMIT)) {
         $error = oci_error($taskStmt);
@@ -795,7 +885,7 @@ if ($action === 'send_otp') {
         oci_rollback($sql___func___con);
         oci_free_statement($taskStmt);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to create authorization task for address details update.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to create authorization task for address details update.', null, 500);
     }
 
     oci_free_statement($taskStmt);
@@ -822,7 +912,7 @@ if ($action === 'send_otp') {
         logOracleError($error, $updateReqSql);
         oci_rollback($sql___func___con);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to prepare update for task linkage.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to prepare update for task linkage.', null, 500);
     }
 
     oci_bind_by_name($updateReqStmt, ':user_task_id', $user_task_id);
@@ -834,7 +924,7 @@ if ($action === 'send_otp') {
         oci_rollback($sql___func___con);
         oci_free_statement($updateReqStmt);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to link authorization task to request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to link authorization task to request.', null, 500);
     }
 
     oci_free_statement($updateReqStmt);
@@ -844,7 +934,7 @@ if ($action === 'send_otp') {
         logOracleError($error, 'Address request and authorization task commit');
         oci_rollback($sql___func___con);
         if (file_exists($targetFile)) @unlink($targetFile);
-        apiResponse(false, $error['message'] ?? 'Unable to complete address details update request.', null, 500, $error ?: []);
+        apiResponse(false, 'Unable to complete address details update request.', null, 500);
     }
 
     apiResponse(true, 'Address change request submitted successfully for authorisation.', [

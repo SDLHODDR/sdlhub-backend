@@ -37,8 +37,6 @@ try {
        FETCH EMPLOYEE DOCUMENTS
     =========================================== */
 
-    $empCodeEsc = str_replace("'", "''", $empCode);
-
     $sql = "
         SELECT
             HED.EMP_ID,
@@ -54,12 +52,12 @@ try {
         WHERE EMP_ID = (
             SELECT ID
             FROM EPT_HR_EMPLOYEE_INFO
-            WHERE EMP_CODE = '{$empCodeEsc}'
+            WHERE EMP_CODE = :emp_code
         )
         ORDER BY HED.CHG_ON DESC
     ";
 
-    $empDocs = multiRec($sql);
+    $empDocs = multiRec($sql, [":emp_code" => $empCode]);
 
     /* ===========================================
        FORMAT RESPONSE

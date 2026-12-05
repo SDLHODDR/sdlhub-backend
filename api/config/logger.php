@@ -215,7 +215,7 @@ function authClientIp(): string
 /**
  * Writes one row to SDLUSERS.SDL_USER_LOGIN_LOG.
  *
- * @param resource    $conn       sdlusers connection ($login_conn)
+ * @param resource    $conn       sdlusers connection (db_login())
  * @param string|null $empCode    Employee code (nothing is written without one)
  * @param string      $status     'Y' login, 'N' wrong code/password, 'C' wrong captcha,
  *                                'O' logout (also when the session ended from inactivity),

@@ -6,6 +6,14 @@ require_once __DIR__ . "/../../config/db.php";
 
 require_once __DIR__ . "/../../config/functions.php";
 
+if (empty($_SESSION['emp_code'])) {
+    http_response_code(401);
+    header("Content-Type: application/json; charset=utf-8");
+    echo json_encode(["status" => false, "message" => "Unauthorized access", "data" => null]);
+    exit;
+}
+session_write_close();
+
 
 /* ==========================================================
    RESPONSE HEADER

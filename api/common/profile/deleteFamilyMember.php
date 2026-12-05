@@ -39,8 +39,6 @@ try {
         apiResponse(false, "Family member ID is required.", null, 400);
     }
 
-    $empCodeEsc = str_replace("'", "''", $empCode);
-
     /* ===========================================
        SOFT DELETE
     =========================================== */
@@ -52,10 +50,10 @@ try {
         SET
             STATUS = 'd',
             CHG_ON = SYSDATE,
-            CHG_BY = '{$empCodeEsc}'
-        WHERE ID = {$id}
-          AND EMP_CODE = '{$empCodeEsc}'
-    ", 1);
+            CHG_BY = :emp_code
+        WHERE ID = :id
+          AND EMP_CODE = :emp_code
+    ", '', '', [':emp_code' => $empCode, ':id' => $id]);
 
     if ($qry_____result != 0) {
         forceRollback("Failed to delete family member.");

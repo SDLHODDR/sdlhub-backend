@@ -56,8 +56,8 @@ try {
 
     executeQry("
         DELETE FROM EPT_PROFILE_DASH
-        WHERE PROFILE_ID = {$profileId}
-    ");
+        WHERE PROFILE_ID = :profile_id
+    ", '', '', [':profile_id' => $profileId]);
 
     /* ===========================================
        INSERT DASHBOARD ACCESS
@@ -77,10 +77,10 @@ try {
                 )
                 VALUES
                 (
-                    {$profileId},
-                    {$dashboardId}
+                    :profile_id,
+                    :dash_id
                 )
-            ");
+            ", '', '', [':profile_id' => $profileId, ':dash_id' => $dashboardId]);
         }
     }
 

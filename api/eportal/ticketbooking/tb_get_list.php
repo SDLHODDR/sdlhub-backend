@@ -33,12 +33,14 @@ try {
 
             $authRemarks = "";
             if ($tb['STATUS'] == "R") {
+                // Latest remark. ROWNUM, not FETCH FIRST: the database is Oracle 11g.
                 $remarksRow = singRec("
-                    SELECT REMARKS 
-                    FROM EPT_USER_TASKS 
-                    WHERE TRAN_CODE = '".$tb['ID']."' 
-                    ORDER BY ID DESC FETCH FIRST 1 ROWS ONLY
-                ");
+                    SELECT REMARKS FROM (
+                        SELECT REMARKS FROM EPT_USER_TASKS
+                        WHERE TRAN_CODE = :tran_code
+                        ORDER BY ID DESC
+                    ) WHERE ROWNUM = 1
+                ", [':tran_code' => (string)$tb['ID']]);
                 $authRemarks = $remarksRow["REMARKS"] ?? "";
             }
 

@@ -48,11 +48,11 @@ if($data['authForm']==true)
     if($data['flag'] == 'R')
     {
         executeQry("
-            update ept_conf_room_tran
-            set ROOM_ID = '$roomId',
-                status = 'R'
-            where id = '$id'
-        ");
+            UPDATE EPT_CONF_ROOM_TRAN
+               SET ROOM_ID = :room_id,
+                   STATUS = 'R'
+             WHERE ID = :id
+        ", '', '', [':room_id' => (string)$roomId, ':id' => (string)$id]);
 
         endQry('Task Rejected');
         
@@ -68,11 +68,11 @@ if($data['authForm']==true)
     else if($data['flag'] == 'A')
     {
         executeQry("
-            update ept_conf_room_tran
-            set ROOM_ID = '$roomId',
-                status = 'A'
-            where id = '$id'
-        ");
+            UPDATE EPT_CONF_ROOM_TRAN
+               SET ROOM_ID = :room_id,
+                   STATUS = 'A'
+             WHERE ID = :id
+        ", '', '', [':room_id' => (string)$roomId, ':id' => (string)$id]);
 
         endQry('Confirm');
 

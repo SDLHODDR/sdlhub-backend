@@ -58,8 +58,8 @@ try {
 
     executeQry("
         DELETE FROM EPT_PROFILE_TASK
-        WHERE PROFILE_ID = {$profile}
-    ");
+        WHERE PROFILE_ID = :profile_id
+    ", '', '', [':profile_id' => $profile]);
 
     /* ===========================================
        INSERT TASK ACCESS
@@ -79,10 +79,10 @@ try {
                 )
                 VALUES
                 (
-                    {$profile},
-                    {$taskId}
+                    :profile_id,
+                    :task_id
                 )
-            ");
+            ", '', '', [':profile_id' => $profile, ':task_id' => $taskId]);
         }
     }
 

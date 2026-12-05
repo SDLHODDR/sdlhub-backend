@@ -147,16 +147,6 @@ try {
     }
 
     /* ============================================================
-       ESCAPE REASON
-    ============================================================ */
-
-    $reasonEsc = str_replace(
-        "'",
-        "''",
-        $reason
-    );
-
-    /* ============================================================
        CHECK ROOM
     ============================================================ */
 
@@ -166,8 +156,8 @@ try {
             ROOM_LABEL,
             STATUS
         FROM EPT_CONF_ROOMS
-        WHERE ID = {$id}
-    ");
+        WHERE ID = :id
+    ", [':id' => $id]);
 
     if (empty($room)) {
 
@@ -191,8 +181,8 @@ try {
             UPDATE EPT_CONF_ROOMS
             SET
                 STATUS = 'I',
-                REASON = '{$reasonEsc}'
-            WHERE ID = {$id}
+                REASON = :reason
+            WHERE ID = :id
         ";
 
     } else {
@@ -207,7 +197,7 @@ try {
             SET
                 STATUS = 'A',
                 REASON = NULL
-            WHERE ID = {$id}
+            WHERE ID = :id
         ";
     }
 
@@ -230,6 +220,11 @@ try {
             $error["message"]
                 ?? "Unable to prepare status update."
         );
+    }
+
+    oci_bind_by_name($stmt, ':id', $id);
+    if ($status === "I") {
+        oci_bind_by_name($stmt, ':reason', $reason);
     }
 
     if (!oci_execute(

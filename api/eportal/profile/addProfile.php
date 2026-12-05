@@ -58,13 +58,11 @@ try {
        CHECK DUPLICATE PROFILE
     =========================================== */
 
-    $profileNameEsc = str_replace("'", "''", $profileName);
-
     $duplicate = singRec("
         SELECT COUNT(*) CNT
         FROM EPT_PROFILES
-        WHERE UPPER(PROFILE_DESC) = UPPER('{$profileNameEsc}')
-    ");
+        WHERE UPPER(PROFILE_DESC) = UPPER(:profile_desc)
+    ", [':profile_desc' => $profileName]);
 
     if (($duplicate['CNT'] ?? 0) > 0) {
         apiResponse(false, "Profile already exists.");
@@ -75,9 +73,6 @@ try {
     =========================================== */
 
     startQry();
-
-    $descriptionEsc = str_replace("'", "''", $description);
-    $empCodeEsc = str_replace("'", "''", $empCode);
 
     $profileId = executeQry(
         "
@@ -93,15 +88,17 @@ try {
         VALUES
         (
             NULL,
-            '{$profileNameEsc}',
-            '{$descriptionEsc}',
+            :profile_desc,
+            :profile_detail,
             'A',
             SYSDATE,
-            '{$empCodeEsc}'
+            :emp_code
         )
         RETURNING PROFILE_ID INTO :newId
         ",
-        "newId"
+        "newId",
+        '',
+        [':profile_desc' => $profileName, ':profile_detail' => $description, ':emp_code' => $empCode]
     );
 
     endQry();

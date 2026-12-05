@@ -42,7 +42,7 @@ try {
 
     foreach ($data as $row) {
 
-        $employeeCode = trim($row['empCode'] ?? '');
+        $employeeCode = trim((string)($row['empCode'] ?? ''));
         $profiles = $row['profiles'] ?? [];
 
         if ($employeeCode === '') {
@@ -53,8 +53,8 @@ try {
 
         executeQry("
             DELETE FROM EPT_EMP_PROFILE
-            WHERE EMP_CODE = '{$employeeCode}'
-        ");
+            WHERE EMP_CODE = :emp_code
+        ", '', '', [':emp_code' => $employeeCode]);
 
         /* Insert Selected Profiles */
 
@@ -76,10 +76,10 @@ try {
                     )
                     VALUES
                     (
-                        '{$employeeCode}',
-                        {$profileId}
+                        :emp_code,
+                        :profile_id
                     )
-                ");
+                ", '', '', [':emp_code' => $employeeCode, ':profile_id' => $profileId]);
             }
         }
     }

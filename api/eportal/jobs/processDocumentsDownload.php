@@ -1,4 +1,9 @@
 <?php
+// Background worker started by helpers/downloadHelper.php (php CLI). Never over the web.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
 
 error_reporting(E_ALL);
 ini_set("display_errors", '0');

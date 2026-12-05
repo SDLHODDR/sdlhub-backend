@@ -28,12 +28,60 @@ if(!$empCode){
 /* ================= INPUT ================= */
 
 $input = json_decode(file_get_contents("php://input"),true);
+if (!is_array($input)) {
+    $input = [];
+}
 
-$bookingId = $input['bookingId'] ?? '';
+$bookingId = trim((string)($input['bookingId'] ?? ''));
 $action    = $input['action'] ?? '';
 
 if(!$action){
     apiResponse(false,"Missing action parameter");
+}
+
+/*
+ * Booking fields for add / edit, checked before they reach the database.
+ * Every value is sent as a bind variable, never put into the SQL text, so a quote
+ * in the reason (e.g. "Client's visit") is stored as typed.
+ */
+function conferenceBookingFields(array $input): array
+{
+    $date     = trim((string)($input['date'] ?? ''));
+    $fromTime = trim((string)($input['fromTime'] ?? ''));
+    $hours    = (int)($input['hours'] ?? 0);
+    $minutes  = (int)($input['minutes'] ?? 0);
+
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $fromTime)) {
+        apiResponse(false, "Please enter a valid date and start time.", null, 400);
+    }
+
+    $totalMinutes = ($hours * 60) + $minutes;
+    if ($hours < 0 || $minutes < 0 || $totalMinutes <= 0 || $totalMinutes > 24 * 60) {
+        apiResponse(false, "Please enter a valid duration.", null, 400);
+    }
+
+    return [
+        ':ason_date'  => $date,
+        ':start_time' => $date . ' ' . $fromTime,
+        ':book_time'  => (string)$totalMinutes,
+        ':divsn_id'   => trim((string)($input['division'] ?? '')),
+        ':remarks'    => trim((string)($input['reason'] ?? '')),
+        ':noof_attd'  => (string)(int)($input['attendees'] ?? 0),
+        ':room_facl1' => !empty($input['tea']) ? '1' : '0',
+        ':room_facl2' => !empty($input['breakfast']) ? '1' : '0',
+        ':room_facl3' => !empty($input['lunch']) ? '1' : '0',
+        ':book_by'    => trim((string)($input['bookingBy'] ?? '')),
+    ];
+}
+
+/* Task master row for conference bookings (approval task). */
+function conferenceTaskMaster(): array
+{
+    return singRec("
+        SELECT t.*, TRUNC(SYSDATE) + (t.EXPIRY_DAYS + 0) EXPDT
+          FROM EPT_TASK_MASTER t
+         WHERE TASK_GRP = 'conf_room'
+    ");
 }
 
 try{
@@ -46,26 +94,7 @@ startQry();
 
 if($action == "add" || $action == "add_and_send"){
 
-$date      = $input['date'] ?? '';
-$fromTime  = $input['fromTime'] ?? '';
-$hours     = $input['hours'] ?? 0;
-$minutes   = $input['minutes'] ?? 0;
-$division  = $input['division'] ?? '';
-$reason    = $input['reason'] ?? '';
-$attendees = $input['attendees'] ?? 0;
-$book_by_emp = $input['bookingBy'] ?? '';
-
-$room_facl1 = !empty($input['tea']) ? '1' : '0';
-$room_facl2 = !empty($input['breakfast']) ? '1' : '0';
-$room_facl3 = !empty($input['lunch']) ? '1' : '0';
-
-if(!$date || !$fromTime){
-    forceRollback("Missing required fields");
-}
-
-$totalMinutes = ($hours * 60) + $minutes;
-
-/* ================= GET NEW ID ================= */
+$fields = conferenceBookingFields($input);
 
 /* ================= DEFAULT STATUS ================= */
 $status = 'N';
@@ -83,59 +112,33 @@ if($action == "add_and_send"){
 
 /* ================= INSERT ================= */
 
-$bookingId = executeQry("insert into ept_conf_room_tran  
-            (
-                id, 
-                ason_date, 
-                start_time, 
-                end_time, 
-                book_time, 
-                divsn_id, 
-                remarks, 
-                noof_attd, 
-                room_facl1, 
-                room_facl2,
-                room_facl3, 
-                book_by_emp, 
-                status, 
-                chg_on, 
-                chg_by) values 
-                            
-            ( 
-                null, 
-                TO_DATE('$date','YYYY-MM-DD'), 
-                TO_DATE('$date $fromTime','YYYY-MM-DD HH24:MI'), 
-                TO_DATE('$date $fromTime','YYYY-MM-DD HH24:MI') + INTERVAL '$totalMinutes' MINUTE,
-                '$totalMinutes',
-                '$division',
-                '$reason',
-                '$attendees', 
-                '$room_facl1', 
-                '$room_facl2', 
-                '$room_facl3', 
-                '$book_by_emp', 
-                '$status', 
-                SYSDATE, 
-                '$empCode' 
-            ) returning ID into :bookingId", 'bookingId');   
+$bookingId = executeQry("
+    INSERT INTO EPT_CONF_ROOM_TRAN (
+        ID, ASON_DATE, START_TIME, END_TIME, BOOK_TIME, DIVSN_ID, REMARKS, NOOF_ATTD,
+        ROOM_FACL1, ROOM_FACL2, ROOM_FACL3, BOOK_BY_EMP, STATUS, CHG_ON, CHG_BY
+    ) VALUES (
+        NULL,
+        TO_DATE(:ason_date, 'YYYY-MM-DD'),
+        TO_DATE(:start_time, 'YYYY-MM-DD HH24:MI'),
+        TO_DATE(:start_time, 'YYYY-MM-DD HH24:MI') + NUMTODSINTERVAL(:book_time, 'MINUTE'),
+        :book_time, :divsn_id, :remarks, :noof_attd,
+        :room_facl1, :room_facl2, :room_facl3, :book_by, :status, SYSDATE, :emp_code
+    ) RETURNING ID INTO :bookingId", 'bookingId', '', $fields + [':status' => $status, ':emp_code' => $empCode]);
 
 /* ================= TASK CREATION ================= */
 if($action == "add_and_send"){
 
-    $task = singRec("
-    SELECT t.*, TRUNC(SYSDATE)+(t.EXPIRY_DAYS+0) EXPDT
-    FROM EPT_TASK_MASTER t
-    WHERE TASK_GRP='conf_room'
-    ");
+    $task = conferenceTaskMaster();
 
-    $tran_desc = "DATE : ".$date.
-    ", TIME : ".$fromTime.
-    " (".$totalMinutes.") MIN, BOOKED BY : ".
-    getEmpInfoByCode($book_by_emp);
+    $tran_desc = "DATE : ".$input['date'].
+    ", TIME : ".$input['fromTime'].
+    " (".$fields[':book_time'].") MIN, BOOKED BY : ".
+    getEmpInfoByCode($fields[':book_by']);
 
     execQry([
     'type'  => 'insert',
     'table' => 'EPT_USER_TASKS',
+    'bind'  => true,
     'data'  => [
     'TASK_ID'    => $task['ID'],
     'CREATED_ON' => date('d-M-Y'),
@@ -167,8 +170,9 @@ if($action == "add_and_send"){
    OTHER ACTIONS REQUIRE BOOKING ID
 ====================================================== */
 
-if(!$bookingId){
+if($bookingId === ''){
     forceRollback("Booking ID required");
+    apiResponse(false,"Booking ID required",null,400);
 }
 
 /* ================= FETCH BOOKING ================= */
@@ -182,11 +186,12 @@ SELECT
     book_time,
     BOOK_BY_EMP
 FROM ept_conf_room_tran
-WHERE id='".$bookingId."'
-");
+WHERE id = :id
+", [':id' => $bookingId]);
 
 if(!$booking){
     forceRollback("Booking not found");
+    apiResponse(false,"Booking not found",null,404);
 }
 
 /* ================= WORKFLOW ================= */
@@ -195,6 +200,7 @@ $workflow = new workflowEngine("conferenceWorkflow");
 
 if(!$workflow->can($booking['STATUS'],$action)){
     forceRollback("Invalid action for current status");
+    apiResponse(false,"Invalid action for current status",null,400);
 }
 
 $nextStatus = $workflow->nextStatus($action);
@@ -203,7 +209,7 @@ $nextStatus = $workflow->nextStatus($action);
 
 if($action == "delete"){
 
-executeQry("update ept_conf_room_tran set status='D' where id='" . $bookingId . "' ");
+executeQry("UPDATE EPT_CONF_ROOM_TRAN SET STATUS = 'D' WHERE ID = :id", '', '', [':id' => $bookingId]);
 
 endQry();
 apiResponse(true,"Booking deleted successfully");
@@ -212,61 +218,37 @@ apiResponse(true,"Booking deleted successfully");
 
 /* ================= UPDATE STATUS ================= */
 
-executeQry("
-UPDATE ept_conf_room_tran
-SET status='".$nextStatus."'
-WHERE id='".$bookingId."'
-");
+executeQry("UPDATE EPT_CONF_ROOM_TRAN SET STATUS = :status WHERE ID = :id", '', '',
+    [':status' => (string)$nextStatus, ':id' => $bookingId]);
 
 /* ================= EDIT ================= */
 
 if($action == "edit"){
 
-$date      = $input['date'];
-$fromTime  = $input['fromTime'];
-$hours     = $input['hours'];
-$minutes   = $input['minutes'];
-$division  = $input['division'];
-$reason    = $input['reason'];
-$attendees = $input['attendees'];
-$book_by_emp = $input['bookingBy'];
-
-$room_facl1 = !empty($input['tea']) ? '1' : '0';
-$room_facl2 = !empty($input['breakfast']) ? '1' : '0';
-$room_facl3 = !empty($input['lunch']) ? '1' : '0';
-
-$totalMinutes = ($hours*60) + $minutes;
+$fields = conferenceBookingFields($input);
 
 executeQry("
-UPDATE ept_conf_room_tran
-SET
-    ason_date   = TO_DATE('$date','YYYY-MM-DD'),
-    start_time  = TO_DATE('$date $fromTime','YYYY-MM-DD HH24:MI'),
-    end_time    = TO_DATE('$date $fromTime','YYYY-MM-DD HH24:MI') + INTERVAL '$totalMinutes' MINUTE,
-    book_time   = '$totalMinutes',
-    divsn_id    = '$division',
-    remarks     = '$reason',
-    noof_attd   = '$attendees',
-    room_facl1  = '$room_facl1',
-    room_facl2  = '$room_facl2',
-    room_facl3  = '$room_facl3',
-    book_by_emp = '$book_by_emp',
-    chg_on      = SYSDATE,
-    chg_by      = '".$empCode."'
-WHERE id = '$bookingId'
-");
+    UPDATE EPT_CONF_ROOM_TRAN
+       SET ASON_DATE   = TO_DATE(:ason_date, 'YYYY-MM-DD'),
+           START_TIME  = TO_DATE(:start_time, 'YYYY-MM-DD HH24:MI'),
+           END_TIME    = TO_DATE(:start_time, 'YYYY-MM-DD HH24:MI') + NUMTODSINTERVAL(:book_time, 'MINUTE'),
+           BOOK_TIME   = :book_time,
+           DIVSN_ID    = :divsn_id,
+           REMARKS     = :remarks,
+           NOOF_ATTD   = :noof_attd,
+           ROOM_FACL1  = :room_facl1,
+           ROOM_FACL2  = :room_facl2,
+           ROOM_FACL3  = :room_facl3,
+           BOOK_BY_EMP = :book_by,
+           CHG_ON      = SYSDATE,
+           CHG_BY      = :emp_code
+     WHERE ID = :id", '', '', $fields + [':emp_code' => $empCode, ':id' => $bookingId]);
 
 }
 
 /* ================= TASK MASTER ================= */
 
-$task = singRec("
-SELECT
-t.*,
-TRUNC(SYSDATE)+(t.EXPIRY_DAYS+0) EXPDT
-FROM EPT_TASK_MASTER t
-WHERE TASK_GRP='conf_room'
-");
+$task = conferenceTaskMaster();
 
 /* ================= DESCRIPTION ================= */
 
@@ -294,6 +276,7 @@ if($action == "cancel" || $action == "send_confirmation"){
 execQry([
 'type'  => 'insert',
 'table' => 'EPT_USER_TASKS',
+'bind'  => true,
 'data'  => [
 'TASK_ID'    => $task['ID'],
 'CREATED_ON' => date('d-M-Y'),
@@ -314,10 +297,11 @@ endQry();
 apiResponse(true,"Action completed successfully");
 
 }
-catch(Exception $e){
+catch(Throwable $e){
 
 oci_rollback($sql___func___con);
+logOracleError(["message" => $e->getMessage()], "conferenceAction.php");
 
-apiResponse(false,"Transaction failed",null,500,$e->getMessage());
+apiResponse(false,"Transaction failed",null,500);
 
 }

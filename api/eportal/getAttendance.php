@@ -138,14 +138,14 @@ $daysInMonth = date('t', strtotime($startDateYmd));
 $sqlEmp = singRec("
     SELECT emp_code, WORK_SHIFT 
     FROM EPT_bcs_employee 
-    WHERE emp_code = '$empCode' AND status='A'
-");
+    WHERE emp_code = :emp_code AND status='A'
+", [':emp_code' => $empCode]);
 
 $shift = singRec("
     SELECT SHFT_LABEL,START_TIME,END_TIME,GRACE_HRS,FDAY_HRS 
     FROM EPT_BCS_ATTD_SHIFT 
-    WHERE SHFT_CODE='".$sqlEmp['WORK_SHIFT']."'
-");
+    WHERE SHFT_CODE = :shift_code
+", [':shift_code' => $sqlEmp['WORK_SHIFT'] ?? '']);
 
 /* ================= SUMMARY INIT ================= */
 
@@ -182,38 +182,38 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
             to_char(out_time,'DD-Mon-YYYY HH24:MI:SS') OUT_DT,
             WORK_HOUR
         FROM EPT_bcs_attd_reg 
-        WHERE attd_date = TO_DATE('$dateDb','DD-MON-YYYY') 
-        AND emp_code='$empCode'
-    "));
+        WHERE attd_date = TO_DATE(:attd_date,'DD-MON-YYYY') 
+        AND emp_code=:emp_code
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     /* ===== Holiday ===== */
     $hol = normalizeKeys(singRec("
         SELECT hol_type, descr 
         FROM EPT_BCS_HOLIDAYS hol 
         JOIN EPT_bcs_employee emp ON hol.hol_grp=emp.hol_tblno
-        WHERE emp.emp_code='$empCode' 
-        AND hol.hol_date = TO_DATE('$dateDb','DD-MON-YYYY')
+        WHERE emp.emp_code=:emp_code 
+        AND hol.hol_date = TO_DATE(:attd_date,'DD-MON-YYYY')
         AND hol.status='A'
-    "));
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     /* ===== Leave ===== */
     $leave = singRec("
         SELECT status, lve_code 
         FROM EPT_bcs_emp_leaves 
-        WHERE emp_code='$empCode'
-        AND TO_DATE('$dateDb','DD-MON-YYYY') 
+        WHERE emp_code=:emp_code
+        AND TO_DATE(:attd_date,'DD-MON-YYYY') 
             BETWEEN TRUNC(lve_date_fr) AND TRUNC(lve_date_to)
-    ");
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]);
     $leave = normalizeKeys($leave ?: []);
 
     /* ===== Tour ===== */
    $tourReg = singRec("
         SELECT id, status 
         FROM EPT_BCS_ATTD_REGULARIZE_TOUR 
-        WHERE emp_code='$empCode' 
-        AND TO_DATE('$dateDb','DD-MON-YYYY') 
+        WHERE emp_code=:emp_code 
+        AND TO_DATE(:attd_date,'DD-MON-YYYY') 
             BETWEEN TRUNC(from_date) AND TRUNC(to_date)
-    ");
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]);
 
     $tourReg = normalizeKeys($tourReg ?: []);
 
@@ -323,25 +323,25 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
         SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
         FROM EPT_bcs_attd_daily 
         WHERE machine_no in (5,6,11) 
-        AND ason_date = TO_DATE('$dateDb','DD-MON-YYYY')
-        AND emp_code='$empCode'
-    "));
+        AND ason_date = TO_DATE(:attd_date,'DD-MON-YYYY')
+        AND emp_code=:emp_code
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     $offDesk = normalizeKeys(singRec("
         SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
         FROM EPT_bcs_attd_daily 
         WHERE machine_no in (4,7,8,12) 
-        AND ason_date = TO_DATE('$dateDb','DD-MON-YYYY')
-        AND emp_code='$empCode'
-    "));
+        AND ason_date = TO_DATE(:attd_date,'DD-MON-YYYY')
+        AND emp_code=:emp_code
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     $terrace = normalizeKeys(singRec("
         SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
         FROM EPT_bcs_attd_daily 
         WHERE machine_no in (13) 
-        AND ason_date = TO_DATE('$dateDb','DD-MON-YYYY')
-        AND emp_code='$empCode'
-    "));
+        AND ason_date = TO_DATE(:attd_date,'DD-MON-YYYY')
+        AND emp_code=:emp_code
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     /* ===== Row ===== */
     $data[] = [

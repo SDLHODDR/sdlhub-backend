@@ -107,9 +107,9 @@ try {
             ON be.WORK_SHIFT = bas.SHFT_CODE
         INNER JOIN EPT_HR_EMPLOYEE_INFO HEI
             ON HEI.EMP_CODE = be.EMP_CODE
-        WHERE HEI.EMP_CODE = '$empCode'
+        WHERE HEI.EMP_CODE = :emp_code
         AND NVL(HEI.STATUS,'A') <> 'd'
-    ");
+    ", [':emp_code' => $empCode]);
 
     /* =====================================================
        PROFILE IMAGE
@@ -135,40 +135,40 @@ try {
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE='$empCode'
+        WHERE EMP_CODE = :emp_code
         AND FM_RELATION IN ('Wife','Husband')
         AND NVL(STATUS,'A') <> 'd'
-    ");
+    ", [':emp_code' => $empCode]);
 
     $children = multiRec("
         SELECT ID, FM_NAME, FM_RELATION, AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE='$empCode'
+        WHERE EMP_CODE = :emp_code
         AND FM_RELATION IN ('Son','Daughter')
         AND NVL(STATUS,'A') <> 'd'
-    ");
+    ", [':emp_code' => $empCode]);
 
     $father = singRec("
         SELECT ID, FM_NAME, FM_RELATION, AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE='$empCode'
+        WHERE EMP_CODE = :emp_code
         AND FM_RELATION='Father'
         AND NVL(STATUS,'A') <> 'd'
-    ");
+    ", [':emp_code' => $empCode]);
 
     $mother = singRec("
         SELECT ID, FM_NAME, FM_RELATION, AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE='$empCode'
+        WHERE EMP_CODE = :emp_code
         AND FM_RELATION='Mother'
         AND NVL(STATUS,'A') <> 'd'
-    ");
+    ", [':emp_code' => $empCode]);
 
     /* =====================================================
        SUCCESS RESPONSE

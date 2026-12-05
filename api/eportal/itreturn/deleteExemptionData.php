@@ -57,8 +57,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '$empCode'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -73,9 +73,9 @@ try {
     $existingRecord = singRec("
         SELECT ID
         FROM EPT_BCS_ITAX_EXEMPTION
-        WHERE ID = '$exemptionId'
-        AND EMP_ID = '$empId'
-    ");
+        WHERE ID = :exemption_id
+        AND EMP_ID = :emp_id
+    ", [':emp_id' => $empId, ':exemption_id' => $exemptionId]);
 
     if (empty($existingRecord)) {
         apiResponse(false, "Exemption record not found.");
@@ -89,9 +89,9 @@ try {
 
     executeQry("
         DELETE FROM EPT_BCS_ITAX_EXEMPTION
-        WHERE ID = '$exemptionId'
-        AND EMP_ID = '$empId'
-    ");
+        WHERE ID = :exemption_id
+        AND EMP_ID = :emp_id
+    ", '', '', [':emp_id' => $empId, ':exemption_id' => $exemptionId]);
 
     endQry("Exemption Deleted");
 

@@ -4,7 +4,7 @@
  * reset_password.php.
  *
  * The OTP and its expiry are kept in SDL_USERS (RESET_OTP, OTP_EXPIRES_AT) on
- * $login_conn. The OTP is emailed to the official email (EPT_HR_EMPLOYEE_INFO.COM_EMAIL)
+ * db_login(). The OTP is emailed to the official email (EPT_HR_EMPLOYEE_INFO.COM_EMAIL)
  * through the ePortal mail queue (EPT_BCS_MAILBOX_EPP), like the other ePortal mails.
  *
  * Every statement uses bind variables; all times are database times (SYSDATE).

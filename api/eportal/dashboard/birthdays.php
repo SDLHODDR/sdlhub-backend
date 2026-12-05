@@ -70,10 +70,12 @@ try {
     |--------------------------------------------------------------------------
     */
 
-    $groupStr = "'" . implode(
-        "','",
-        array_map("addslashes", $groups)
-    ) . "'";
+    // One bind variable per payroll group (:grp0, :grp1, ...).
+    $groupBinds = [];
+    foreach (array_values($groups) as $i => $group) {
+        $groupBinds[":grp{$i}"] = $group;
+    }
+    $groupStr = implode(", ", array_keys($groupBinds));
 
     /*
     |--------------------------------------------------------------------------
@@ -138,7 +140,7 @@ try {
     |--------------------------------------------------------------------------
     */
 
-    $rows = multiRec($sql, [":emp_code" => $empCode]);
+    $rows = multiRec($sql, [":emp_code" => $empCode] + $groupBinds);
 
     /*
     |--------------------------------------------------------------------------

@@ -51,8 +51,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '{$empCode}'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => $empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -167,8 +167,8 @@ try {
         // The row must belong to the logged-in employee.
         $owned = singRec("
             SELECT ID FROM EPT_BCS_ITAX_EXEMPTION
-            WHERE ID = '{$id}' AND EMP_ID = '{$empId}'
-        ");
+            WHERE ID = :id AND EMP_ID = :emp_id
+        ", [':emp_id' => $empId, ':id' => $id]);
         if (empty($owned)) {
             apiResponse(false, "Exemption record not found.", null, 404);
         }
@@ -355,8 +355,8 @@ try {
             LANDLORD_PAN_ATTACH,
             AGREEMENT_ATTACH
         FROM EPT_BCS_ITAX_EXEMPTION
-        WHERE ID = '{$exemptionId}'
-    ");
+        WHERE ID = :exemption_id
+    ", [':exemption_id' => $exemptionId]);
 
     $oldPanFile = $oldFiles["LANDLORD_PAN_ATTACH"] ?? "";
     $oldAgreementFile = $oldFiles["AGREEMENT_ATTACH"] ?? "";
