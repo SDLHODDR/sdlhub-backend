@@ -391,12 +391,6 @@ function singDymentionNew($array)
     return $newArray;
 }
 
-function get_descr_table($colnm , $tablename , $key ,  $val  ){
-
-	$res = singRec("select ".$colnm." from ".$tablename." where ".$key." = '".$val."' ");
-	return $res[0];
-}
-
 function getOptions($sqlVal,$value='',$output='',$echo='')
 {
 	if(!empty($echo)) echo $sqlVal.'<hr style="border:2px solid #000000;" />';
@@ -911,10 +905,12 @@ function forceCommit()
 	$qry_____result=0;
 }
 
+/** Commits, or rolls back when a statement failed. Returns true when the work was committed. */
 function endQry($message='')
 {
 	GLOBAL $sql___func___con,$qry_____result;
-	if($qry_____result==1)
+	$committed = $qry_____result != 1;
+	if(!$committed)
 	{
 		oci_rollback($sql___func___con);
 		if(empty($_SESSION['status']))
@@ -940,7 +936,7 @@ function endQry($message='')
 	if (sqlKeepsFailure()) {
 		$qry_____result = 0;
 	}
-	//oci_close($con);
+	return $committed;
 }
 
 function showError($sqlVal=null)
@@ -981,47 +977,48 @@ function getOptionsCustom($sqlVal = "", $val = "") {
 
 function taskUpdate($status, $remark, $task_id, $taskGrp = null, $notChek = 0)
 {
-	$task = singRec("select ID from EPT_TASK_MASTER where TASK_GRP='" . $taskGrp . "' ");
+	// Every value is a bind variable, so a quote in the remark is stored as typed.
+	$task = singRec("select ID from EPT_TASK_MASTER where TASK_GRP = :task_grp", [':task_grp' => (string)$taskGrp]);
 
-	if(empty($task)) {
-		$chk = singRec("
+	$chkSql = "
 		select TASK_ID, STATUS, AUTH_BY,
 				to_char(AUTH_ON,'dd-Mon-yyyy') AUTH_ON,
 				to_char(AUTH_ON,'hh24:MI') AUTH_TM,
 				TRAN_CODE, EMP_CODE_FOR
 		from EPT_USER_TASKS
-		where id = '".$task_id."' ");
-	} else {
-		$chk = singRec("
-		select TASK_ID, STATUS, AUTH_BY,
-				to_char(AUTH_ON,'dd-Mon-yyyy') AUTH_ON,
-				to_char(AUTH_ON,'hh24:MI') AUTH_TM,
-				TRAN_CODE, EMP_CODE_FOR
-		from EPT_USER_TASKS
-		where id = '".$task_id."'
-			and task_id = nvl('".$task['ID']."', task_id)
-		");
+		where id = :id";
+	$chkBinds = [':id' => (string)$task_id];
+	if (!empty($task)) {
+		$chkSql .= " and task_id = nvl(:task_id, task_id)";
+		$chkBinds[':task_id'] = (string)$task['ID'];
 	}
+	$chk = singRec($chkSql, $chkBinds);
 
-	if (empty($taskGrp))
-		$task = singRec("select TASK_GRP from EPT_TASK_MASTER where id='" . $chk['TASK_ID'] . "' ");
-	if ($chk['STATUS'] == 'C' && $notChek == 0) {
+	if (($chk['STATUS'] ?? '') == 'C' && $notChek == 0) {
 		$_SESSION['status'] = 'Task Already Authorized By ' . $chk['AUTH_BY'] . ' on Dated ' . $chk['AUTH_ON'] . ' and Time ' . $chk['AUTH_TM'];
-		//redirect("authorization.php");
-		// taskRedirect($task['TASK_GRP']);
 		exit;
-	} else if ($chk['STATUS'] == 'X' && $notChek == 0) {
+	} else if (($chk['STATUS'] ?? '') == 'X' && $notChek == 0) {
 		$_SESSION['status'] = 'Task Already Rejected By ' . $chk['AUTH_BY'] . ' on Dated ' . $chk['AUTH_ON'] . ' and Time ' . $chk['AUTH_TM'];
-		// taskRedirect($task['TASK_GRP']);
 		exit;
 	} else if ($task_id) {
 
-		executeQry("update EPT_USER_TASKS set STATUS='" . trim(strtoupper($status)) . "', AUTH_BY='" . $_SESSION['emp_code'] . "', AUTH_ON=SYSDATE, REMARKS='" . str_replace("'", "''", trim(strtoupper($remark))) . "', IP_ADDR='" . $_SERVER['REMOTE_ADDR'] . "' where id='" . $task_id . "' ");
+		executeQry("update EPT_USER_TASKS
+			set STATUS = :status, AUTH_BY = :auth_by, AUTH_ON = SYSDATE, REMARKS = :remarks, IP_ADDR = :ip_addr
+			where id = :id", '', '', [
+			':status'  => trim(strtoupper((string)$status)),
+			':auth_by' => (string)($_SESSION['emp_code'] ?? ''),
+			':remarks' => trim(strtoupper((string)$remark)),
+			':ip_addr' => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+			':id'      => (string)$task_id,
+		]);
 		execQry(
 			array(
-				'type' => 'insert', 'table' => 'EPT_USER_TASKS_LOG',
+				'type' => 'insert', 'table' => 'EPT_USER_TASKS_LOG', 'bind' => true,
 				'data' => array(
-					'USER_TASKID' => $task_id, 'TASK_ID' => $chk['TASK_ID'], 'TRAN_CODE' => $chk['TRAN_CODE'], 'SITE_CODE' => $_SESSION['ept']['eppSiteCode'], 'STATUS' => $status, 'REMARKS' => str_replace("'", "''", $remark), 'EMP_CODE_FOR' => $chk['EMP_CODE'], 'IP_ADDR' => $_SERVER['REMOTE_ADDR'], 'CHG_ON' => 'SYSDATE', 'CHG_BY' => $_SESSION['emp_code']
+					'USER_TASKID' => $task_id, 'TASK_ID' => $chk['TASK_ID'] ?? null, 'TRAN_CODE' => $chk['TRAN_CODE'] ?? null,
+					'SITE_CODE' => $_SESSION['ept']['eppSiteCode'] ?? null, 'STATUS' => $status, 'REMARKS' => $remark,
+					'EMP_CODE_FOR' => $chk['EMP_CODE_FOR'] ?? null, 'IP_ADDR' => $_SERVER['REMOTE_ADDR'] ?? '',
+					'CHG_ON' => 'SYSDATE', 'CHG_BY' => $_SESSION['emp_code'] ?? null
 				),
 				'return' => '',
 				'print' => 0

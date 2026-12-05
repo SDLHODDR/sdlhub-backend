@@ -3,6 +3,11 @@
 require_once "tb_head.php";
 
 /*
+ * Ticket booking: save (optionally sending for authorization), edit, or cancel a request.
+ * Every value is sent as a bind variable, so quotes in names or remarks are stored as typed.
+ */
+
+/*
  * Arrival date for a journey: an arrival time earlier than the departure
  * time is an overnight journey, so the arrival is on the next day.
  */
@@ -11,6 +16,41 @@ function tbArrivalDate($travelDate, $departTime, $arriveTime)
     return ($arriveTime < $departTime)
         ? date('d-M-Y', strtotime($travelDate . ' + 1 days'))
         : $travelDate;
+}
+
+/* The booking fields sent by the form, as binds (shared by save and edit). */
+function tbFormBinds(array $data): array
+{
+    $isEmployee = ($data['TRVL_EMP'] ?? '') === 'E';
+    $empCodeTravel = $isEmployee ? trim((string)($data['EMP_CODE'] ?? '')) : '';
+
+    if ($isEmployee) {
+        $pn = singRec("SELECT EPT_GET_EMP_NAME(:emp_code) PN FROM DUAL", [':emp_code' => $empCodeTravel]);
+        $personName = (string)($pn['PN'] ?? '');
+    } else {
+        $personName = (string)($data['PERSON_NAME'] ?? '');
+    }
+
+    $travelDate = trim((string)($data['TRVL_DATE'] ?? ''));
+    $departTime = trim((string)($data['TTNT_DEPR_TIME'] ?? ''));
+    $arriveTime = trim((string)($data['TTNT_ARVL_TIME'] ?? ''));
+
+    return [
+        ':site_code'   => (string)($_SESSION['eptSiteCode'] ?? ''),
+        ':trvl_emp'    => (string)($data['TRVL_EMP'] ?? ''),
+        ':emp_code'    => $empCodeTravel,
+        ':person_name' => $personName,
+        ':trvl_mode'   => (string)($data['TRVL_MODE'] ?? ''),
+        ':trvl_class'  => (string)($data['TRVL_CLASS'] ?? ''),
+        ':trvl_date'   => $travelDate,
+        ':from_loc'    => (string)($data['TRVL_FROM_LOC'] ?? ''),
+        ':to_loc'      => (string)($data['TRVL_TO_LOC'] ?? ''),
+        ':ft_name'     => (string)($data['TRVL_FT_NAME'] ?? ''),
+        ':ft_no'       => (string)($data['TRVL_FT_NO'] ?? ''),
+        ':depart_at'   => $travelDate . ' ' . $departTime,
+        ':arrive_at'   => tbArrivalDate($travelDate, $departTime, $arriveTime) . ' ' . $arriveTime,
+        ':remarks'     => (string)($data['REMARKS'] ?? ''),
+    ];
 }
 
 // Same departure and arrival time is never a valid journey
@@ -24,212 +64,177 @@ if (($data['saveTbrData'] ?? false) || ($data['editTbrData'] ?? false)) {
     }
 }
 
-if($data['saveTbrData']==true)
-{
+$ticketId = trim((string)($data['ID'] ?? ''));
+if ($ticketId !== '' && !ctype_digit($ticketId)) {
+    apiResponse(false, "Invalid ticket request.", null, 400);
+}
+
+if (!empty($data['saveTbrData'])) {
     startQry();
 
-    if($data['TRVL_EMP']=='E'){
-        $pn = singRec("select EPT_GET_EMP_NAME('".$data['EMP_CODE']."')pn from dual");
-    }
-    else {
-        $pn['PN'] = $data['PERSON_NAME'];
-        $data['EMP_CODE'] = null;
-    }
-    $arr_date = tbArrivalDate($data['TRVL_DATE'], $data['TTNT_DEPR_TIME'], $data['TTNT_ARVL_TIME']);
+    $binds = tbFormBinds($data);
 
-    if($data['TRVL_EMP']=='E'){
-        $checkTicket = singRec("select * from EPT_BCS_TRVLTKT_REQUEST where EMP_CODE='".$data['EMP_CODE']."' and TRVL_DATE = '". $data['TRVL_DATE'] ."' ");
+    if ($binds[':trvl_emp'] === 'E') {
+        $checkTicket = singRec("SELECT ID FROM EPT_BCS_TRVLTKT_REQUEST WHERE EMP_CODE = :emp_code AND TRVL_DATE = :trvl_date",
+            [':emp_code' => $binds[':emp_code'], ':trvl_date' => $binds[':trvl_date']]);
 
-        if(!empty($checkTicket) || isset($checkTicket["ID"])) {
-            endQry("");
+        if (!empty($checkTicket['ID'])) {
+            endQry();
             echo json_encode([
                 "status" => false,
                 "status_code" => 200,
-                "message" => "Ticket Booking for this date ".$data['TRVL_DATE']." is alreay exits"
+                "message" => "Ticket Booking for this date " . $binds[':trvl_date'] . " is alreay exits"
             ]);
             exit;
         }
     }
 
-    $insert_id=executeQry("INSERT INTO EPT_BCS_TRVLTKT_REQUEST
-    (ID, REQ_DATE, REQ_BY, SITE_CODE, TRVL_EMP, EMP_CODE, PERSON_NAME, TRVL_MODE, TRVL_CLASS , TRVL_DATE, TRVL_FROM_LOC, TRVL_TO_LOC, TRVL_FT_NAME, TRVL_FT_NO ,EVENT_ID, TTNT_DEPR_TIME, TTNT_ARVL_TIME, REMARKS, STATUS, CHG_ON, CHG_BY)
-        values( 													
-            null, 
-            sysdate, 
-            '".$empCode."', 
-            '".$_SESSION['eptSiteCode']."', 
-            '".$data['TRVL_EMP']."', 
-            '".$data['EMP_CODE']."', 
-            '".$pn['PN']."',
-            '".$data['TRVL_MODE']."', 
-            '".$data['TRVL_CLASS']."', 
-            '".$data['TRVL_DATE']."', 
-            '".$data['TRVL_FROM_LOC']."', 
-            '".$data['TRVL_TO_LOC']."', 
-            '".$data['TRVL_FT_NAME']."', 
-            '".$data['TRVL_FT_NO']."', 
-            null,
-            to_date('".$data['TRVL_DATE'].' '.$data['TTNT_DEPR_TIME']."','dd-Mon-yyyy hh24:mi'),
-            to_date('".$arr_date.' '.$data['TTNT_ARVL_TIME']."','dd-Mon-yyyy hh24:mi'),
-            '".str_replace("'", "''", $data['REMARKS'])."', 
-            'N', 
-            sysdate, 
-            '".$empCode."') 
-            returning ID into :newId",'newId');
-    
-    if($insert_id) {
-        if($data['withAuth']==true){
-            $person = singRec("select * from EPT_BCS_TRVLTKT_REQUEST where id='".$insert_id."'");
-            if($person['TRVL_EMP']=='E'){
-                $pn = singRec("select EPT_GET_EMP_NAME('".$person['EMP_CODE']."')pn from dual");
-                $name = singRec("SELECT HR_GET_EMP_MGR('".$person['EMP_CODE']."',SYSDATE)EMP_CODE FROM DUAL");
-                $name1 = findParentOrgEmp($person['EMP_CODE']);        
-                $Manager = $name['EMP_CODE'] ? $name['EMP_CODE'] : $name1;
-                
-                $sitecode = singRec("select pay_site from EPT_BCS_EMPLOYEE where emp_code='".$person['EMP_CODE']."'");
-            } else {
-                $pn['PN'] = $person['PERSON_NAME'];
-                $sitecode = $_SESSION['eptSiteCode'];
-                $name = singRec("SELECT HR_GET_EMP_MGR('".$_SESSION['eptSiteCode']."',SYSDATE)EMP_CODE FROM DUAL");
-                $name1 = findParentOrgEmp($_SESSION['eptSiteCode']);        
-                $Manager = $name['EMP_CODE'] ? $name['EMP_CODE'] : $name1;
-            }
+    $insertId = executeQry("
+        INSERT INTO EPT_BCS_TRVLTKT_REQUEST
+            (ID, REQ_DATE, REQ_BY, SITE_CODE, TRVL_EMP, EMP_CODE, PERSON_NAME, TRVL_MODE, TRVL_CLASS, TRVL_DATE, TRVL_FROM_LOC,
+             TRVL_TO_LOC, TRVL_FT_NAME, TRVL_FT_NO, EVENT_ID, TTNT_DEPR_TIME, TTNT_ARVL_TIME, REMARKS, STATUS, CHG_ON, CHG_BY)
+        VALUES (NULL, SYSDATE, :req_by, :site_code, :trvl_emp, :emp_code, :person_name, :trvl_mode, :trvl_class, :trvl_date, :from_loc,
+             :to_loc, :ft_name, :ft_no, NULL,
+             TO_DATE(:depart_at, 'dd-Mon-yyyy hh24:mi'),
+             TO_DATE(:arrive_at, 'dd-Mon-yyyy hh24:mi'),
+             :remarks, 'N', SYSDATE, :req_by)
+        RETURNING ID INTO :newId", 'newId', '', $binds + [':req_by' => (string)$empCode]);
 
-            $task_id=executeQry("insert into EPT_USER_TASKS (
-                ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS, TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR) values (null, '346', sysdate,'".$empCode."' , (sysdate+2), 'O', null, null, null, '".$insert_id."', null, 'A', null, 'Ticket Request From ".$person['TRVL_FROM_LOC']." To ".$person['TRVL_TO_LOC']." Dated ".$person['TRVL_DATE']."', '".$sitecode['PAY_SITE']."', '', sysdate, '', '".$person['PERSON_NAME']."', '') returning ID into :taskId" ,'taskId');
+    if (!$insertId) {
+        endQry();
+        apiResponse(false, "Failed to save ticket booking", null, 500);
+    }
 
-            executeQry("update EPT_BCS_TRVLTKT_REQUEST set status='T' where id='".$insert_id."'") ;
-            
-            if($task_id){
-                 endQry("Sent for Authorization!");
-                echo json_encode([
-                    "status" => true,
-                    "status_code" => 200,
-                    "booking_id" => $insert_id,
-                    "task_id" => $task_id,
-                    "message" => "Request sent for Authorization"
-                ]);
-               
-            }
-            else{
-                apiResponse(false,"Some Error occured",null,500,$e->getMessage());
-            }
-        } else {
-             endQry();
-            echo json_encode([
-                "status" => true,
-                "task_id" => $insert_id,
-                "status_code" => 200,
-                "message" => "Ticket booking generated successfully"
-            ]);
+    if (empty($data['withAuth']) || $data['withAuth'] === 'false') {
+        if (!endQry()) {
+            apiResponse(false, "Failed to save ticket booking", null, 500);
         }
-        
-    } else {
-        apiResponse(false,"Failed to update ticket booking",null,500,$e->getMessage());
+        echo json_encode([
+            "status" => true,
+            "task_id" => $insertId,
+            "status_code" => 200,
+            "message" => "Ticket booking generated successfully"
+        ]);
+        exit;
     }
-    endQry();
-} else if($data['editTbrData']==true)
-{
+
+    $taskId = tbSendForAuth(tbRequest($insertId), (string)$empCode);
+
+    if (!$taskId || !endQry("Sent for Authorization!")) {
+        endQry();
+        apiResponse(false, "Failed to send the ticket booking for authorization", null, 500);
+    }
+    echo json_encode([
+        "status" => true,
+        "status_code" => 200,
+        "booking_id" => $insertId,
+        "task_id" => $taskId,
+        "message" => "Request sent for Authorization"
+    ]);
+    exit;
+}
+else if (!empty($data['editTbrData'])) {
+    if ($ticketId === '') {
+        apiResponse(false, "Invalid ticket request.", null, 400);
+    }
+
     startQry();
-    
-    if($data['TRVL_EMP']=='E'){
-        $pn = singRec("select EPT_GET_EMP_NAME('".$data['EMP_CODE']."') PN from dual");
-    }
-    else {
-        $pn['PN'] = $data['PERSON_NAME'];
-        $data['EMP_CODE'] = null;
-    }
-    $arr_date = tbArrivalDate($data['TRVL_DATE'], $data['TTNT_DEPR_TIME'], $data['TTNT_ARVL_TIME']);
 
-    $qry = "update ept_bcs_trvltkt_request
-    set 													
-    SITE_CODE='".$_SESSION['eptSiteCode']."', 
-    TRVL_EMP='".$data['TRVL_EMP']."', 
-    EMP_CODE='".$data['EMP_CODE']."', 
-    PERSON_NAME='".$pn['PN']."',
-    TRVL_MODE='".$data['TRVL_MODE']."', 
-    TRVL_CLASS='".$data['TRVL_CLASS']."', 
-    TRVL_DATE=to_date('".$data['TRVL_DATE']."','dd-Mon-yyyy'), 
-    TRVL_FROM_LOC='".$data['TRVL_FROM_LOC']."', 
-    TRVL_TO_LOC='".$data['TRVL_TO_LOC']."', 
-    TRVL_FT_NAME='".$data['TRVL_FT_NAME']."', 
-    TRVL_FT_NO='".$data['TRVL_FT_NO']."', 
-    TTNT_DEPR_TIME=to_date('".$data['TRVL_DATE'].' '.$data['TTNT_DEPR_TIME']."','dd-Mon-yyyy hh24:mi'),
-    TTNT_ARVL_TIME=to_date('".$arr_date.' '.$data['TTNT_ARVL_TIME']."','dd-Mon-yyyy hh24:mi'),
-    REMARKS='".str_replace("'", "''", $data['REMARKS'])."',
-    STATUS='N'
-    where ID='".$data['ID']."'";
+    executeQry("
+        UPDATE EPT_BCS_TRVLTKT_REQUEST
+           SET SITE_CODE = :site_code,
+               TRVL_EMP = :trvl_emp,
+               EMP_CODE = :emp_code,
+               PERSON_NAME = :person_name,
+               TRVL_MODE = :trvl_mode,
+               TRVL_CLASS = :trvl_class,
+               TRVL_DATE = TO_DATE(:trvl_date, 'dd-Mon-yyyy'),
+               TRVL_FROM_LOC = :from_loc,
+               TRVL_TO_LOC = :to_loc,
+               TRVL_FT_NAME = :ft_name,
+               TRVL_FT_NO = :ft_no,
+               TTNT_DEPR_TIME = TO_DATE(:depart_at, 'dd-Mon-yyyy hh24:mi'),
+               TTNT_ARVL_TIME = TO_DATE(:arrive_at, 'dd-Mon-yyyy hh24:mi'),
+               REMARKS = :remarks,
+               STATUS = 'N'
+         WHERE ID = :id", '', '', tbFormBinds($data) + [':id' => $ticketId]);
 
-    try {
-        $ok = executeQry($qry);
-        endQry(); 
-        if($ok) {
-            apiResponse(true,"Ticking booking updated successfully");
-        }
-    } catch(Exception $e){
-        apiResponse(false,"Failed to update ticket booking",null,500,$e->getMessage());
-
+    if (!endQry()) {
+        apiResponse(false, "Failed to update ticket booking", null, 500);
     }
-    
-} else if($data['deleteTB']==true)
-{
+    apiResponse(true, "Ticking booking updated successfully");
+}
+else if (!empty($data['closeTicket'])) {
+    if ($ticketId === '') {
+        apiResponse(false, "Invalid ticket request.", null, 400);
+    }
+
     startQry();
-    if($data["delteId"]) {
-        executeQry("DELETE FROM EPT_bcs_trvltkt_request WHERE ID in (".$data['delteId'].")");
-    }
-    endQry();
-    apiResponse(true,"Ticket deleted successfully");
-    
-} else if($data['closeTicket']==true)
-{
-  startQry();
-  if($data['ID'] != "") {
-    executeQry("update EPT_BCS_TRVLTKT_REQUEST set status='X' where id='".$data['ID']."' ");
+    executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'X' WHERE ID = :id", '', '', [':id' => $ticketId]);
 
-    $tickdets = singRec("select a.*, decode(a.TRVL_MODE, 'F', 'Flight', 'T', 'Train', 'B', 'Bus')TRVLMODE, to_char(a.TTNT_DEPR_TIME, 'hh24:mi')TTNT_DEPR_TIME, to_char(a.TTNT_ARVL_TIME, 'hh24:mi')TTNT_ARVL_TIME, ddmonyyyy(a.TRVL_DATE)DT from EPT_BCS_TRVLTKT_REQUEST a where a.id='".$data['ID']."'");
-    
-    $t2 = singRec("select * from EPT_bcs_user_tasks where task_id='347' and tran_code='".$data['ID']."'");
-    
-    if($tickdets['TRVL_TKT_ID']!='')
-    {
-      $task_id2 = executeQry("insert into EPT_bcs_user_tasks (ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS, TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR) values (null, '347', sysdate,'".$empCode."' , (sysdate+2), 'O', null, null, null, '".$data['ID']."', null, 'A', null, 'Ticket Cancellation Request From ".$tickdets['TRVL_FROM_LOC']." To ".$tickdets['TRVL_TO_LOC']." Dated ".$tickdets['TRVL_DATE']."', '".$t2['SITE_CODE']."', '".$t2['EMP_CODE_FOR']."', sysdate, '', '".$t2['TASK_GRP_DESC']."', '')");
+    $tickdets = singRec("
+        SELECT a.*, DECODE(a.TRVL_MODE, 'F', 'Flight', 'T', 'Train', 'B', 'Bus') TRVLMODE,
+               TO_CHAR(a.TTNT_DEPR_TIME, 'hh24:mi') TTNT_DEPR_TIME, TO_CHAR(a.TTNT_ARVL_TIME, 'hh24:mi') TTNT_ARVL_TIME,
+               ddmonyyyy(a.TRVL_DATE) DT
+          FROM EPT_BCS_TRVLTKT_REQUEST a
+         WHERE a.ID = :id", [':id' => $ticketId]);
+
+    if (($tickdets['TRVL_TKT_ID'] ?? '') != '') {
+        // Ticket already issued: the travel desk gets a cancellation task (347).
+        $t2 = singRec("SELECT * FROM EPT_BCS_USER_TASKS WHERE TASK_ID = '347' AND TRAN_CODE = :id", [':id' => $ticketId]);
+        executeQry("
+            INSERT INTO EPT_BCS_USER_TASKS (ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS,
+                TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR)
+            VALUES (NULL, '347', SYSDATE, :created_by, SYSDATE + 2, 'O', NULL, NULL, NULL,
+                :tran_code, NULL, 'A', NULL, :tran_desc, :site_code, :emp_code_for, SYSDATE, NULL, :grp_desc, NULL)", '', '', [
+            ':created_by'   => (string)$empCode,
+            ':tran_code'    => $ticketId,
+            ':tran_desc'    => 'Ticket Cancellation Request From ' . $tickdets['TRVL_FROM_LOC'] . ' To ' . $tickdets['TRVL_TO_LOC'] . ' Dated ' . $tickdets['TRVL_DATE'],
+            ':site_code'    => (string)($t2['SITE_CODE'] ?? ''),
+            ':emp_code_for' => (string)($t2['EMP_CODE_FOR'] ?? ''),
+            ':grp_desc'     => (string)($t2['TASK_GRP_DESC'] ?? ''),
+        ]);
     } else {
-        executeQry("update ept_user_tasks set status='C' , REMARKS='Auto Closed , Cancelled Ticket' where tran_code='".$data['ID']."' and task_id =346 ") ;
+        executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'C', REMARKS = 'Auto Closed , Cancelled Ticket' WHERE TRAN_CODE = :id AND TASK_ID = 346",
+            '', '', [':id' => $ticketId]);
     }
-    
-     if($tickdets['EMP_CODE'] != "" || !empty($tickdets['EMP_CODE'])) {
+
+    if (!empty($tickdets['EMP_CODE'])) {
         // Manager of the employee on the ticket (the request only sends ID).
-        $name = singRec("SELECT EPT_hr_get_emp_mgr('".$tickdets['EMP_CODE']."',SYSDATE)EMP_CODE FROM DUAL");
-        $name1 = findParentOrgEmp($tickdets['EMP_CODE']);        
-        $Manager = $name['EMP_CODE'] ? $name['EMP_CODE'] : $name1;
+        $name = singRec("SELECT EPT_hr_get_emp_mgr(:emp_code, SYSDATE) EMP_CODE FROM DUAL", [':emp_code' => (string)$tickdets['EMP_CODE']]);
+        $manager = !empty($name['EMP_CODE']) ? $name['EMP_CODE'] : findParentOrgEmp($tickdets['EMP_CODE']);
 
-        $empemail = singRec("select EMAIL_ID_OFF as empemail from EPT_bcs_employee WHERE emp_code = '".$tickdets['EMP_CODE']."'");
-        $manageremail = singRec("select EMAIL_ID_OFF as COM_EMAIL from EPT_bcs_employee WHERE emp_code = '".$Manager."'");
+        $empemail = singRec("SELECT EMAIL_ID_OFF FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code", [':emp_code' => (string)$tickdets['EMP_CODE']]);
+        $manageremail = singRec("SELECT EMAIL_ID_OFF FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code", [':emp_code' => (string)$manager]);
+        $managerEmail = (string)($manageremail['EMAIL_ID_OFF'] ?? '');
 
-        if(!isMailSkipped($manageremail['COM_EMAIL'])){
-            $mailBody='Hi
-            <br><br> The Following Ticket has been <b style="color:red">CANCELLED</b>.
-            <br>
-            <br><br>
-            <b>  Employee  :</b> '.(getEmpInfoByCode($tickdets['EMP_CODE'])).'<br>
-                    <b>  Travel Date :</b> '.$tickdets['DT'].'<br>
-                    <b>  From & Departure Time: </b> '.$tickdets['TRVL_FROM_LOC'].' & '.$tickdets['TTNT_DEPR_TIME'].'<br>
-                    <b>  To & Arrival Time : </b> '.$tickdets['TRVL_TO_LOC'].' & '.$tickdets['TTNT_ARVL_TIME'].'<br>
-                    <b>  Mode :</b> '.$tickdets['TRVLMODE'].'<br>
-                    <b>  Via :</b> '.$tickdets['TRVL_FT_NAME'].' - '.$tickdets['TRVL_FT_NO'].'<br>
-                    <b>  Cancelled By :</b>'.(getEmpInfoByCode($tickdets['REQ_BY'])).'<br><br>
-            <br><br> Regards<br> Admin';
-            
-            $maild = executeQry("INSERT INTO EPT_BCS_MAILBOX_EPP(ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS, CHG_ON,CHG_BY,MAIL_DESCR) values(null,'  Ticket Cancellation : ".getEmpInfoByCode($tickdets['EMP_CODE'])." dated ".$tickdets['TRVL_DATE']."', '".trim($mailBody)."',null,'N',SYSDATE, '".$empCode."','Ticket Booking')  returning ID into :mid",'mid');
+        if (!isMailSkipped($managerEmail)) {
+            $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+            $mailBody = 'Hi<br><br>The Following Ticket has been <b style="color:red">CANCELLED</b>.<br><br>'
+                . '<b>Employee :</b> ' . $h(getEmpInfoByCode($tickdets['EMP_CODE'])) . '<br>'
+                . '<b>Travel Date :</b> ' . $h($tickdets['DT']) . '<br>'
+                . '<b>From & Departure Time :</b> ' . $h($tickdets['TRVL_FROM_LOC']) . ' & ' . $h($tickdets['TTNT_DEPR_TIME']) . '<br>'
+                . '<b>To & Arrival Time :</b> ' . $h($tickdets['TRVL_TO_LOC']) . ' & ' . $h($tickdets['TTNT_ARVL_TIME']) . '<br>'
+                . '<b>Mode :</b> ' . $h($tickdets['TRVLMODE']) . '<br>'
+                . '<b>Via :</b> ' . $h($tickdets['TRVL_FT_NAME']) . ' - ' . $h($tickdets['TRVL_FT_NO']) . '<br>'
+                . '<b>Cancelled By :</b> ' . $h(getEmpInfoByCode($tickdets['REQ_BY'])) . '<br><br>'
+                . '<br>Regards<br>Admin';
 
-            executeQry("INSERT INTO EPT_BCS_MAILBOX_EPP_DETAILS(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'".$maild."', '".strtolower($empemail['EMPEMAIL'])." ','attendance@sdlindia.com,".$manageremail['COM_EMAIL']."',null)");
-
+            queueEportalMail(
+                'Ticket Cancellation : ' . getEmpInfoByCode($tickdets['EMP_CODE']) . ' dated ' . $tickdets['TRVL_DATE'],
+                $mailBody,
+                $empemail['EMAIL_ID_OFF'] ?? '',
+                'attendance@sdlindia.com,' . $managerEmail,
+                'Ticket Booking',
+                (string)$empCode
+            );
         }
     }
-    endQry("Ticket has been cancelled!");
-    apiResponse(true,"Ticket cancelled successfully");
 
-  }
+    if (!endQry("Ticket has been cancelled!")) {
+        apiResponse(false, "Unable to cancel the ticket.", null, 500);
+    }
+    apiResponse(true, "Ticket cancelled successfully");
 }
 
-ob_end_flush();
+apiResponse(false, "Invalid action.", null, 400);

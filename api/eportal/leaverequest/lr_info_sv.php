@@ -2,6 +2,46 @@
 
 require_once "lr_head.php";
 
+/*
+ * Leave, pending leave or approved tour already on this day (the calendar date clicked).
+ * [] when the day is free.
+ */
+function lrDayTaken(string $empCode, string $lveDate): array
+{
+    return singRec("SELECT empcode, lveFrm, lveTO
+        FROM (
+            SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO
+            FROM EPT_BCS_EMP_LEAVES
+            WHERE emp_code = :emp_code
+            AND lve_date_fr = TO_TIMESTAMP(:lve_date, 'YYYY-MM-DD HH24:MI:SS')
+
+            UNION ALL
+
+            SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO
+            FROM EPT_BCS_EMP_LEAVES_TEMP
+            WHERE EMP_CODE = :emp_code
+            AND lve_date_fr = TO_TIMESTAMP(:lve_date, 'YYYY-MM-DD HH24:MI:SS')
+            AND STATUS NOT IN ('R','X')
+
+            UNION ALL
+
+            SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO
+            FROM EPT_BCS_EMP_LEAVES_TEMP
+            WHERE EMP_CODE = :emp_code
+            AND lve_date_fr = TO_TIMESTAMP(:lve_date, 'YYYY-MM-DD HH24:MI:SS')
+            AND STATUS IS NULL
+
+            UNION ALL
+
+            SELECT EMP_CODE as empcode, TIME_FR as lveFrm,TIME_TO as lveTO
+            FROM EPT_BCS_ATTD_REGULARIZE
+            WHERE EMP_CODE = :emp_code
+            AND REG_TYPE = 'T'
+            AND STATUS = 'A'
+            AND TIME_FR = TO_TIMESTAMP(:lve_date, 'YYYY-MM-DD HH24:MI:SS')
+        ) t", [':emp_code' => $empCode, ':lve_date' => $lveDate]);
+}
+
 if($data['getLrdata']==true)
 {
     try {
@@ -12,15 +52,18 @@ if($data['getLrdata']==true)
         $data['start_date'] = date('Y-m-01');
         }
 
-        $pl_count = singRec("select EPT_get_leave_apply_cnt('".$empCode."', 'PL') CNT from dual");
+        $empBind = [':emp_code' => (string)$empCode];
+        $empDateBind = $empBind + [':start_date' => (string)$data['start_date']];
 
-        $totalBalLeaves = multiRec("select lve_code,AVAIL_DAYS,BAL_DAYS from EPT_bcs_leave_balance where emp_code='" . $empCode . "' and to_date('".$data['start_date']."','YYYY-MM-DD') between EFF_DATE and UPTO_DATE");
+        $pl_count = singRec("select EPT_get_leave_apply_cnt(:emp_code, 'PL') CNT from dual", $empBind);
 
-        $totalBalLeaves_unapproved = multiRec("select emp_code , sum(total_days)td  , trim(lve_code)lve_code , 1 as T from EPT_bcs_emp_leaves_temp where emp_code='" . $empCode . "' and status= 'T' group by emp_code , lve_code");
+        $totalBalLeaves = multiRec("select lve_code,AVAIL_DAYS,BAL_DAYS from EPT_bcs_leave_balance where emp_code = :emp_code and to_date(:start_date,'YYYY-MM-DD') between EFF_DATE and UPTO_DATE", $empDateBind);
 
-        $lve_from_to = singRec("select * from EPT_bcs_leave_balance where emp_code='" . $empCode . "' and status='A' and lve_code!='LWP' AND to_date('".$data['start_date']."','YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE");
+        $totalBalLeaves_unapproved = multiRec("select emp_code , sum(total_days)td  , trim(lve_code)lve_code , 1 as T from EPT_bcs_emp_leaves_temp where emp_code = :emp_code and status= 'T' group by emp_code , lve_code", $empBind);
 
-        $leave_res = singRec("select EPT_GET_EMP_NAME(emp_code) emp_name , belt.*  from EPT_bcs_emp_leaves_temp belt where id='" . $idd . "'");
+        $lve_from_to = singRec("select * from EPT_bcs_leave_balance where emp_code = :emp_code and status='A' and lve_code!='LWP' AND to_date(:start_date,'YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE", $empDateBind);
+
+        $leave_res = singRec("select EPT_GET_EMP_NAME(emp_code) emp_name , belt.*  from EPT_bcs_emp_leaves_temp belt where id = :id", [':id' => (string)$idd]);
 
         $leave_bal_array  = array();
         foreach ($totalBalLeaves as $temp) {
@@ -56,40 +99,7 @@ if($data['getLrdata']==true)
 
         $lveDate = $data["modal_date"]; // e.g. '2026-07-14T18:30:00.000Z'
 
-        $sqlCheckLeave = "SELECT empcode, lveFrm, lveTO 
-            FROM (
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO 
-                FROM EPT_BCS_EMP_LEAVES 
-                WHERE emp_code = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS')
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO  
-                FROM EPT_BCS_EMP_LEAVES_TEMP 
-                WHERE EMP_CODE = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS') 
-                AND STATUS NOT IN ('R','X')
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO  
-                FROM EPT_BCS_EMP_LEAVES_TEMP 
-                WHERE EMP_CODE = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS') 
-                AND STATUS IS NULL 
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, TIME_FR as lveFrm,TIME_TO as lveTO  
-                FROM EPT_BCS_ATTD_REGULARIZE
-                WHERE EMP_CODE = '".$empCode."'
-                AND REG_TYPE = 'T'
-                AND STATUS = 'A'
-                AND TIME_FR = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS')
-            ) t";
-
-        $persHolidOff = singRec($sqlCheckLeave);
+        $persHolidOff = lrDayTaken((string)$empCode, (string)$lveDate);
 
         if (count($persHolidOff) != 0) {
             $flag = 'No';
@@ -281,11 +291,11 @@ if($data['getLrdata']==true)
                 "disabled" => "No",
                 "PleaseSelect" => "Yes",
                 "isRequired" => "Yes",
-                "options" => getOptionsCustom("
+                "options" => multiRec("
                     select LVE_CODE, (LVE_CODE||' - '||LVE_DESC) as lved
                         from EPT_bcs_leaves
-                        where trim(lve_code) in(select lve_code from EPT_bcs_leave_balance where emp_code='" . $empCode . "' and status='A'  AND to_date('".$data['start_date']."','YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE+1) AND trim(lve_code) not in (select trim(lve_code) from EPT_bcs_emp_leaves_temp where emp_code='" . $empCode . "' and lve_code='PL' and status='T' ) UNION
-                    SELECT 'LWP' , 'LWP' || ' - '||  'LEAVE WITHOUT PAY' FROM DUAL")
+                        where trim(lve_code) in(select lve_code from EPT_bcs_leave_balance where emp_code = :emp_code and status='A'  AND to_date(:start_date,'YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE+1) AND trim(lve_code) not in (select trim(lve_code) from EPT_bcs_emp_leaves_temp where emp_code = :emp_code and lve_code='PL' and status='T' ) UNION
+                    SELECT 'LWP' , 'LWP' || ' - '||  'LEAVE WITHOUT PAY' FROM DUAL", $empDateBind)
             ],
             "LEAVE_STARTS" => [
                 "type" => "SELECT",
@@ -357,40 +367,7 @@ if($data['getLrdata']==true)
 
         $lveDate = $data["modal_date"]; // e.g. '2026-07-14T18:30:00.000Z'
 
-        $sqlCheckLeave = "SELECT empcode, lveFrm, lveTO 
-            FROM (
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO 
-                FROM EPT_BCS_EMP_LEAVES 
-                WHERE emp_code = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS')
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO  
-                FROM EPT_BCS_EMP_LEAVES_TEMP 
-                WHERE EMP_CODE = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS') 
-                AND STATUS NOT IN ('R','X')
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, lve_date_fr as lveFrm, lve_date_to as lveTO  
-                FROM EPT_BCS_EMP_LEAVES_TEMP 
-                WHERE EMP_CODE = '".$empCode."'
-                AND lve_date_fr = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS') 
-                AND STATUS IS NULL 
-
-                UNION ALL
-
-                SELECT EMP_CODE as empcode, TIME_FR as lveFrm,TIME_TO as lveTO  
-                FROM EPT_BCS_ATTD_REGULARIZE
-                WHERE EMP_CODE = '".$empCode."'
-                AND REG_TYPE = 'T'
-                AND STATUS = 'A'
-                AND TIME_FR = TO_TIMESTAMP('".$lveDate."', 'YYYY-MM-DD HH24:MI:SS')
-            ) t";
-
-        $persHolidOff = singRec($sqlCheckLeave);
+        $persHolidOff = lrDayTaken((string)$empCode, (string)$lveDate);
 
         if (count($persHolidOff) != 0) {
             $flag = 'No';

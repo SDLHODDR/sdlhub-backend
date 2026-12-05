@@ -46,8 +46,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -87,9 +87,9 @@ try {
     $isDeclared = singRec("
         SELECT EMP_ID
         FROM EPT_BCS_ITAX_EMP_REGIME
-        WHERE EMP_ID = '".$empId."'
-        AND FY = '".$fy."'
-    ");
+        WHERE EMP_ID = :emp_id
+        AND FY = :fy
+    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]);
 
     /*
     |--------------------------------------------------------------------------
@@ -124,14 +124,14 @@ try {
         LEFT JOIN EPT_CONF_ROOMS r
             ON r.ID = c.ROOM_ID
         WHERE
-            (c.CHG_BY = '".$empCode."'
-            OR c.BOOK_BY_EMP = '".$empCode."')
+            (c.CHG_BY = :emp_code
+            OR c.BOOK_BY_EMP = :emp_code)
         AND c.STATUS IN ('A','N','T')
         AND TRUNC(c.START_TIME) = TRUNC(SYSDATE)
         AND c.START_TIME >= SYSDATE
         AND c.START_TIME <= SYSDATE + (1/24)
         ORDER BY c.START_TIME
-    ");
+    ", [':emp_code' => (string)$empCode]);
 
     if (!empty($meetings)) {
 

@@ -47,12 +47,44 @@ function gpOpenAuthTasks(string $empCode): array
 }
 
 /** Runs a statement; on failure marks the request failed. Returns executeQry's result. */
-function gpExec(bool &$ok, string $sql, string $returnId = '')
+function gpExec(bool &$ok, string $sql, string $returnId = '', array $binds = [])
 {
     global $qry_____result;
-    $result = executeQry($sql, $returnId);
+    $result = executeQry($sql, $returnId, '', $binds);
     if ($qry_____result == 1) $ok = false;
     return $result;
+}
+
+/* Name and official e-mail of the employee who raised the request. */
+function gpRequester(array $gpass): array
+{
+    return singRec("SELECT SHORT_NAME, EMAIL_ID_OFF FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code",
+        [':emp_code' => (string)$gpass['EMP_CODE']]);
+}
+
+/* Mail to the employee that the request was APPROVED / REJECTED. */
+function gpMailDecision(bool &$ok, array $gpass, array $requester, string $decision, string $empCode): void
+{
+    global $qry_____result;
+    $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+
+    $body = 'Hi<br><br>The Following Outdoor Duty Request has been ' . $decision . '<br><br>'
+        . '<b>Employee :</b> ' . $h($requester['SHORT_NAME'] ?? '') . '<br><br>'
+        . '<b>Outdoor Date :</b> ' . $h($gpass['GPASS_DATE']) . '<br><br>'
+        . '<b>Out Type :</b> ' . $h(GP_OUT_TYPES[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE']) . '<br><br>'
+        . '<b>Remarks :</b> ' . $h($gpass['REMARKS']) . '<br><br>'
+        . '<b>Status :</b> <b>' . $decision . '</b><br><br>'
+        . '<br>Regards<br>Admin';
+
+    queueEportalMail(
+        ($decision === 'APPROVED' ? 'Approved' : 'Rejected') . ' Outdoor Duty Of ' . getEmpInfoByCode($gpass['EMP_CODE']) . ' dated ' . $gpass['GPASS_DATE'],
+        $body,
+        $requester['EMAIL_ID_OFF'] ?? '',
+        'attendance@sdlindia.com',
+        'Outdoor Duty',
+        $empCode
+    );
+    if ($qry_____result == 1) $ok = false;
 }
 
 /**
@@ -63,40 +95,14 @@ function gpExec(bool &$ok, string $sql, string $returnId = '')
 function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string $empCode): bool
 {
     $ok = true;
-    $empmail = singRec("select short_name ,email_id_off from EPT_bcs_employee where emp_code='" . $gpass['EMP_CODE'] . "'");
+    $requester = gpRequester($gpass);
 
     taskUpdate('C', $remarks, $taskId);
 
-    gpExec($ok, "update ept_employee_gpass set STATUS='R', auth_by='" . $empCode . "', auth_on=sysdate where ID='" . $gpass['ID'] . "' ");
+    gpExec($ok, "UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'R', AUTH_BY = :auth_by, AUTH_ON = SYSDATE WHERE ID = :id", '',
+        [':auth_by' => $empCode, ':id' => (string)$gpass['ID']]);
 
-    if (!isMailSkipped($empmail['EMAIL_ID_OFF'] ?? '')) {
-        $mailBody = 'Hi
-						<br><br> The Following Outdoor Duty Request has been REJECTED
-						<br>
-						<br><br>
-						<b>  Employee  :</b> ' . ($empmail['SHORT_NAME'] ?? '') . '<br><br>
-                            <b>  Outdoor Date :</b> ' . $gpass['GPASS_DATE'] . '<br><br>
-                            <b>  Out Type : </b> ' . (GP_OUT_TYPES[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE']) . ' <br><br>
-                            <b>  Remarks : </b> ' . $gpass['REMARKS'] . ' <br><br>
-                            <b>  Status :</b> <b>REJECTED</b> <br><br>
-						<br><br> Regards<br> Admin';
-
-        $mailBody = addslashes($mailBody);
-
-        $insert_id = gpExec($ok, "INSERT INTO EPT_bcs_mailbox_epp (ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS,CHG_ON,CHG_BY,MAIL_DESCR)
-            values(
-              null,
-           ' Rejected Outdoor Duty Of " . getEmpInfoByCode($gpass['EMP_CODE']) . " dated " . $gpass['GPASS_DATE'] . "',
-              '" . trim($mailBody) . "',
-              null,
-              'N',
-              SYSDATE,
-              '" . $empCode . "',
-              'Outdoor Duty')
-              returning ID into :newId", 'newId');
-
-        gpExec($ok, "INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $insert_id . "', '" . strtolower($empmail['EMAIL_ID_OFF'] ?? '') . " ','attendance@sdlindia.com',null)");
-    }
+    gpMailDecision($ok, $gpass, $requester, 'REJECTED', $empCode);
 
     return $ok;
 }
@@ -110,43 +116,28 @@ function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string 
 function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string $empCode): bool
 {
     $ok = true;
-    $empmail = singRec("select short_name ,email_id_off from EPT_bcs_employee where emp_code='" . $gpass['EMP_CODE'] . "'");
+    $requester = gpRequester($gpass);
 
     taskUpdate('C', $remarks, $taskId);
-    $gpass_no = singRec("SELECT EPORTAL.EPT_EMPLOYEE_GPASS_SEQ.NEXTVAL AS GPNO FROM dual");
+    $gpassNo = singRec("SELECT EPORTAL.EPT_EMPLOYEE_GPASS_SEQ.NEXTVAL AS GPNO FROM DUAL");
 
-    gpExec($ok, "update ept_employee_gpass set STATUS='A', auth_by='" . $empCode . "', auth_on=sysdate, gpass_no='" . ($gpass_no['GPNO'] ?? '') . "' where ID='" . $gpass['ID'] . "' ");
+    gpExec($ok, "UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'A', AUTH_BY = :auth_by, AUTH_ON = SYSDATE, GPASS_NO = :gpass_no WHERE ID = :id", '',
+        [':auth_by' => $empCode, ':gpass_no' => (string)($gpassNo['GPNO'] ?? ''), ':id' => (string)$gpass['ID']]);
 
-    gpExec($ok, "insert into EPT_USER_TASKS (
-        ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS, TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR) values (
-        null, '" . GP_POST_REMARKS_TASK_ID . "', sysdate,'" . $empCode . "' , (sysdate+2), 'O', null, null, null, '" . $gpass['ID'] . "', null, 'A', null, 'Review Outdoor Duty Post Remarks ', '" . ($_SESSION['eptSiteCode'] ?? '') . "', '" . $empCode . "', sysdate, '', '" . getEmpInfoByCode($gpass['EMP_CODE']) . "', '') returning ID into :taskIdPM", 'taskIdPM');
+    gpExec($ok, "
+        INSERT INTO EPT_USER_TASKS (ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS,
+            TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR)
+        VALUES (NULL, :task_id, SYSDATE, :emp_code, SYSDATE + 2, 'O', NULL, NULL, NULL,
+            :tran_code, NULL, 'A', NULL, 'Review Outdoor Duty Post Remarks ', :site_code, :emp_code, SYSDATE, NULL, :emp_name, NULL)
+        RETURNING ID INTO :taskIdPM", 'taskIdPM', [
+        ':task_id'   => (string)GP_POST_REMARKS_TASK_ID,
+        ':emp_code'  => $empCode,
+        ':tran_code' => (string)$gpass['ID'],
+        ':site_code' => (string)($_SESSION['eptSiteCode'] ?? ''),
+        ':emp_name'  => getEmpInfoByCode($gpass['EMP_CODE']),
+    ]);
 
-    $mailBody = 'Hi
-		<br><br> The Following Outdoor Duty Request has been APPROVED
-	    <br>
-	    <br><br>
-	    <b>  Employee  :</b> ' . ($empmail['SHORT_NAME'] ?? '') . '<br><br>
-			   <b>  Outdoor Date :</b> ' . $gpass['GPASS_DATE'] . '<br><br>
-			   <b>  Out Type : </b> ' . (GP_OUT_TYPES[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE']) . ' <br><br>
-			   <b>  Remarks : </b> ' . $gpass['REMARKS'] . ' <br><br>
-			   <b>  Status :</b> <b>APPROVED</b> <br><br>
-	    <br><br> Regards<br> Admin';
-    $mailBody = addslashes($mailBody);
-
-    $insert_id = gpExec($ok, "INSERT INTO EPT_bcs_mailbox_epp
-        (ID,SUBJECT,MAIL_BODY,ATTACHMENT,STATUS,CHG_ON,CHG_BY,MAIL_DESCR)
-        values(
-           null,
-           ' Approved Outdoor Duty Of " . getEmpInfoByCode($gpass['EMP_CODE']) . " dated " . $gpass['GPASS_DATE'] . "',
-            '" . trim($mailBody) . "',
-            null,
-            'N',
-            SYSDATE,
-            '" . $empCode . "',
-            'Outdoor Duty')
-            returning ID into :newId", 'newId');
-
-    gpExec($ok, "INSERT INTO EPT_bcs_mailbox_epp_details(ID,MAIL_ID,EMAIL_TO,EMAIL_CC,EMAIL_BCC) values(null,'" . $insert_id . "', '" . strtolower($empmail['EMAIL_ID_OFF'] ?? '') . " ','attendance@sdlindia.com',null)");
+    gpMailDecision($ok, $gpass, $requester, 'APPROVED', $empCode);
 
     return $ok;
 }

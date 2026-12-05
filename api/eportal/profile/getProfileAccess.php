@@ -44,8 +44,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     if (empty($employee["ID"])) {
         apiResponse(false, "Employee not found.", null, 404);
@@ -98,10 +98,10 @@ try {
             $submenus = multiRec("
                 SELECT *
                 FROM EPT_SUBMENU
-                WHERE MENU_ID = ".$menu["ID"]."
+                WHERE MENU_ID = :menu_id
                 AND STATUS = 'A'
                 ORDER BY SEQ
-            ");
+            ", [':menu_id' => (string)$menu['ID']]);
 
             $menu["submenus"] = $submenus;
 
@@ -121,8 +121,8 @@ try {
                 MENU_ID,
                 SUB_MENU_ID
             FROM EPT_PROFILE_MENU
-            WHERE PROFILE_ID = ".$profile."
-        ");
+            WHERE PROFILE_ID = :profile_id
+        ", [':profile_id' => (string)$profile]);
 
         $menuArr = [];
         $subArr = [];
@@ -170,8 +170,8 @@ try {
             SELECT
                 TASK_ID
             FROM EPT_PROFILE_TASK
-            WHERE PROFILE_ID = ".$profile."
-        ");
+            WHERE PROFILE_ID = :profile_id
+        ", [':profile_id' => (string)$profile]);
 
         $taskArr = [];
 
@@ -214,8 +214,8 @@ try {
             SELECT
                 DASH_ID
             FROM EPT_PROFILE_DASH
-            WHERE PROFILE_ID = ".$profile."
-        ");
+            WHERE PROFILE_ID = :profile_id
+        ", [':profile_id' => (string)$profile]);
 
         $dashArr = [];
 

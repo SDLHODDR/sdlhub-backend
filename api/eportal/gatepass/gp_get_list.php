@@ -7,7 +7,7 @@ try {
     // ============================
     // WHERE CLAUSE
     // ============================
-    $where = "GP.CHG_BY = '".$empCode."'";
+    $where = "GP.CHG_BY = :emp_code";
 
     // ============================
     // MAIN QUERY (NO N+1)
@@ -41,7 +41,7 @@ try {
                     ORDER BY ID DESC
                 ) RN
             FROM EPT_USER_TASKS
-            WHERE EMP_CODE_FOR <> '" . $empCode . "' and ID <> '21'
+            WHERE EMP_CODE_FOR <> :emp_code and ID <> '21'
         ) UT 
             ON UT.TRAN_CODE = TO_CHAR(GP.ID)  -- Fix for ORA-01722
         AND UT.RN = 1
@@ -49,7 +49,7 @@ try {
         WHERE $where
     )";
 
-    $GpDetails = multiRec($query);
+    $GpDetails = multiRec($query, [':emp_code' => (string)$empCode]);
 
     // ============================
     // FORMAT DATA

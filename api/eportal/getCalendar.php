@@ -21,8 +21,8 @@ try {
         where hol_grp=(
             select hol_tblno 
             from EPT_bcs_employee 
-            where emp_code='".$empCode."' )
-            and HOL_DATE between to_date('01-Jan-".date('Y')."') and to_date('31-Dec-".date('Y')."') ");
+            where emp_code = :emp_code )
+            and HOL_DATE between TRUNC(SYSDATE, 'YYYY') and ADD_MONTHS(TRUNC(SYSDATE, 'YYYY'), 12) - 1", [':emp_code' => (string)$empCode]);
 
     foreach($sqlHoliday as $res)
     {

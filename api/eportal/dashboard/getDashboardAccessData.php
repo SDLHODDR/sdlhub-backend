@@ -56,10 +56,10 @@ try {
             ON eep.PROFILE_ID = epd.PROFILE_ID
         INNER JOIN EPT_DASH_MASTER edm
             ON epd.DASH_ID = edm.ID
-        WHERE eep.EMP_CODE = '".$empCode."'
+        WHERE eep.EMP_CODE = :emp_code
         AND edm.STATUS = 'A'
         ORDER BY edm.DASH_GRP
-    ");
+    ", [':emp_code' => (string)$empCode]);
 
     $dashAccess = [];
 

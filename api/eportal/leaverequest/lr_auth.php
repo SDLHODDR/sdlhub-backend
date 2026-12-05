@@ -24,7 +24,7 @@ if ($data['authForm'] == true)
 
     startQry();
 
-    $get_temp_leave = singRec("SELECT * from EPT_BCS_EMP_LEAVES_TEMP where id= " . $requestId . " ");
+    $get_temp_leave = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$requestId]);
     if (empty($get_temp_leave['ID']) || $get_temp_leave['STATUS'] !== 'T') {
         apiResponse(false, "This leave request is no longer pending.", null, 409);
     }

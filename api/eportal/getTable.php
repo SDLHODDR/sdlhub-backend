@@ -4,15 +4,14 @@ require_once "gatepass/gp_head.php";
 
 $authTasksData = [];
 
-$taskId = $data['task_id'];
-
-$whereCdn = "";
-
-if($taskId == "349") {
-    $whereCdn = " t.TASK_ID in (" . $taskId . ", 21)";
-} else {
-    $whereCdn = " t.TASK_ID = " . $taskId;   
+// Task id from the request: digits only, sent to the database as a bind variable.
+$taskId = trim((string)($data['task_id'] ?? ''));
+if (!ctype_digit($taskId)) {
+    apiResponse(false, "Invalid task.", null, 400);
 }
+
+// Outdoor (349) also lists the gate pass tasks (21).
+$whereCdn = $taskId === "349" ? " t.TASK_ID IN (:task_id, 21)" : " t.TASK_ID = :task_id";
 
 $base_query = "
             SELECT distinct * 
@@ -20,12 +19,12 @@ $base_query = "
                     SELECT eut.*
                         FROM EPT_USER_TASKS eut
                         INNER JOIN EPT_PROFILE_TASK ept ON eut.TASK_ID = ept.TASK_ID
-                        WHERE eut.emp_code_for = '" . $empCode . "' AND eut.STATUS = 'O'
+                        WHERE eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
                         UNION ALL
                     SELECT eut.*
                         FROM EPT_USER_TASKS eut
                         INNER JOIN EPT_PROFILE_TASK ept ON eut.TASK_ID = ept.TASK_ID
-                        WHERE profile_id IN (SELECT profile_id FROM ept_emp_profile WHERE emp_code = '" . $empCode . "') 
+                        WHERE profile_id IN (SELECT profile_id FROM ept_emp_profile WHERE emp_code = :emp_code) 
                         AND emp_code_for IS NULL AND eut.STATUS = 'O'
                 ) tasks";
 
@@ -37,10 +36,13 @@ $myTasksData = multiRec("
                 INNER JOIN ept_task_master etm 
                    ON etm.id = t.TASK_ID
                 WHERE " . $whereCdn . "
-                ORDER BY t.CREATED_ON DESC");
+                ORDER BY t.CREATED_ON DESC", [':emp_code' => (string)$empCode, ':task_id' => $taskId]);
 
 foreach($myTasksData as $res)
 {
+    $details = [];
+    $tranCode = [':tran_code' => (string)$res['TRAN_CODE']];
+
     if (!empty($res['TRAN_CODE'])) {
 
         //346 → Ticket Booking
@@ -53,8 +55,8 @@ foreach($myTasksData as $res)
                     to_char(TTNT_ARVL_TIME , 'hh24:mi') AS TTNT_ARVL_TIME,
                     REMARKS, STATUS, TRVL_TKT_ID
                 FROM EPT_BCS_TRVLTKT_REQUEST
-                    WHERE ID = '".$res['TRAN_CODE']."'
-            ");
+                    WHERE ID = :tran_code
+            ", $tranCode);
         }
 
         //349 → Outdoor
@@ -62,8 +64,8 @@ foreach($myTasksData as $res)
             $details = singRec("
                 SELECT *
                     FROM EPT_EMPLOYEE_GPASS
-                        WHERE ID = '".$res['TRAN_CODE']."'
-            ");
+                        WHERE ID = :tran_code
+            ", $tranCode);
         }
 
         // //109 → Leave
@@ -71,8 +73,8 @@ foreach($myTasksData as $res)
             $details = singRec("
                 SELECT * 
                     FROM EPT_BCS_EMP_LEAVES_TEMP
-                        WHERE ID = '".$res['TRAN_CODE']."'
-            ");
+                        WHERE ID = :tran_code
+            ", $tranCode);
         }
 
         //357 -> Conference Room
@@ -90,8 +92,8 @@ foreach($myTasksData as $res)
                     left join EPT_HR_EMPLOYEE_INFO E on E.EMP_CODE = C.BOOK_BY_EMP
                     left join EPT_HR_DIVISIONS D on D.DIVSN_ID = C.DIVSN_ID
                     where C.status in ('T') 
-                    and C.id = '" . $res['TRAN_CODE'] . "'
-            ");
+                    and C.id = :tran_code
+            ", $tranCode);
             
         }
     }

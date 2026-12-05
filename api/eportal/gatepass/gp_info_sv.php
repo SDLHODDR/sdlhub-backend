@@ -6,8 +6,7 @@ try {
 
     if($data['getGpdata']==true)
     {
-        $idd = $data['id'] ?? "";
-        $res = singRec("SELECT * FROM EPT_EMPLOYEE_GPASS WHERE ID='".$idd."'");
+        $res = gpRequest(trim((string)($data['id'] ?? "")));
         $empCodeFromRow = $res['EMP_CODE'] ?? $empCode ?? null;
         $returnArr = [];
 
@@ -81,12 +80,16 @@ try {
         }
     } else if($data['getGpAttddata']==true)
     {
-        
+        $attdBinds = [
+            ':emp_code'   => trim((string)($data['emp_code'] ?? '')),
+            ':gpass_date' => trim((string)($data['gpass_date'] ?? '')),
+        ];
+
         $punchLogTbl = singRec("SELECT to_date (ATTD_DATE,'dd-mm-yyyy') AT_DATE,
         to_char (IN_TIME, 'HH24:MI:SS') IN_TIM,
         to_char (OUT_TIME, 'HH24:MI:SS') OUT_TIM,WORK_HOUR,OT_HOUR 
         FROM EPT_BCS_ATTD_REG
-        WHERE emp_code='" . $data['emp_code'] . "' AND attd_date = TO_DATE('" . $data['gpass_date'] . "','DD-MON-RR') ");
+        WHERE emp_code = :emp_code AND attd_date = TO_DATE(:gpass_date, 'DD-MON-RR')", $attdBinds);
 
         $returnArr = [];
         if($punchLogTbl || !empty($punchLogTbl))
@@ -107,15 +110,15 @@ try {
                     SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
                     FROM EPT_bcs_attd_daily 
                     WHERE machine_no in (4,7,8,12)  
-                    AND ason_date = TO_DATE('".$data['gpass_date']."','DD-MON-RR')
-                    AND emp_code='".$data['emp_code']."'");
+                    AND ason_date = TO_DATE(:gpass_date, 'DD-MON-RR')
+                    AND emp_code = :emp_code", $attdBinds);
 
                 $terrace = singRec("
                     SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
                     FROM EPT_bcs_attd_daily 
                     WHERE machine_no in (13) 
-                    AND ason_date = TO_DATE('".$data['gpass_date']."','DD-MON-RR')
-                    AND emp_code='".$data['emp_code']."'");
+                    AND ason_date = TO_DATE(:gpass_date, 'DD-MON-RR')
+                    AND emp_code = :emp_code", $attdBinds);
                                                                 
                 $tmOffDesk = sum_the_time($offDesk['TM'].':00',$terrace['TM'].':00');
 

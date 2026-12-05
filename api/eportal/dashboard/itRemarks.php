@@ -46,8 +46,8 @@ try {
     $employee = singRec("
         SELECT ID
         FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = '".$empCode."'
-    ");
+        WHERE EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$empCode]);
 
     $empId = $employee["ID"] ?? null;
 
@@ -93,13 +93,13 @@ try {
                 REMARKS,
                 ACTIONED_BY
             FROM EPT_BCS_ITAX_EMP_REGIME
-            WHERE FY = '".$fy."'
-            AND EMP_ID = '".$empId."'
+            WHERE FY = :fy
+            AND EMP_ID = :emp_id
             AND REMARKS IS NOT NULL
             ORDER BY ID DESC
         )
         WHERE ROWNUM = 1
-    ");
+    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]);
 
     /*
     |--------------------------------------------------------------------------
