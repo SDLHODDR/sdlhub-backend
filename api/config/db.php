@@ -34,13 +34,27 @@ function dbConfig(string $name): array
     return $conf;
 }
 
+// Longest single database round trip, in milliseconds (reports included).
+if (!defined('DB_CALL_TIMEOUT_MS')) {
+    define('DB_CALL_TIMEOUT_MS', 120000);
+}
+
 /** Opens a connection for a config section; the password never leaves this function. */
 function dbConnect(string $name, bool $persistent = false)
 {
     $c = dbConfig($name);
-    return $persistent
+    $con = $persistent
         ? @oci_pconnect($c['user'], $c['pass'], $c['conn'])
         : @oci_connect($c['user'], $c['pass'], $c['conn']);
+
+    // No database call may wait forever (e.g. on a network connection that was
+    // silently dropped): give up after DB_CALL_TIMEOUT_MS and return an error.
+    // A request that hangs here also holds the user's PHP session lock, which
+    // freezes every other page of that user.
+    if ($con && function_exists('oci_set_call_timeout')) {
+        @oci_set_call_timeout($con, DB_CALL_TIMEOUT_MS);
+    }
+    return $con;
 }
 
 /******** Central Login DB ********/
@@ -63,7 +77,10 @@ function db_teamsdl(){
 
 /* Used by logger.php. Names: sdlusers, eportal, hrms, epp, sfm (sections of db.ini). */
 function getDBConnection($dbName) {
-    $con = dbConnect((string)$dbName, true);
+    // Not persistent: a persistent connection stays open in the Apache worker for
+    // hours, the network drops it silently, and the next error log written on it
+    // waited forever (and held the user's session lock, freezing the portal).
+    $con = dbConnect((string)$dbName);
 
     if (!$con) {
         $e = oci_error();

@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/emp_func.php';
 require_once __DIR__ . '/../../config/hrmsAccess.php';
+require_once __DIR__ . '/../../config/employeeSync.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -369,6 +370,18 @@ function joiningSyncEppAndLogins($employeeCode, array $values, $status, $session
 
     $name = trim(preg_replace('/\s+/', ' ', "{$values['fname']} {$values['mname']} {$values['lname']}"));
     joiningEnsureLogins($employeeCode, $name, $values['cell'], $status, $sessionEmp);
+
+    // Logins that already existed, and the SFM row if there is one, get the same
+    // name, mobile and emails (config/employeeSync.php). Same transaction.
+    global $sql___func___con;
+    syncEmployeeIdentity($sql___func___con, (string)$employeeCode, [
+        'fname'     => $values['fname'],
+        'mname'     => $values['mname'],
+        'lname'     => $values['lname'],
+        'mobile'    => $values['cell'],
+        'per_email' => $values['per_email'],
+        'com_email' => $values['com_email'],
+    ], (string)$sessionEmp);
 }
 
 /**

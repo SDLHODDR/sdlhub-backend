@@ -8,7 +8,10 @@ require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/db.php";
 require_once __DIR__ . "/../../config/validateCsrf.php";
 
-$conn = db_hrms();
+// ePortal notifications (EPT_NOTIFICATION) are in the EPORTAL schema, HRMS ones
+// (HR_NOTIFICATION) in HRMSLIVE. Querying EPT_NOTIFICATION on the HRMS connection
+// failed on every ePortal page (ORA-00942).
+$conn = (($_GET['portal'] ?? '') === 'eportal') ? db_eportal() : db_hrms();
 $sql___func___con = $conn;
 
 require_once __DIR__ . "/../../config/functions.php";
@@ -24,6 +27,8 @@ $empCode = $_SESSION['emp_code'] ?? $_SESSION['EmpCode'] ?? '';
 if (empty($empCode)) {
     apiResponse(false, "Unauthorized access.", null, 401);
 }
+// Nothing below writes to the session: release its lock so other requests are not held up.
+session_write_close();
 
 //$data = json_decode(file_get_contents("php://input"), true);
 

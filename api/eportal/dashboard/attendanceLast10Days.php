@@ -19,6 +19,8 @@ try {
     ====================================================*/
 
     $empCode = $_SESSION['emp_code'] ?? null;
+    // Release the session lock: the dashboard calls run in parallel instead of one after another.
+    session_write_close();
 
     if (!$empCode) {
         apiResponse(false, "Unauthorized Access", null, 401);

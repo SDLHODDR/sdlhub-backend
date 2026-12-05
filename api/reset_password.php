@@ -8,89 +8,71 @@ $sql___func___con = $login_conn;
 
 require_once __DIR__ . "/config/functions.php";
 require_once __DIR__ . "/config/utils.php";
+require_once __DIR__ . "/config/passwordResetOtp.php";
 
 header("Content-Type: application/json");
 
-/* ===========================================
-   DATABASE CONNECTION
-=========================================== */
-if (!$sql___func___con) {
+/*
+ * Forgot password, step 3: set the new password.
+ * Only with the emailed OTP (checked again here); the OTP is cleared afterwards
+ * so it cannot be used twice.
+ */
+
+if (!$login_conn) {
     apiResponse(false, "Database connection failed.", null, 500);
 }
+
 try {
 
-    /* ===========================================
-       READ INPUT
-    =========================================== */
-
     $data = json_decode(file_get_contents("php://input"), true);
-
     if (!is_array($data)) {
         apiResponse(false, "Invalid request.", null, 400);
     }
 
-    $empCode = trim($data['emp_code'] ?? '');
-    $newPassword = trim($data['password'] ?? '');
+    $empCode     = trim((string)($data['emp_code'] ?? ''));
+    $otp         = trim((string)($data['otp'] ?? ''));
+    $newPassword = trim((string)($data['password'] ?? ''));
 
-    if ($empCode === '' || $newPassword === '') {
+    if ($empCode === '' || $otp === '' || $newPassword === '') {
         apiResponse(false, "Missing required fields.", null, 400);
     }
 
-    /* ===========================================
-       ENCODE PASSWORD
-    =========================================== */
-
-    $encodedPassword = encodel($newPassword);
-
-    $empCode = str_replace("'", "''", $empCode);
-    $encodedPassword = str_replace("'", "''", $encodedPassword);
-
-    /* ===========================================
-       UPDATE PASSWORD
-       (disabled: it must first check that this emp_code passed verify_otp.php)
-    =========================================== */
-
-    $passwordUpdated = false;
-/*
-    startQry();
-
-    executeQry("
-        UPDATE SDL_USERS
-        SET
-            PASS_WD = '{$encodedPassword}',
-            RESET_OTP = NULL,
-            OTP_EXPIRES_AT = NULL
-        WHERE EMP_CODE = '{$empCode}'
-    ");
-
-    endQry();
-    $passwordUpdated = true;
-*/
-
-    // Log the reset ('R') only when the password really changed.
-    if ($passwordUpdated) {
-        recordUserAuthLog($login_conn, $empCode, 'R');
+    if (strlen($newPassword) < 8) {
+        apiResponse(false, "Password must be at least 8 characters.");
     }
 
-    /* ===========================================
-       SUCCESS RESPONSE
-    =========================================== */
+    if (!isResetOtpValid($login_conn, $empCode, $otp)) {
+        apiResponse(false, "Your OTP is invalid or has expired. Please request a new OTP.");
+    }
+
+    $updated = otpExec($login_conn, "
+        UPDATE SDL_USERS
+        SET PASS_WD = :pass_wd,
+            RESET_OTP = NULL,
+            OTP_EXPIRES_AT = NULL,
+            LAST_PWD_CHGDATE = SYSDATE
+        WHERE EMP_CODE = :emp_code
+          AND STATUS = 'A'
+          AND RESET_OTP = :otp
+    ", [
+        ":pass_wd"  => encodel($newPassword),
+        ":emp_code" => $empCode,
+        ":otp"      => $otp,
+    ]);
+
+    if (!$updated || oci_num_rows($updated) !== 1) {
+        oci_rollback($login_conn);
+        apiResponse(false, "Unable to update password.", null, 500);
+    }
+
+    oci_commit($login_conn);
+
+    recordUserAuthLog($login_conn, $empCode, 'R');
+
     apiResponse(true, "Password updated successfully.");
 
 } catch (Throwable $e) {
 
-    logOracleError(
-        [
-            "message" => $e->getMessage()
-        ],
-        "resetPassword.php"
-    );
-
-    apiResponse(false,"Unable to update password.", null, 500);
-
-} finally {
-
-    if (!empty($sql___func___con)) {
-        oci_close($sql___func___con);
-    }
+    logOracleError(["message" => $e->getMessage()], "reset_password.php");
+    apiResponse(false, "Unable to update password.", null, 500);
 }

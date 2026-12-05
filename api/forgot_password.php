@@ -3,121 +3,155 @@
 require_once __DIR__ . "/cors.php";
 require_once __DIR__ . "/config/db.php";
 
-$sql___func___con = $login_conn;   // Use db_login() for SDL_USERS database
+$sql___func___con = $login_conn;   // SDL_USERS database
 
 require_once __DIR__ . "/config/functions.php";
 require_once __DIR__ . "/config/utils.php";
+require_once __DIR__ . "/config/emp_func.php";
+require_once __DIR__ . "/config/passwordResetOtp.php";
 
 header("Content-Type: application/json");
 
-/* ===========================================
-   DATABASE CONNECTION
-=========================================== */
+/*
+ * Forgot password, step 1: email a 6-digit OTP to the employee.
+ * The address is the official email on the employee's profile (Email (Off), COM_EMAIL).
+ * The OTP itself is never returned to the browser.
+ */
 
-if (!$sql___func___con) {
+if (!$login_conn) {
     apiResponse(false, "Database connection failed.", null, 500);
 }
 
 try {
 
-    /* ===========================================
-       READ INPUT
-    =========================================== */
-
     $data = json_decode(file_get_contents("php://input"), true);
-
     if (!is_array($data)) {
         apiResponse(false, "Invalid request.", null, 400);
     }
 
-    $empCode = trim($data['emp_code'] ?? '');
-
+    $empCode = trim((string)($data['emp_code'] ?? ''));
     if ($empCode === '') {
         apiResponse(false, "Employee code required.", null, 400);
     }
 
-    $empCode = str_replace("'", "''", $empCode);
-
-    /* ===========================================
-       CHECK EMPLOYEE
-    =========================================== */
-
-    $user = singRec("
-        SELECT MOBILE_NO
+    /* ---------- active user (and was an OTP sent in the last minute?) ---------- */
+    $user = otpRow($login_conn, "
+        SELECT EMP_CODE,
+               CASE WHEN OTP_EXPIRES_AT > SYSDATE + (:valid_min * 60 - :resend_sec) / 86400
+                    THEN 'Y' ELSE 'N' END RECENT
         FROM SDL_USERS
-        WHERE EMP_CODE = '{$empCode}'
-        AND STATUS = 'A'
-    ");
+        WHERE EMP_CODE = :emp_code
+          AND STATUS = 'A'
+    ", [
+        ":emp_code"   => $empCode,
+        ":valid_min"  => (string)RESET_OTP_VALID_MINUTES,
+        ":resend_sec" => (string)RESET_OTP_RESEND_SECONDS,
+    ]);
 
+    if ($user === null) {   // database error (logged), e.g. the OTP columns are missing
+        apiResponse(false, "Password reset is not available right now. Please contact IT.", null, 500);
+    }
     if (empty($user)) {
         apiResponse(false, "Employee not found.", null, 404);
     }
 
-    $mobile = trim($user['MOBILE_NO'] ?? '');
-
-    if ($mobile === '') {
-        apiResponse(false, "Mobile number not registered.");
+    if (($user['RECENT'] ?? 'N') === 'Y') {
+        apiResponse(false, "An OTP was sent less than a minute ago. Please check your email or try again shortly.");
     }
 
-    /* ===========================================
-       GENERATE OTP
-    =========================================== */
+    /* ---------- email from the profile ---------- */
+    $eportalConn = db_eportal();
+    if (!$eportalConn) {
+        apiResponse(false, "Database connection failed.", null, 500);
+    }
 
-    $otp = random_int(100000, 999999);
+    $emp = otpRow($eportalConn, "
+        SELECT TRIM(HEI.COM_EMAIL) COM_EMAIL,
+               TRIM(E.EMP_FNAME)   EMP_FNAME
+        FROM EPT_HR_EMPLOYEE_INFO HEI
+        LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = HEI.EMP_CODE
+        WHERE HEI.EMP_CODE = :emp_code
+    ", [":emp_code" => $empCode]) ?? [];
 
-    $expiry = strtoupper(
-        date("d-M-Y H:i:s", strtotime("+5 minutes"))
-    );
+    $email = strtolower($emp['COM_EMAIL'] ?? '');
 
-    /* ===========================================
-       SAVE OTP
-    =========================================== */
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        apiResponse(false, "No official email address is registered on your profile. Please contact HR to reset your password.");
+    }
 
-    startQry();
+    if (isMailSkipped($email)) {
+        apiResponse(false, "Emails to your registered address are disabled on this server. Please contact HR.");
+    }
 
-    executeQry("
+    /* ---------- save the OTP ---------- */
+    $otp = (string)random_int(100000, 999999);
+
+    $saved = otpExec($login_conn, "
         UPDATE SDL_USERS
-        SET
-            RESET_OTP = '{$otp}',
-            OTP_EXPIRES_AT = TO_DATE(
-                '{$expiry}',
-                'DD-MON-YYYY HH24:MI:SS'
-            )
-        WHERE EMP_CODE = '{$empCode}'
+        SET RESET_OTP = :otp,
+            OTP_EXPIRES_AT = SYSDATE + :valid_min / 1440
+        WHERE EMP_CODE = :emp_code
+          AND STATUS = 'A'
+    ", [
+        ":otp"       => $otp,
+        ":valid_min" => (string)RESET_OTP_VALID_MINUTES,
+        ":emp_code"  => $empCode,
+    ]);
+
+    if (!$saved) {
+        oci_rollback($login_conn);
+        apiResponse(false, "Unable to process your request.", null, 500);
+    }
+
+    /* ---------- queue the email (ePortal mail queue) ---------- */
+    $name = ucwords(strtolower($emp['EMP_FNAME'] ?? '')) ?: 'Employee';
+    $minutes = RESET_OTP_VALID_MINUTES;
+    $subject = "SDL Hub password reset OTP";
+    $body = "Dear " . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . ",<br><br>"
+        . "We received a request to reset your SDL Hub password.<br><br>"
+        . "Your OTP is: <b style=\"font-size:18px;letter-spacing:3px;\">{$otp}</b><br><br>"
+        . "This OTP is valid for {$minutes} minutes. Do not share it with anyone.<br>"
+        . "If you did not ask to reset your password, ignore this email; your password will not change.<br><br>"
+        . "Regards,<br>SDL Hub";
+
+    $mailId = null;
+    $mail = oci_parse($eportalConn, "
+        INSERT INTO EPT_BCS_MAILBOX_EPP (ID, SUBJECT, MAIL_BODY, ATTACHMENT, STATUS, CHG_ON, CHG_BY, MAIL_DESCR)
+        VALUES (NULL, :subject, :body, NULL, 'N', SYSDATE, :emp_code, 'Forgot Password OTP')
+        RETURNING ID INTO :mid
     ");
+    oci_bind_by_name($mail, ":subject", $subject);
+    oci_bind_by_name($mail, ":body", $body);
+    oci_bind_by_name($mail, ":emp_code", $empCode);
+    oci_bind_by_name($mail, ":mid", $mailId, 40);
 
-    endQry();
+    $queued = oci_execute($mail, OCI_DEFAULT);
+    if (!$queued) {
+        logOracleError(oci_error($mail), "forgot_password.php: EPT_BCS_MAILBOX_EPP");
+    } else {
+        $queued = (bool)otpExec($eportalConn, "
+            INSERT INTO EPT_BCS_MAILBOX_EPP_DETAILS (ID, MAIL_ID, EMAIL_TO, EMAIL_CC, EMAIL_BCC)
+            VALUES (NULL, :mail_id, :email_to, NULL, NULL)
+        ", [":mail_id" => (string)$mailId, ":email_to" => $email]);
+    }
 
-    /* ===========================================
-       SEND SMS
-    =========================================== */
+    if (!$queued) {
+        oci_rollback($eportalConn);
+        oci_rollback($login_conn);   // no mail, so do not keep the OTP either
+        apiResponse(false, "Unable to send the OTP email. Please try again later.", null, 500);
+    }
 
-    // sendSms($mobile, "Your OTP is {$otp}");
+    oci_commit($eportalConn);
+    oci_commit($login_conn);
 
-    apiResponse(
-        true,
-        "OTP sent to registered mobile.{$otp}",
-        [
-            "mobile" => $mobile,
-            // Remove otp in production
-            "otp" => $otp
-        ]
-    );
+    $masked = maskEmail($email);
+    apiResponse(true, "OTP sent to your official email {$masked}.", [
+        "email"         => $masked,
+        "valid_minutes" => RESET_OTP_VALID_MINUTES,
+    ]);
 
 } catch (Throwable $e) {
 
-    logOracleError(
-        [
-            "message" => $e->getMessage()
-        ],
-        "forgotPasswordSendOtp.php"
-    );
-
+    logOracleError(["message" => $e->getMessage()], "forgot_password.php");
     apiResponse(false, "Unable to process your request.", null, 500);
-
-} finally {
-
-    if (!empty($sql___func___con)) {
-        oci_close($sql___func___con);
-    }
 }

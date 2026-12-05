@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
+require_once __DIR__ . '/../../config/employeeSync.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -47,6 +48,7 @@ if ($action === 'send_otp') {
 
     if ($per_email === '') apiResponse(false, 'Personal email is required.', null, 400);
     if (!filter_var($per_email, FILTER_VALIDATE_EMAIL)) apiResponse(false, 'Invalid personal email.', null, 400);
+    if (strlen($per_email) > 50) apiResponse(false, 'Personal email can be at most 50 characters.', null, 400); // EPT_EMP_INFO_REQ.NEW_PER_EMAIL
 
     $masterSql = '
         SELECT
@@ -109,24 +111,16 @@ if ($action === 'send_otp') {
 
     $otp = random_int(10000, 99999);
 
-    $address = trim(($employee['CUR_ADD1'] ?? '') . ' ' . ($employee['CUR_ADD2'] ?? '') . ' ' . ($employee['CUR_ADD3'] ?? ''));
-    $permnt_address = trim(($employee['PER_ADD1'] ?? '') . ' ' . ($employee['PER_ADD2'] ?? '') . ' ' . ($employee['PER_ADD3'] ?? ''));
-
+    /* EPT_EMP_INFO_REQ (EPORTAL): one row per contact change, the old and the new
+       values with who/when, kept as the history of what the employee changed.
+       ID comes from trigger BI_EPT_EMP_INFO_REQ (sequence EPT_EMP_INFO_REQ_SEQ). */
     $insertSql = "
-        INSERT INTO EPT_HR_EMP_INFO_REQ
+        INSERT INTO EPT_EMP_INFO_REQ
         (
             ASON_DATE,
             EMP_CODE,
             CELL,
             PER_EMAIL,
-            ADDRESS,
-            CITY,
-            STATE,
-            PINCODE,
-            PERMNT_ADDRESS,
-            PERMNT_CITY,
-            PERMNT_STATE,
-            PERMNT_PINCODE,
             M_STATUS,
             NEW_CELL,
             NEW_PER_EMAIL,
@@ -142,14 +136,6 @@ if ($action === 'send_otp') {
             :emp_code,
             :old_cell,
             :old_email,
-            :address,
-            :city,
-            :state,
-            :pincode,
-            :permnt_address,
-            :permnt_city,
-            :permnt_state,
-            :permnt_pincode,
             :old_m_status,
             :new_cell,
             :new_email,
@@ -175,14 +161,6 @@ if ($action === 'send_otp') {
     oci_bind_by_name($stmt, ':emp_code', $emp_code);
     oci_bind_by_name($stmt, ':old_cell', $employee['CELL']);
     oci_bind_by_name($stmt, ':old_email', $employee['PER_EMAIL']);
-    oci_bind_by_name($stmt, ':address', $address);
-    oci_bind_by_name($stmt, ':city', $employee['CITY']);
-    oci_bind_by_name($stmt, ':state', $employee['STATE']);
-    oci_bind_by_name($stmt, ':pincode', $employee['PINCODE']);
-    oci_bind_by_name($stmt, ':permnt_address', $permnt_address);
-    oci_bind_by_name($stmt, ':permnt_city', $employee['PER_CITY']);
-    oci_bind_by_name($stmt, ':permnt_state', $employee['PER_STATE']);
-    oci_bind_by_name($stmt, ':permnt_pincode', $employee['PER_PIN']);
     oci_bind_by_name($stmt, ':old_m_status', $employee['M_STATUS']);
     oci_bind_by_name($stmt, ':new_cell', $cell);
     oci_bind_by_name($stmt, ':new_email', $per_email);
@@ -227,7 +205,7 @@ if ($action === 'send_otp') {
 
     $sql = '
         SELECT ID, OTP_NO, OTP_AUTH
-        FROM EPT_HR_EMP_INFO_REQ
+        FROM EPT_EMP_INFO_REQ
         WHERE ID = :request_id
           AND EMP_CODE = :emp_code
     ';
@@ -264,9 +242,11 @@ if ($action === 'send_otp') {
     }
 
     $updateSql = "
-        UPDATE EPT_HR_EMP_INFO_REQ
+        UPDATE EPT_EMP_INFO_REQ
         SET
             OTP_AUTH = 'Y',
+            AUTH_ON = SYSDATE,
+            AUTH_BY = :emp_code,
             CHG_ON = SYSDATE,
             CHG_BY = :emp_code
         WHERE ID = :request_id
@@ -316,8 +296,8 @@ if ($action === 'send_otp') {
     if (!filter_var($per_email, FILTER_VALIDATE_EMAIL)) apiResponse(false, 'Invalid personal email.', null, 400);
 
     $sql = '
-        SELECT ID, OTP_AUTH
-        FROM EPT_HR_EMP_INFO_REQ
+        SELECT ID, OTP_AUTH, NEW_CELL, NEW_PER_EMAIL, NEW_M_STATUS
+        FROM EPT_EMP_INFO_REQ
         WHERE ID = :request_id
           AND EMP_CODE = :emp_code
     ';
@@ -350,86 +330,32 @@ if ($action === 'send_otp') {
     }
 
     /* ======================================================
-       UPDATE EPT_BCS_EMPLOYEE
+       UPDATE EVERY APPLICATION
+       Mobile, personal email and marital status go to HRMS, EPP (employee + login),
+       the SDL Hub login and SFM in one transaction (config/employeeSync.php).
+       The values come from the OTP-verified request, not from the browser.
     ====================================================== */
 
-    $sql = "
-        UPDATE EPT_BCS_EMPLOYEE
-        SET
-            MOBILE_NO = :new_cell,
-            EMAIL_ID_PER = :new_email,
-            M_STATUS = :new_m_status,
-            CHG_ON = SYSDATE,
-            CHG_BY = :emp_code
-        WHERE EMP_CODE = :emp_code
-    ";
-
-    $stmt = oci_parse($sql___func___con, $sql);
-
-    if (!$stmt) {
-        $error = oci_error($sql___func___con);
-        logOracleError($error, $sql);
-        oci_rollback($sql___func___con);
-        apiResponse(false, 'Failed to prepare employee details update.', null, 500, $error ?: []);
+    $hrmsConn = db_hrms();
+    if (!$hrmsConn) {
+        apiResponse(false, 'Database connection failed.', null, 500);
     }
 
-    oci_bind_by_name($stmt, ':new_cell', $cell);
-    oci_bind_by_name($stmt, ':new_email', $per_email);
-    oci_bind_by_name($stmt, ':new_m_status', $m_status);
-    oci_bind_by_name($stmt, ':emp_code', $emp_code);
+    try {
+        syncEmployeeIdentity($hrmsConn, (string)$emp_code, [
+            'mobile'    => (string)($row['NEW_CELL'] ?? ''),
+            'per_email' => (string)($row['NEW_PER_EMAIL'] ?? ''),
+            'm_status'  => (string)($row['NEW_M_STATUS'] ?? ''),
+        ], (string)$emp_code);
 
-    if (!oci_execute($stmt, OCI_NO_AUTO_COMMIT)) {
-        $error = oci_error($stmt);
-        logOracleError($error, $sql);
-        oci_rollback($sql___func___con);
-        oci_free_statement($stmt);
-        apiResponse(false, 'Failed to update employee details.', null, 500, $error ?: []);
-    }
-
-    oci_free_statement($stmt);
-
-    /* ======================================================
-       UPDATE EPT_HR_EMPLOYEE_INFO
-    ====================================================== */
-
-    $hrSql = "
-        UPDATE EPT_HR_EMPLOYEE_INFO
-        SET
-            CELL = :new_cell,
-            PER_EMAIL = :new_email,
-            CHG_ON = SYSDATE,
-            CHG_BY = :emp_code
-        WHERE EMP_CODE = :emp_code
-    ";
-
-    $hrStmt = oci_parse($sql___func___con, $hrSql);
-
-    if (!$hrStmt) {
-        $error = oci_error($sql___func___con);
-        logOracleError($error, $hrSql);
-        oci_rollback($sql___func___con);
-        apiResponse(false, 'Failed to prepare HR employee details update.', null, 500, $error ?: []);
-    }
-
-    oci_bind_by_name($hrStmt, ':new_cell', $cell);
-    oci_bind_by_name($hrStmt, ':new_email', $per_email);
-    oci_bind_by_name($hrStmt, ':emp_code', $emp_code);
-
-    if (!oci_execute($hrStmt, OCI_NO_AUTO_COMMIT)) {
-        $error = oci_error($hrStmt);
-        logOracleError($error, $hrSql);
-        oci_rollback($sql___func___con);
-        oci_free_statement($hrStmt);
-        apiResponse(false, 'Failed to update HR employee details.', null, 500, $error ?: []);
-    }
-
-    oci_free_statement($hrStmt);
-
-    if (!oci_commit($sql___func___con)) {
-        $error = oci_error($sql___func___con);
-        logOracleError($error, 'COMMIT EPT_BCS_EMPLOYEE + EPT_HR_EMPLOYEE_INFO');
-        oci_rollback($sql___func___con);
-        apiResponse(false, 'Failed to commit personal details update.', null, 500, $error ?: []);
+        if (!oci_commit($hrmsConn)) {
+            $error = oci_error($hrmsConn);
+            logOracleError($error, 'COMMIT employee contact sync');
+            throw new RuntimeException('commit failed');
+        }
+    } catch (Throwable $e) {
+        oci_rollback($hrmsConn);
+        apiResponse(false, 'Failed to update personal details. Nothing was changed.', null, 500);
     }
 
     apiResponse(true, 'Personal details updated successfully.', ['request_id' => $request_id], 200);

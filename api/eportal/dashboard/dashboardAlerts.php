@@ -34,6 +34,8 @@ try {
     }
 
     $empCode = trim($_SESSION["emp_code"]);
+    // Release the session lock: the dashboard calls run in parallel instead of one after another.
+    session_write_close();
 
     /*
     |--------------------------------------------------------------------------
