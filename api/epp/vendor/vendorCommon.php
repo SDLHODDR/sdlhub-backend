@@ -112,8 +112,9 @@ function eppVndCctrs(string $acct): array
  */
 function eppVndValue(array &$errors, string $field, string $label, $raw, $size, string $type = 'text', bool $required = false): ?string
 {
-    $value = trim(preg_replace('/\s+/u', ' ', (string)($raw ?? '')));
-    if ($type !== 'email') {
+    // raw (e.g. a formula): kept as typed; other text is single-spaced, and in capitals but email.
+    $value = $type === 'raw' ? trim((string)($raw ?? '')) : trim(preg_replace('/\s+/u', ' ', (string)($raw ?? '')));
+    if ($type !== 'email' && $type !== 'raw') {
         $value = mb_strtoupper($value);
     }
     if ($value === '') {

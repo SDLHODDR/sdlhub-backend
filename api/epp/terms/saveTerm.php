@@ -32,12 +32,20 @@ try {
 
     $newCode = null;
     if (!$current && empty($cfg['autoKey'])) {
-        $newCode = eppVndValue($errors, $k, $cfg['codeLabel'], $row[$k] ?? null, $sizes[$k] ?? null, 'text', true);
+        $codeList = $cfg['codeList'] ?? null;
+        $newCode = eppVndValue($errors, $k, $cfg['codeLabel'], $row[$k] ?? null, $sizes[$k] ?? null, $codeList ? 'select' : 'text', true);
+        if ($codeList) {
+            eppVndInList($errors, $k, $cfg['codeLabel'], $newCode, $options[$codeList] ?? []);
+        }
         if ($newCode !== null && !isset($errors[$k])) {
-            if (!preg_match('/^[A-Z0-9_\-\/.]+$/', $newCode)) {
+            $existsBinds = [':p_code' => $newCode];
+            $existsScope = eppTermScope($cfg, $existsBinds);
+            if (!$codeList && !preg_match('/^[A-Z0-9_\-\/.]+$/', $newCode)) {
                 $errors[$k] = "{$cfg['codeLabel']} can have letters, digits, - _ / . only.";
-            } elseif (!empty(multiRec("SELECT 1 AS X FROM {$t} WHERE {$k} = :p_code", [':p_code' => $newCode]))) {
-                $errors[$k] = "{$cfg['codeLabel']} {$newCode} already exists.";
+            } elseif (!empty(multiRec("SELECT 1 AS X FROM {$t} WHERE TRIM({$k}) = :p_code AND {$existsScope}", $existsBinds))) {
+                $errors[$k] = $codeList
+                    ? "{$cfg['codeLabel']} {$newCode} is already set up. Pick it from the list above to change it."
+                    : "{$cfg['codeLabel']} {$newCode} already exists.";
             }
         }
     }
@@ -45,11 +53,17 @@ try {
     $values = [];
     $types = [];
     foreach ($cfg['fields'] as $col => [$label, $type, $required, $listKey]) {
-        $valueType = $type === 'textarea' ? 'text' : $type;
+        $valueType = match ($type) { 'textarea' => 'text', 'formula' => 'raw', default => $type };
         $values[$col] = eppVndValue($errors, $col, $label, $row[$col] ?? null, $sizes[$col] ?? null, $valueType, $required);
         $types[$col] = $valueType;
         if ($listKey && isset($options[$listKey])) {
             eppVndInList($errors, $col, $label, $values[$col], $options[$listKey], ($current['basic'][$col] ?? '') ?: null);
+        }
+    }
+    // Required only with another field's value (AD Code: A/c and cost centre when posting).
+    foreach ($cfg['requiredIf'] ?? [] as $col => [$other, $when]) {
+        if ($values[$col] === null && $values[$other] === $when && !isset($errors[$col])) {
+            $errors[$col] = "Please select the " . strtolower($cfg['fields'][$col][0]) . ".";
         }
     }
     // Cost centres: of the chosen account.
@@ -77,7 +91,8 @@ try {
     }
     if ($current) {
         $binds[':p_key_code'] = $code;
-        eppTaskExec("UPDATE {$t} SET " . eppVndAssign($sets) . " WHERE {$k} = :p_key_code", $binds);
+        $where = eppTermScope($cfg, $binds); // the page's rows only (e.g. the login company's)
+        eppTaskExec("UPDATE {$t} SET " . eppVndAssign($sets) . " WHERE TRIM({$k}) = :p_key_code AND {$where}", $binds);
     } elseif (!empty($cfg['autoKey'])) {
         $binds[':p_new_key'] = '';
         eppTaskExec(
@@ -95,6 +110,11 @@ try {
         $binds[':p_key_code'] = $code;
         $extraCols = '';
         $extraVals = '';
+        if (!empty($cfg['finEntity'])) { // the login company's row
+            $binds[':p_x_fin_entity'] = eppTermCompany();
+            $extraCols .= ", FIN_ENTITY";
+            $extraVals .= ", :p_x_fin_entity";
+        }
         foreach ($cfg['insertExtra'] as $col => $value) {
             $binds[':p_x_' . strtolower($col)] = $value === '@code' ? $code : $value;
             $extraCols .= ", {$col}";
