@@ -13,15 +13,35 @@
  * BCS_PROFILE_TASK. Only "task" types are raised here (notification types 'N' aren't used
  * by these screens).
  *
- * EPP_TASK_RECORDS: the record each task group approves (table, key column, status column).
+ * EPP_TASK_RECORDS: the record each task group approves (table, key column; 'siteKey': the
+ * record is per site, matched to the task's site).
  * The old EPP's authorize step on reject also set the record Active: not any more.
  *
  * Callers run inside their own transaction (statements here don't commit).
  * Needs eppHead.php (connection, $empCode, session).
  */
 
+/** Tax codes an environment's authorization covers (:p_code = the environment). */
+const EPP_TASK_TAX_ENV_CODES = "SELECT S.TAX_CODE FROM BCS_TAX_ENV_SEQ S WHERE S.TAX_ENV = :p_code
+    UNION SELECT B.TAX_CODE FROM BCS_TAX_BASED_SEQ B
+           WHERE B.TAX_BASE IN (SELECT S2.TAX_CODE FROM BCS_TAX_ENV_SEQ S2 WHERE S2.TAX_ENV = :p_code)";
+
 const EPP_TASK_RECORDS = [
     'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer'],
+    // A site's item (item/siteItemCommon.php): one row per site, so the task's site is part of the key.
+    'site_items' => ['table' => 'BCS_SITE_ITEMS', 'key' => 'ITEM_CODE', 'siteKey' => 'SITE_CODE', 'label' => 'Site Item'],
+    // One request for a whole tax environment (tax/taxSetupCommon.php): authorizing it also
+    // sets Active every pending tax code, base, set and rate used in its sequence (or in those
+    // codes' base sequences). 'also': further statements, bound with :p_code = the record.
+    'tax_environments' => [
+        'table' => 'BCS_TAX_ENVIRONMENTS', 'key' => 'TAX_ENV', 'label' => 'Tax Environment',
+        'also'  => [
+            "UPDATE BCS_TAX_CODES SET STATUS = 'A' WHERE STATUS = 'T' AND TAX_CODE IN (" . EPP_TASK_TAX_ENV_CODES . ")",
+            "UPDATE BCS_TAX_BASE SET STATUS = 'A' WHERE STATUS = 'T' AND TAX_BASE IN (" . EPP_TASK_TAX_ENV_CODES . ")",
+            "UPDATE BCS_TAX_SET SET STATUS = 'A' WHERE STATUS = 'T' AND TAX_SET IN (" . EPP_TASK_TAX_ENV_CODES . ")",
+            "UPDATE BCS_TAX_SET_RATE SET STATUS = 'A' WHERE STATUS = 'T' AND TAX_SET IN (" . EPP_TASK_TAX_ENV_CODES . ")",
+        ],
+    ],
 ];
 
 /** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
@@ -157,7 +177,7 @@ function eppTaskLoad(string $taskId, string $empCode): ?array
                 T.STATUS, T.CREATED_BY, NVL(GET_EMP_NAME(T.CREATED_BY), T.CREATED_BY) AS CREATED_NAME,
                 TO_CHAR(T.CREATED_ON, 'DD-Mon-YYYY HH:MI AM') AS CREATED_TXT, T.EMP_CODE_FOR,
                 NVL(GET_EMP_NAME(T.AUTH_BY), T.AUTH_BY) AS AUTH_NAME, TO_CHAR(T.AUTH_ON, 'DD-Mon-YYYY HH:MI AM') AS AUTH_TXT,
-                T.REMARKS
+                T.REMARKS, T.SITE_CODE
            FROM BCS_USER_TASKS T JOIN BCS_TASK_MASTER M ON M.ID = T.TASK_ID
           WHERE T.ID = TO_NUMBER(:p_id)",
         [':p_id' => $taskId]
@@ -178,6 +198,7 @@ function eppTaskLoad(string $taskId, string $empCode): ?array
         'name'          => trim((string)$r['TASK_DESC']),
         'proc'          => trim((string)($r['PROG_URL'] ?? '')),
         'tranCode'      => trim((string)$r['TRAN_CODE']),
+        'site'          => trim((string)($r['SITE_CODE'] ?? '')),
         'description'   => trim((string)($r['TRAN_DESC'] ?? '')),
         'status'        => trim((string)$r['STATUS']),
         'createdBy'     => trim((string)($r['CREATED_BY'] ?? '')),
@@ -232,7 +253,16 @@ function eppTaskDecide(string $taskId, string $decision, string $remarks, string
     $record = EPP_TASK_RECORDS[$task['group']] ?? null;
     if ($decision === 'C' && $record) {
         $rb = [':p_code' => $task['tranCode']];
-        eppTaskExec("UPDATE {$record['table']} SET STATUS = 'A' WHERE {$record['key']} = :p_code AND STATUS = 'T'", $rb);
+        $siteSql = '';
+        if (!empty($record['siteKey'])) {
+            $rb[':p_site'] = $task['site'];
+            $siteSql = " AND {$record['siteKey']} = :p_site";
+        }
+        eppTaskExec("UPDATE {$record['table']} SET STATUS = 'A' WHERE {$record['key']} = :p_code{$siteSql} AND STATUS = 'T'", $rb);
+        foreach ($record['also'] ?? [] as $sql) {
+            $ab = [':p_code' => $task['tranCode']];
+            eppTaskExec($sql, $ab);
+        }
     }
 
     return $task;

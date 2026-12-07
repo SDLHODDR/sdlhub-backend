@@ -1,0 +1,191 @@
+<?php
+/*
+ * Editable: saves changes to one row of the query's table.
+ * Request:  POST { query, key: {KEYCOL: value}, changes: {COL: {old, new}} }
+ *           old = the value as the page showed it (from getDataEditableRows).
+ * Response: { row: {COL: text} } the row as saved; field errors as errors: {COL: message}.
+ *
+ * In one transaction: the row must still be in the query's result (checked read only first),
+ * still hold the old values (else nothing is saved: "changed meanwhile"), each column is
+ * checked against its type and size, the change is logged in BCS_INLINE_LOG per column.
+ */
+
+require_once __DIR__ . "/dataEditableCommon.php";
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    apiResponse(false, "Invalid request method.", null, 405);
+}
+
+$q = eppDeQueryFromRequest($data);
+$keyIn = is_array($data['key'] ?? null) ? $data['key'] : [];
+$changes = is_array($data['changes'] ?? null) ? $data['changes'] : [];
+if (!$changes) {
+    apiResponse(false, "Nothing was changed.", null, 400);
+}
+
+try {
+    // 1. What can be changed, and is the row in the query's result? (read only)
+    eppDeReadOnly();
+    $meta = eppDeDescribe($q);
+    if (!$meta['editable']) {
+        eppDeEnd();
+        apiResponse(false, $meta['reason'], null, 400);
+    }
+    $cols = array_column($meta['columns'], null, 'name');
+
+    $keyBinds = [];
+    $keyText = [];
+    $keyValSql = [];
+    foreach ($meta['keys'] as $i => $k) {
+        $value = (string)($keyIn[$k] ?? '');
+        if ($value === '') {
+            eppDeEnd();
+            apiResponse(false, "The row's key {$k} is missing. Please reload.", null, 400);
+        }
+        // Compared in the column's own type, so the key's index is used.
+        [$sql, $err] = eppDeValueSql(['nullable' => true, 'size' => null] + $cols[$k], $value, ":k{$i}");
+        if ($err !== '' || $sql === '') {
+            eppDeEnd();
+            apiResponse(false, "The row's key {$k} isn't valid. Please reload.", null, 400);
+        }
+        $keyValSql[$k] = $sql;
+        $keyBinds[":k{$i}"] = eppDeBindValue($cols[$k], $value);
+        $keyText[] = "{$k}=" . trim($value);
+    }
+    // Key condition, columns prefixed with $p (e.g. 'EPP_DE_Q.').
+    $keyWhere = fn(string $p = '') => implode(' AND ', array_map(
+        fn($k) => $p . '"' . $k . '" = ' . $keyValSql[$k],
+        $meta['keys']
+    ));
+    $keyWhereSql = $keyWhere();
+
+    $inQuery = (int)(eppDeFetch(
+        "SELECT COUNT(*) AS N FROM ({$q['sql']}) EPP_DE_Q WHERE " . $keyWhere('EPP_DE_Q.'),
+        $keyBinds
+    )[0]['N'] ?? 0);
+    eppDeEnd();
+    if ($inQuery !== 1) {
+        apiResponse(false, "This row is no longer in the query's result. Please reload.", null, 409);
+    }
+
+    // 2. Check the values.
+    $errors = [];
+    $sets = [];
+    $checks = [];
+    $binds = $keyBinds;
+    $log = [];
+    $n = 0;
+    foreach ($changes as $name => $change) {
+        $name = (string)$name;
+        $col = $cols[$name] ?? null;
+        if (!$col || !$col['editable'] || !is_array($change)) {
+            $errors[$name] = "{$name} can't be changed here.";
+            continue;
+        }
+        $old = (string)($change['old'] ?? '');
+        $new = trim((string)($change['new'] ?? ''));
+        if ($new === $old) {
+            continue;
+        }
+        [$sql, $err] = eppDeValueSql($col, $new, ":v{$n}");
+        if ($err !== '') {
+            $errors[$name] = $err;
+            continue;
+        }
+        if ($sql !== 'NULL') {
+            $binds[":v{$n}"] = eppDeBindValue($col, $new);
+        }
+        $binds[":o{$n}"] = $old;
+        $sets[] = '"' . $name . '" = ' . $sql;
+        // Unchanged since the page read it (NULL = NULL counts as equal).
+        $checks[] = "DECODE(" . eppDeExpr($col, '"' . $name . '"') . ", :o{$n}, 1, 0) = 1";
+        $log[] = [$name, $old, $new];
+        $n++;
+    }
+    if ($errors) {
+        apiResponse(false, reset($errors), null, 400, $errors);
+    }
+    if (!$sets) {
+        apiResponse(false, "Nothing was changed.", null, 400);
+    }
+
+    // 3. Save and log, in one transaction.
+    oci_rollback($sql___func___con);
+    $stmt = oci_parse(
+        $sql___func___con,
+        'UPDATE "' . $q['table'] . '" SET ' . implode(', ', $sets) . " WHERE {$keyWhereSql} AND " . implode(' AND ', $checks)
+    );
+    foreach ($binds as $b => $v) {
+        $binds[$b] = (string)$v;
+        oci_bind_by_name($stmt, $b, $binds[$b]);
+    }
+    if (!@oci_execute($stmt, OCI_NO_AUTO_COMMIT)) {
+        $msg = eppDeOraMessage($stmt);
+        oci_free_statement($stmt);
+        oci_rollback($sql___func___con);
+        apiResponse(false, "Not saved: {$msg}", null, 400);
+    }
+    $updated = oci_num_rows($stmt);
+    oci_free_statement($stmt);
+    if ($updated !== 1) {
+        oci_rollback($sql___func___con);
+        apiResponse(false, "This row was changed by someone else meanwhile. Please reload and try again.", null, 409);
+    }
+
+    // Log: one row per column (old ids came from MAX + 1: kept, under a lock).
+    $lock = oci_parse($sql___func___con, "LOCK TABLE BCS_INLINE_LOG IN EXCLUSIVE MODE");
+    if (!@oci_execute($lock, OCI_NO_AUTO_COMMIT)) {
+        throw new RuntimeException(eppDeOraMessage($lock));
+    }
+    oci_free_statement($lock);
+    $by = substr($empCode, 0, 10);
+    $keyLabel = ' [' . implode(', ', $keyText) . ']';
+    foreach ($log as [$name, $old, $new]) {
+        $lb = [
+            ':p_table' => substr($q['table'], 0, 100),
+            ':p_fld'   => mb_strcut($name . $keyLabel, 0, 100, 'UTF-8'),
+            ':p_old'   => mb_strcut($old, 0, 1000, 'UTF-8'),
+            ':p_new'   => mb_strcut($new, 0, 1000, 'UTF-8'),
+            ':p_by'    => $by,
+        ];
+        $ins = oci_parse(
+            $sql___func___con,
+            "INSERT INTO BCS_INLINE_LOG (ID, TABLE_NAME, FLD_NAME, OLD_VALUE, NEW_VALUE, CHG_ON, CHG_BY)
+             SELECT NVL(MAX(ID), 0) + 1, :p_table, :p_fld, :p_old, :p_new, SYSDATE, :p_by FROM BCS_INLINE_LOG"
+        );
+        foreach ($lb as $b => $v) {
+            oci_bind_by_name($ins, $b, $lb[$b]);
+        }
+        if (!@oci_execute($ins, OCI_NO_AUTO_COMMIT)) {
+            $msg = eppDeOraMessage($ins);
+            oci_free_statement($ins);
+            throw new RuntimeException("log: {$msg}");
+        }
+        oci_free_statement($ins);
+    }
+    oci_commit($sql___func___con);
+
+    // 4. The row as saved.
+    $select = [];
+    foreach ($meta['columns'] as $col) {
+        if (!isset($cols[$col['name']])) {
+            continue;
+        }
+        $select[] = ($col['secret'] ? 'NULL' : eppDeExpr($col, 'EPP_DE_Q."' . $col['name'] . '"')) . ' AS "' . $col['name'] . '"';
+    }
+    eppDeReadOnly();
+    $row = eppDeFetch(
+        "SELECT " . implode(', ', $select) . " FROM ({$q['sql']}) EPP_DE_Q WHERE " . $keyWhere('EPP_DE_Q.'),
+        $keyBinds
+    )[0] ?? null;
+    eppDeEnd();
+
+    apiResponse(true, "Saved.", ['row' => $row]);
+} catch (EppDeError $e) {
+    oci_rollback($sql___func___con);
+    apiResponse(false, $e->getMessage(), null, 400, ['query' => $e->getMessage()]);
+} catch (Throwable $e) {
+    oci_rollback($sql___func___con);
+    error_log("saveDataEditableRow: " . $e->getMessage());
+    apiResponse(false, "Unable to save. Nothing was changed.", null, 500);
+}
