@@ -15,78 +15,33 @@
  * (emails as typed); sizes come from the data dictionary.
  */
 
-require_once __DIR__ . "/../common/eppHead.php";
-require_once __DIR__ . "/../common/eppTaskFlow.php";
+require_once __DIR__ . "/vendorCommon.php";
 
 const EPP_CUST_TASK = 'customer';
 const EPP_CUST_TABLES = ['BCS_CUSTOMER', 'BCS_CUSTOMER_ADDR', 'BCS_SITE_CUSTOMER', 'BCS_SUNDRY_EMAIL', 'BCS_SO_PO_SO'];
 const EPP_CUST_TAX_TYPES = ['N' => 'No', 'F' => 'TCS', 'K' => 'TDS'];
 const EPP_CUST_ORDER_CATS = ['SO' => 'Sale Order', 'MO' => 'Sample Order', 'ZO' => 'Zero Order', 'EO' => 'Online Order'];
 
-/**
- * What the user may do: 'edit' (has the screen) or 'view' (may authorize customer tasks).
- * Stops with 403 when neither, or when $needEdit and the user can only view.
- */
+/** 'edit' (has the Customer screen) or 'view' (may authorize customer tasks); 403 otherwise. */
 function eppCustAccess(string $empCode, bool $needEdit = false): string
 {
-    $menu = multiRec(
-        "SELECT 1 AS OK
-           FROM BCS_USER_RIGHTS B
-           JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
-           JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
-          WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
-            AND LOWER(TRIM(F.PROC)) LIKE 'customer.php%'
-            AND ROWNUM = 1",
-        [':p_emp_code' => $empCode]
-    );
-    if (!empty($menu)) {
-        return 'edit';
-    }
-    $master = eppTaskMaster(EPP_CUST_TASK);
-    if (!$needEdit && $master && eppTaskHasProfile((string)$master['ID'], $empCode)) {
-        return 'view';
-    }
-    apiResponse(false, $needEdit ? "You can't change customers." : "You don't have access to Customer.", null, 403);
+    return eppVndAccess($empCode, 'customer.php', EPP_CUST_TASK, 'customers', $needEdit);
 }
 
-/** Column sizes: {TABLE: {COLUMN: length or [precision, scale]}}. */
+/** Column sizes of the customer tables: {TABLE: {COLUMN: length or [precision, scale]}}. */
 function eppCustSizes(): array
 {
-    static $sizes = null;
-    if ($sizes !== null) {
-        return $sizes;
-    }
-    $binds = [];
-    foreach (EPP_CUST_TABLES as $i => $t) {
-        $binds[":p_t{$i}"] = $t;
-    }
-    $sizes = [];
-    foreach (multiRec(
-        "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, CHAR_LENGTH, DATA_PRECISION, DATA_SCALE FROM ALL_TAB_COLUMNS
-          WHERE OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND TABLE_NAME IN (" . implode(', ', array_keys($binds)) . ")",
-        $binds
-    ) as $c) {
-        $sizes[$c['TABLE_NAME']][$c['COLUMN_NAME']] = $c['DATA_TYPE'] === 'NUMBER'
-            ? [(int)$c['DATA_PRECISION'], (int)$c['DATA_SCALE']]
-            : (int)$c['CHAR_LENGTH'];
-    }
-    return $sizes;
+    return eppVndSizes(EPP_CUST_TABLES);
 }
 
-/** Rows -> [{value, label}] ("CODE - DESC"; plain labels with $plain). */
 function eppCustOpts(array $rows, bool $plain = false): array
 {
-    return array_map(function ($r) use ($plain) {
-        $v = trim((string)$r['V']);
-        $d = trim((string)($r['D'] ?? ''));
-        return ['value' => $v, 'label' => $plain ? ($d !== '' ? $d : $v) : $v . ($d !== '' && $d !== $v ? " - {$d}" : '')];
-    }, $rows ?: []);
+    return eppVndOpts($rows, $plain);
 }
 
-/** Fixed lists as options. */
 function eppCustFixed(array $map): array
 {
-    return array_map(fn($v, $l) => ['value' => $v, 'label' => $l], array_keys($map), $map);
+    return eppVndFixed($map);
 }
 
 /** The select lists of the page (the SO-PO-SO ones that depend on a site come from getCustomerOptions.php). */
@@ -115,17 +70,9 @@ function eppCustOptions(): array
     ];
 }
 
-/** Cost centres of an account: [{value, label}]. */
 function eppCustCctrs(string $acct): array
 {
-    if ($acct === '') {
-        return [];
-    }
-    return eppCustOpts(multiRec(
-        "SELECT A.CCTR_CODE AS V, C.DESCR AS D FROM BCS_COSTCTR C JOIN BCS_ACCT_CCTR A ON A.CCTR_CODE = C.CCTR_CODE
-          WHERE C.STATUS = 'A' AND A.ACCT_CODE = :p_acct ORDER BY 1",
-        [':p_acct' => $acct]
-    ));
+    return eppVndCctrs($acct);
 }
 
 /** SO-PO-SO lists that depend on a site (and item series): $kind po | so. */
@@ -284,7 +231,6 @@ function eppCustGet(string $code): ?array
     ];
 }
 
-/** Runs one bound statement without committing; returns the rows changed. */
 function eppCustExec(string $sql, array &$binds, array $out = []): int
 {
     return eppTaskExec($sql, $binds, $out);
@@ -303,79 +249,24 @@ function eppCustRequire(string $code): string
 /** A change was made: the customer goes pending and its task is raised (as before). */
 function eppCustPending(string $code, string $name, string $empCode): void
 {
-    $binds = [':p_code' => $code, ':p_by' => mb_substr($empCode, 0, 10)];
-    eppCustExec("UPDATE BCS_CUSTOMER SET STATUS = 'T', CHG_ON = SYSDATE, CHG_BY = :p_by WHERE CUST_CODE = :p_code", $binds);
-    eppTaskRaise(EPP_CUST_TASK, $code, "{$code} - {$name}", $empCode);
+    eppVndPending('BCS_CUSTOMER', 'CUST_CODE', EPP_CUST_TASK, $code, $name, $empCode);
 }
 
-/**
- * Cleans one value: text in capitals (emails as typed), single spaces; checks the size.
- * Adds to $errors under $field. Returns the value or null when blank.
- */
+/** eppVndValue() with the size of $table.$col. */
 function eppCustValue(array &$errors, string $field, string $label, $raw, string $table, string $col, string $type = 'text', bool $required = false): ?string
 {
-    $value = trim(preg_replace('/\s+/u', ' ', (string)($raw ?? '')));
-    if ($type !== 'email') {
-        $value = mb_strtoupper($value);
-    }
-    if ($value === '') {
-        if ($required) {
-            $errors[$field] = ($type === 'select' || $type === 'date' ? "Please select the " : "Please enter the ") . strtolower($label) . ".";
-        }
-        return null;
-    }
-    $size = eppCustSizes()[$table][$col] ?? null;
-    if ($type === 'date') {
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) || !checkdate((int)substr($value, 5, 2), (int)substr($value, 8, 2), (int)substr($value, 0, 4))) {
-            $errors[$field] = "Please select a valid " . strtolower($label) . ".";
-        }
-    } elseif ($type === 'number') {
-        [$prec, $scale] = is_array($size) ? $size : [15, 3];
-        if (!preg_match('/^\d+(\.\d+)?$/', $value)) {
-            $errors[$field] = "{$label} must be a number.";
-        } else {
-            [$whole, $frac] = array_pad(explode('.', $value, 2), 2, '');
-            if (strlen(ltrim($whole, '0')) > max(1, $prec - $scale) || strlen(rtrim($frac, '0')) > $scale) {
-                $errors[$field] = "{$label} is too large or has too many decimals.";
-            }
-        }
-    } elseif (is_int($size) && $size > 0 && mb_strlen($value) > $size) {
-        $errors[$field] = "{$label} can be at most {$size} characters.";
-    }
-    if ($type === 'email' && empty($errors[$field])) {
-        foreach (preg_split('/[,;\s]+/', $value, -1, PREG_SPLIT_NO_EMPTY) as $one) {
-            if (!filter_var($one, FILTER_VALIDATE_EMAIL)) {
-                $errors[$field] = "\"{$one}\" is not a valid email address.";
-                break;
-            }
-        }
-    }
-    return $value;
+    return eppVndValue($errors, $field, $label, $raw, eppCustSizes()[$table][$col] ?? null, $type, $required);
 }
 
-/** The value is one of the options (or the record's current value); adds an error otherwise. */
 function eppCustInList(array &$errors, string $field, string $label, ?string $value, array $options, ?string $current = null): void
 {
-    if ($value === null || isset($errors[$field])) {
-        return;
-    }
-    if ($value !== $current && !in_array($value, array_column($options, 'value'), true)) {
-        $errors[$field] = "Please select a valid " . strtolower($label) . ".";
-    }
+    eppVndInList($errors, $field, $label, $value, $options, $current);
 }
 
 /** ID of the customer's open (awaiting authorization) task, or ''. */
 function eppCustOpenTask(string $code): string
 {
-    $master = eppTaskMaster(EPP_CUST_TASK);
-    if (!$master) {
-        return '';
-    }
-    $rows = multiRec(
-        "SELECT MAX(ID) AS ID FROM BCS_USER_TASKS WHERE TASK_ID = :p_tid AND TRAN_CODE = :p_code AND STATUS = 'O'",
-        [':p_tid' => $master['ID'], ':p_code' => $code]
-    );
-    return (string)($rows[0]['ID'] ?? '');
+    return eppVndOpenTask(EPP_CUST_TASK, $code);
 }
 
 /**
@@ -390,41 +281,18 @@ function eppCustCanChange(string $empCode, string $code): string
     return $code === '' ? '' : eppCustRequire($code);
 }
 
-/** The login site with its document prefix and company currency (new customers need them). */
 function eppCustLoginSite(): array
 {
-    $site = eppTaskSite();
-    $row = $site === '' ? [] : multiRec(
-        "SELECT A.SITE_CODE, A.DOC_PREFIX, B.CURR_CODE FROM BCS_SITE A JOIN BCS_FINENT B ON B.FIN_ENTITY = A.FIN_ENTITY
-          WHERE A.SITE_CODE = :p_site",
-        [':p_site' => $site]
-    );
-    if (empty($row)) {
-        apiResponse(false, "Please select the EPP site before adding a customer.", null, 400);
-    }
-    return ['site' => $site, 'prefix' => trim((string)$row[0]['DOC_PREFIX']), 'currency' => trim((string)$row[0]['CURR_CODE'])];
+    return eppVndLoginSite('customer');
 }
 
 /** A new customer code from utility_proc.get_cust_code (as before). */
 function eppCustNewCode(array $login, string $name): string
 {
-    $row = multiRec(
-        "SELECT UTILITY_PROC.GET_CUST_CODE(:p_site, :p_prefix, :p_name) AS CODE FROM DUAL",
-        [':p_site' => $login['site'], ':p_prefix' => $login['prefix'], ':p_name' => $name]
-    );
-    $code = trim((string)($row[0]['CODE'] ?? ''));
-    if ($code === '') {
-        throw new RuntimeException("get_cust_code returned no code");
-    }
-    return $code;
+    return eppVndNewCode('GET_CUST_CODE', $login, $name);
 }
 
-/** Reads one posted row of a sub-tab: id (digits) or ''. */
 function eppCustRowId($raw): string
 {
-    $id = trim((string)($raw ?? ''));
-    if ($id !== '' && !ctype_digit($id)) {
-        apiResponse(false, "Invalid row.", null, 400);
-    }
-    return $id;
+    return eppVndRowId($raw);
 }

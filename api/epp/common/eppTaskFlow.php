@@ -13,7 +13,8 @@
  * BCS_PROFILE_TASK. Only "task" types are raised here (notification types 'N' aren't used
  * by these screens).
  *
- * EPP_TASK_RECORDS: the record each task group approves (table, key column, status column).
+ * EPP_TASK_RECORDS: the record each task group approves (table, key column, status column:
+ * STATUS unless 'status' names another).
  * The old EPP's authorize step on reject also set the record Active: not any more.
  *
  * Callers run inside their own transaction (statements here don't commit).
@@ -22,6 +23,10 @@
 
 const EPP_TASK_RECORDS = [
     'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer'],
+    'supplier' => ['table' => 'BCS_SUPPLIER', 'key' => 'SUPP_CODE', 'label' => 'Supplier'],
+    'transporter' => ['table' => 'BCS_TRANSPORTER', 'key' => 'TRAN_CODE', 'label' => 'Transporter'],
+    'bank' => ['table' => 'BCS_BANK', 'key' => 'BANK_CODE', 'label' => 'Bank'],
+    'salesperson' => ['table' => 'BCS_SALES_PERS', 'key' => 'SALES_PERS', 'label' => 'Sales Person', 'status' => 'ACTIVE'],
 ];
 
 /** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
@@ -232,7 +237,8 @@ function eppTaskDecide(string $taskId, string $decision, string $remarks, string
     $record = EPP_TASK_RECORDS[$task['group']] ?? null;
     if ($decision === 'C' && $record) {
         $rb = [':p_code' => $task['tranCode']];
-        eppTaskExec("UPDATE {$record['table']} SET STATUS = 'A' WHERE {$record['key']} = :p_code AND STATUS = 'T'", $rb);
+        $st = $record['status'] ?? 'STATUS';
+        eppTaskExec("UPDATE {$record['table']} SET {$st} = 'A' WHERE {$record['key']} = :p_code AND {$st} = 'T'", $rb);
     }
 
     return $task;
