@@ -30,12 +30,26 @@ try {
         apiResponse(false, "Remarks can be at most 200 characters.", null, 400, ['remarks' => "Remarks can be at most 200 characters."]);
     }
 
+    // The employee task is only closed (as the old Close Task), once its Other Info is filled.
+    $loaded = eppTaskLoad($id, $empCode);
+    if ($loaded && $loaded['group'] === 'employee') {
+        require_once __DIR__ . "/../employee/employeeCommon.php";
+        if ($decision !== 'C') {
+            apiResponse(false, "This task can only be closed.", null, 400);
+        }
+        $missing = eppEmpCloseMissing($loaded['tranCode']);
+        if ($missing) {
+            apiResponse(false, "Please save the employee's " . implode(', ', $missing) . " before closing the task.", null, 400);
+        }
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     oci_commit($sql___func___con);
 
     $task = eppTaskLoad($id, $empCode);
     unset($task['taskTypeId']);
-    apiResponse(true, $decision === 'C' ? "Authorized successfully." : "Rejected.", $task);
+    $done = ($loaded['group'] ?? '') === 'employee' ? "Task closed." : "Authorized successfully.";
+    apiResponse(true, $decision === 'C' ? $done : "Rejected.", $task);
 } catch (Throwable $e) {
     if (isset($sql___func___con)) {
         oci_rollback($sql___func___con);
