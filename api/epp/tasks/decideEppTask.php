@@ -44,6 +44,21 @@ try {
     }
 
     eppTaskDecide($id, $decision, $remarks, $empCode);
+    // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
+    if ($loaded && $loaded['group'] === 'emp_ad') {
+        require_once __DIR__ . "/../payroll/salaryCommon.php";
+        eppSalDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Loans: authorizing makes the advance payment voucher and sets the loan Active; rejecting sets it back.
+    if ($loaded && $loaded['group'] === 'loans') {
+        require_once __DIR__ . "/../payroll/loanCommon.php";
+        eppLoanDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Monthly AD: confirms the employee's in-process rows, or sets them back to un-authorized.
+    if ($loaded && $loaded['group'] === 'month_ad') {
+        require_once __DIR__ . "/../payroll/monthlyAdCommon.php";
+        eppMoaDecided($loaded['tranCode'], $decision, $empCode);
+    }
     oci_commit($sql___func___con);
 
     $task = eppTaskLoad($id, $empCode);
