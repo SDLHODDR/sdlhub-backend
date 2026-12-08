@@ -27,9 +27,18 @@ try {
         apiResponse(false, $lockReason, null, 400);
     }
 
-    $count = multiRec("SELECT COUNT(*) AS N FROM EPT_TIMESHEET_TASK WHERE TS_ID = :TS_ID", [':TS_ID' => $day['ID']]);
+    $count = multiRec(
+        "SELECT COUNT(*) AS N, SUM(CASE WHEN NVL(TIME_MINUTES, 0) <= 0 THEN 1 ELSE 0 END) AS NO_TIME
+           FROM EPT_TIMESHEET_TASK WHERE TS_ID = :TS_ID",
+        [':TS_ID' => $day['ID']]
+    );
     if ((int)($count[0]['N'] ?? 0) === 0) {
         apiResponse(false, "Please add at least one task before submitting.", null, 400);
+    }
+    // Time taken is required; carried-forward tasks arrive without it.
+    $noTime = (int)($count[0]['NO_TIME'] ?? 0);
+    if ($noTime > 0) {
+        apiResponse(false, "Please enter the time taken for every task before submitting ({$noTime} task(s) without it).", null, 400);
     }
 
     $updated = tsExec(

@@ -17,6 +17,21 @@ const TS_TITLE_MAX = 200;
 const TS_DESC_MAX = 1000;
 const TS_REMARKS_MAX = 500;
 
+/* Time taken per task: EPT_TIMESHEET_TASK.TIME_MINUTES, 1 minute to 24 hours (also the day's total). */
+const TS_TIME_MAX_MINUTES = 24 * 60;
+
+/* "2h 30m" / "45m" / "3h"; "" when not entered (tasks from before the field existed, carried tasks). */
+function tsTimeText($minutes)
+{
+    $minutes = (int)$minutes;
+    if ($minutes <= 0) {
+        return '';
+    }
+    $h = intdiv($minutes, 60);
+    $m = $minutes % 60;
+    return trim(($h ? "{$h}h " : '') . ($m ? "{$m}m" : ''));
+}
+
 /*
  * A day's timesheet can be added to, changed and submitted only on that day,
  * until TS_CUTOFF (India time). Changing a submitted day puts it back to Draft,
@@ -401,6 +416,112 @@ function tsReopenDay($tsId, $empCode)
     );
 }
 
+/* ---------------------------------------------------------------
+   Carry forward: In Progress / On Hold tasks move on to the next
+   working day until they are marked Completed.
+   Column EPT_TIMESHEET_TASK.CARRIED_FROM = the task it was copied from;
+   CARRY_STOPPED = 'Y' when its carried copy was deleted (not carried again).
+--------------------------------------------------------------- */
+
+const TS_CARRY_STATUSES = ['P', 'H'];
+
+/* Holidays and weekly offs (EPT_BCS_HOLIDAYS types H / O) of the employee's holiday group. */
+const TS_OFF_DAY_SQL = "EXISTS (SELECT 1 FROM EPT_BCS_HOLIDAYS BH
+                                 WHERE BH.HOL_GRP = (SELECT E.HOL_TBLNO FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = :EMP_CODE)
+                                   AND BH.HOL_TYPE IN ('H', 'O')
+                                   AND BH.HOL_DATE = %s)";
+
+function tsIsWorkingDay($empCode, $dateYmd)
+{
+    $rows = multiRec(
+        "SELECT 1 AS Y FROM DUAL WHERE " . sprintf(TS_OFF_DAY_SQL, "TO_DATE(:TS_DATE, 'YYYY-MM-DD')"),
+        [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd]
+    );
+    return empty($rows);
+}
+
+/*
+ * Copies the employee's unfinished tasks into the timesheet of $dateYmd (today):
+ * every In Progress / On Hold task logged since their last working day with a
+ * timesheet (so weekend / holiday work is included) that hasn't been carried yet.
+ * Nothing is carried into a holiday or weekly off. Description, project,
+ * category, status and reporting manager are copied; remarks and documents are not.
+ * Commits its own changes. Returns the number of tasks carried.
+ */
+function tsCarryForward($empCode, $dateYmd)
+{
+    if (!tsIsWorkingDay($empCode, $dateYmd)) {
+        return 0;
+    }
+
+    $last = multiRec(
+        "SELECT TO_CHAR(MAX(H.TS_DATE), 'YYYY-MM-DD') AS LAST_DAY
+           FROM EPT_TIMESHEET H
+          WHERE H.EMP_CODE = :EMP_CODE
+            AND H.TS_DATE < TO_DATE(:TS_DATE, 'YYYY-MM-DD')
+            AND NOT " . sprintf(TS_OFF_DAY_SQL, "H.TS_DATE"),
+        [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd]
+    );
+    $lastDay = $last[0]['LAST_DAY'] ?? null;
+    if (!$lastDay) {
+        return 0;
+    }
+
+    $sourceSql = "FROM EPT_TIMESHEET_TASK T
+                  JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
+                 WHERE H.EMP_CODE = :EMP_CODE
+                   AND H.TS_DATE >= TO_DATE(:LAST_DAY, 'YYYY-MM-DD')
+                   AND H.TS_DATE <  TO_DATE(:TS_DATE, 'YYYY-MM-DD')
+                   AND T.TASK_STATUS IN ('" . implode("', '", TS_CARRY_STATUSES) . "')
+                   AND NVL(T.CARRY_STOPPED, 'N') <> 'Y'
+                   AND NOT EXISTS (SELECT 1 FROM EPT_TIMESHEET_TASK C WHERE C.CARRIED_FROM = T.ID)";
+    $sourceBinds = [':EMP_CODE' => $empCode, ':LAST_DAY' => $lastDay, ':TS_DATE' => $dateYmd];
+
+    $pending = multiRec("SELECT COUNT(*) AS N " . $sourceSql, $sourceBinds);
+    if ((int)($pending[0]['N'] ?? 0) === 0) {
+        return 0;
+    }
+
+    $day = tsFindDay($empCode, $dateYmd);
+    if ($day && tsIsFinalStatus($day['STATUS'])) {
+        return 0;
+    }
+
+    try {
+        if (!$day) {
+            tsExec(
+                "INSERT INTO EPT_TIMESHEET (EMP_CODE, TS_DATE, STATUS, CREATED_BY, CREATED_ON)
+                 VALUES (:EMP_CODE, TO_DATE(:TS_DATE, 'YYYY-MM-DD'), 'D', :EMP_CODE, SYSDATE)",
+                [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd]
+            );
+            $day = tsFindDay($empCode, $dateYmd);
+        }
+
+        $carried = tsExec(
+            "INSERT INTO EPT_TIMESHEET_TASK
+                (TS_ID, PROJECT_ID, CATEGORY_ID, TASK_TITLE, TASK_DESC, TASK_STATUS, REPORT_TO,
+                 CARRIED_FROM, CREATED_BY, CREATED_ON)
+             SELECT :TS_ID, T.PROJECT_ID, T.CATEGORY_ID, T.TASK_TITLE, T.TASK_DESC, T.TASK_STATUS, T.REPORT_TO,
+                    T.ID, :EMP_CODE, SYSDATE
+             " . $sourceSql,
+            $sourceBinds + [':TS_ID' => $day['ID']]
+        );
+
+        if ($carried > 0) {
+            tsReopenDay($day['ID'], $empCode);
+        }
+        tsCommit();
+        return $carried;
+    } catch (RuntimeException $e) {
+        // Another request carried the same tasks (or created the day) at the same moment.
+        tsRollback();
+        if (strpos($e->getMessage(), 'ORA-00001') !== false) {
+            return 0;
+        }
+        throw $e;
+    }
+}
+
 /* Runs one INSERT / UPDATE / DELETE inside the open transaction. Throws on failure. */
 function tsExec($sql, $binds = [])
 {
@@ -563,7 +684,7 @@ function tsReportRows($managerCode, $from, $to, $empCode = '')
                 H.STATUS AS DAY_STATUS,
                 TO_CHAR(H.SUBMITTED_ON, 'DD-Mon-YYYY HH24:MI') AS SUBMITTED_ON,
                 T.ID, C.CAT_DESC, P.PROJ_DESC, T.TASK_TITLE, T.TASK_DESC, T.TASK_STATUS, T.REMARKS,
-                T.DOC_NAME, T.REPORT_TO,
+                T.DOC_NAME, T.REPORT_TO, T.TIME_MINUTES,
                 TRIM(M.EMP_FNAME || ' ' || M.EMP_LNAME) AS REPORT_TO_NAME
            FROM EPT_TIMESHEET_TASK T
            JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
