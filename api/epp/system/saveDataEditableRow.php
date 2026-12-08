@@ -7,7 +7,8 @@
  *
  * In one transaction: the row must still be in the query's result (checked read only first),
  * still hold the old values (else nothing is saved: "changed meanwhile"), each column is
- * checked against its type and size, the change is logged in BCS_INLINE_LOG per column.
+ * checked against its type and size, the change is logged in BCS_INLINE_LOG per column with
+ * the row's key (ROW_KEY when the column exists, else with the column name in FLD_NAME).
  */
 
 require_once __DIR__ . "/dataEditableCommon.php";
@@ -132,26 +133,29 @@ try {
         apiResponse(false, "This row was changed by someone else meanwhile. Please reload and try again.", null, 409);
     }
 
-    // Log: one row per column (old ids came from MAX + 1: kept, under a lock).
-    $lock = oci_parse($sql___func___con, "LOCK TABLE BCS_INLINE_LOG IN EXCLUSIVE MODE");
-    if (!@oci_execute($lock, OCI_NO_AUTO_COMMIT)) {
-        throw new RuntimeException(eppDeOraMessage($lock));
-    }
-    oci_free_statement($lock);
+    // Log: one row per column. ID is set by the trigger BI_BCS_INLINE_LOG (BCS_INLINE_LOG_SEQ).
     $by = substr($empCode, 0, 10);
-    $keyLabel = ' [' . implode(', ', $keyText) . ']';
+    $rowKey = implode(', ', $keyText);
+    $hasRowKey = eppDeLogHasRowKey();
     foreach ($log as [$name, $old, $new]) {
         $lb = [
             ':p_table' => substr($q['table'], 0, 100),
-            ':p_fld'   => mb_strcut($name . $keyLabel, 0, 100, 'UTF-8'),
+            // With ROW_KEY: the column only; else the key goes with it (cut at 100).
+            ':p_fld'   => $hasRowKey ? mb_strcut($name, 0, 100, 'UTF-8') : mb_strcut($name . ' [' . $rowKey . ']', 0, 100, 'UTF-8'),
             ':p_old'   => mb_strcut($old, 0, 1000, 'UTF-8'),
             ':p_new'   => mb_strcut($new, 0, 1000, 'UTF-8'),
             ':p_by'    => $by,
         ];
+        if ($hasRowKey) {
+            $lb[':p_key'] = mb_strcut($rowKey, 0, 1000, 'UTF-8');
+        }
         $ins = oci_parse(
             $sql___func___con,
-            "INSERT INTO BCS_INLINE_LOG (ID, TABLE_NAME, FLD_NAME, OLD_VALUE, NEW_VALUE, CHG_ON, CHG_BY)
-             SELECT NVL(MAX(ID), 0) + 1, :p_table, :p_fld, :p_old, :p_new, SYSDATE, :p_by FROM BCS_INLINE_LOG"
+            $hasRowKey
+                ? "INSERT INTO BCS_INLINE_LOG (TABLE_NAME, FLD_NAME, ROW_KEY, OLD_VALUE, NEW_VALUE, CHG_ON, CHG_BY)
+                   VALUES (:p_table, :p_fld, :p_key, :p_old, :p_new, SYSDATE, :p_by)"
+                : "INSERT INTO BCS_INLINE_LOG (TABLE_NAME, FLD_NAME, OLD_VALUE, NEW_VALUE, CHG_ON, CHG_BY)
+                   VALUES (:p_table, :p_fld, :p_old, :p_new, SYSDATE, :p_by)"
         );
         foreach ($lb as $b => $v) {
             oci_bind_by_name($ins, $b, $lb[$b]);

@@ -30,17 +30,34 @@ const EPP_DE_TIMEOUT_MS = 60000;
 const EPP_DE_SECRET = '/(^|_)(PASSWD|PASS_WD|USER_PASS|PWD|PASSWORD|OTP|SECRET)($|_)/';
 const EPP_DE_NUM_FMT = "'TM9', 'NLS_NUMERIC_CHARACTERS=''.,'''";
 
+// Access check. Run here rather than with multiRec, which returns [] on a database error
+// too: a network drop to the database must not be reported as "no access".
 (function () use ($empCode) {
-    $ok = multiRec(
+    global $sql___func___con;
+    $down = fn() => apiResponse(false, "The database can't be reached right now. Please try again in a moment.", null, 503);
+    if (!$sql___func___con) {
+        $down();
+    }
+    $s = @oci_parse(
+        $sql___func___con,
         "SELECT 1 AS OK
            FROM BCS_USER_RIGHTS B
            JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
            JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
           WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
-            AND LOWER(TRIM(F.PROC)) LIKE :p_proc AND ROWNUM = 1",
-        [':p_emp_code' => $empCode, ':p_proc' => EPP_DE_PROC . '%']
+            AND LOWER(TRIM(F.PROC)) LIKE :p_proc AND ROWNUM = 1"
     );
-    if (empty($ok)) {
+    $emp = (string)$empCode;
+    $proc = EPP_DE_PROC . '%';
+    if (!$s || !oci_bind_by_name($s, ':p_emp_code', $emp) || !oci_bind_by_name($s, ':p_proc', $proc)
+        || !@oci_execute($s, OCI_NO_AUTO_COMMIT)) {
+        $e = $s ? oci_error($s) : oci_error($sql___func___con);
+        error_log("dataEditable access check: " . ($e['message'] ?? 'failed'));
+        $down();
+    }
+    $ok = oci_fetch_assoc($s);
+    oci_free_statement($s);
+    if (!$ok) {
         apiResponse(false, "You don't have access to the Editable screen.", null, 403);
     }
 })();
@@ -433,3 +450,16 @@ function eppDeQueryFromRequest(array $data): array
         apiResponse(false, $e->getMessage(), null, 400, ['query' => $e->getMessage()]);
     }
 }
+
+/** Whether BCS_INLINE_LOG has the ROW_KEY column (sql/epp/2026-12-07_bcs_inline_log_row_key.sql). */
+function eppDeLogHasRowKey(): bool
+{
+    static $has = null;
+    if ($has === null) {
+        $has = !empty(multiRec(
+            "SELECT 1 AS X FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'BCS_INLINE_LOG' AND COLUMN_NAME = 'ROW_KEY'"
+        ));
+    }
+    return $has;
+}
+
