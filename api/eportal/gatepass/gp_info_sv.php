@@ -4,9 +4,75 @@ require_once "gp_head.php";
 
 try {
 
+    if (!empty($data['viewGp'])) {
+        /*
+         * Read-only view of the employee's own request (Outdoor Duty list > View),
+         * like the old ePortal "View" button: request, post meeting remarks with the
+         * attachment, and the approver's decision.
+         */
+        $id = trim((string)($data['id'] ?? ''));
+        if (!ctype_digit($id)) {
+            apiResponse(false, "Invalid request.", null, 400);
+        }
+        $gp = singRec("
+            SELECT ID, EMP_CODE, CHG_BY, TO_CHAR(GPASS_DATE, 'DD-Mon-YYYY') GPASS_DATE, OUT_TYPE, STATUS,
+                   REMARKS, POST_REMARKS, POST_REMARKS_DOC, AUTH_BY, TO_CHAR(AUTH_ON, 'DD-Mon-YYYY HH24:MI') AUTH_ON
+            FROM EPT_EMPLOYEE_GPASS WHERE ID = :id", [':id' => $id]);
+        // singRec() HTML-escapes every value; undo it here (the frontend escapes plain
+        // fields itself and cleans the post remarks HTML before showing it).
+        $gp = array_map(fn($v) => html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $gp);
+        $me = (string)$empCode;
+        if (empty($gp['ID']) || ((string)$gp['EMP_CODE'] !== $me && (string)$gp['CHG_BY'] !== $me)) {
+            apiResponse(false, "Outdoor duty request not found.", null, 404);
+        }
+
+        // The approver's remarks: latest closed approval task (349) of the request.
+        $auth = singRec("
+            SELECT REMARKS FROM (
+                SELECT REMARKS FROM EPT_USER_TASKS
+                WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'C' AND NVL(EMP_CODE_FOR, '-') <> :me
+                  AND REMARKS IS NOT NULL AND REMARKS NOT LIKE 'Closed: %'
+                ORDER BY NVL(AUTH_ON, CHG_ON) DESC
+            ) WHERE ROWNUM = 1", [':id' => $id, ':me' => (string)$gp['EMP_CODE']]);
+
+        // Approver's review of the post meeting remarks: latest closed review task (21).
+        $rv = singRec("
+            SELECT READ_BY, READ_ON FROM (
+                SELECT AUTH_BY READ_BY, TO_CHAR(AUTH_ON, 'DD-Mon-YYYY HH24:MI') READ_ON
+                FROM EPT_USER_TASKS WHERE TASK_ID = '21' AND TRAN_CODE = :id AND STATUS = 'C'
+                ORDER BY AUTH_ON DESC NULLS LAST
+            ) WHERE ROWNUM = 1", [':id' => $id]);
+
+        apiResponse(true, "Outdoor Duty fetched successfully.", [
+            "id"             => $gp['ID'],
+            "employee_name"  => getEmpInfoByCode($gp['EMP_CODE']),
+            "gpass_date"     => $gp['GPASS_DATE'],
+            "out_type"       => $outTypeMap[$gp['OUT_TYPE']] ?? $gp['OUT_TYPE'],
+            "status"         => $gp['STATUS'],
+            "status_text"    => $statusMap[$gp['STATUS']] ?? $gp['STATUS'],
+            "status_color"   => $statusColorMap[$gp['STATUS']] ?? 'secondary',
+            "remarks"        => $gp['REMARKS'] ?? '',
+            "post_remarks"   => $gp['POST_REMARKS'] ?? '',
+            "post_remarks_doc" => $gp['POST_REMARKS_DOC'] ?? '',
+            "auth_by"        => !empty($gp['AUTH_BY']) ? getEmpInfoByCode($gp['AUTH_BY']) : '',
+            "auth_on"        => $gp['AUTH_ON'] ?? '',
+            "review_status"  => gpOpenTaskCount(GP_TASK_REVIEW, $id) > 0 ? 'pending' : (!empty($rv['READ_ON']) ? 'read' : 'none'),
+            "read_by"        => !empty($rv['READ_BY']) ? getEmpInfoByCode($rv['READ_BY']) : '',
+            "read_on"        => $rv['READ_ON'] ?? '',
+            "auth_remarks"   => html_entity_decode((string)($auth['REMARKS'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+        ]);
+    }
+
     if($data['getGpdata']==true)
     {
         $res = gpRequest(trim((string)($data['id'] ?? "")));
+        // singRec() HTML-escapes values; the form needs the real text (and the post
+        // remarks HTML for the editor), React escapes it when showing it.
+        foreach (['REMARKS', 'POST_REMARKS'] as $k) {
+            if (isset($res[$k])) {
+                $res[$k] = html_entity_decode((string)$res[$k], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
+        }
         $empCodeFromRow = $res['EMP_CODE'] ?? $empCode ?? null;
         $returnArr = [];
 

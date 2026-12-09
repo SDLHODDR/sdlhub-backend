@@ -25,7 +25,19 @@ $_ENV["TRUSTED_PROXIES"] = "127.0.0.1,::1";
 
 $_ENV["PUBLIC_PATH"] = "/var/www/html/sdlhub-public";
 
-$_ENV["PUBLIC_URL"] = "http://localhost/sdlhub-public";
+// Built from the host the browser called (localhost, 192.168.10.151, ...), so links to
+// profile images and downloads work on every server. A fixed "http://localhost" would make
+// the browser look on the user's own PC. Falls back to localhost for CLI / bad Host headers.
+$sdlhubScheme = (
+    (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off')
+    || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'
+) ? 'https' : 'http';
+$sdlhubHost = $_SERVER['HTTP_HOST'] ?? '';
+if (!preg_match('/^[A-Za-z0-9.\-]+(:\d{1,5})?$/', $sdlhubHost)) {
+    $sdlhubHost = 'localhost';
+}
+$_ENV["PUBLIC_URL"] = $sdlhubScheme . "://" . $sdlhubHost . "/sdlhub-public";
+unset($sdlhubScheme, $sdlhubHost);
 
 $_ENV["PROFILES_URL"] = $_ENV["PUBLIC_URL"] . "/profiles"; //"http://localhost/sdlhub-public/profiles/";
 

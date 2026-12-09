@@ -17,9 +17,21 @@ if (!empty($data['sendAuth'])) {
         if (!$gpass) {
             apiResponse(false, "Outdoor Duty request not found.", null, 404);
         }
+        // Only a saved request that has not been sent yet (N): sending again would
+        // open a second approval task for the same request.
+        if ($gpass['STATUS'] !== 'N') {
+            $state = ['T' => 'already pending authorization', 'A' => 'already approved', 'R' => 'rejected; use Resend', 'X' => 'cancelled'][$gpass['STATUS']] ?? 'not in a state that can be sent';
+            apiResponse(false, "This outdoor duty request is {$state}.", null, 409);
+        }
+        $openAuth = singRec("SELECT COUNT(*) CNT FROM EPT_USER_TASKS WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O'",
+            [':id' => $requestId]);
+        if ((int)($openAuth['CNT'] ?? 0) > 0) {
+            apiResponse(false, "This outdoor duty request is already pending authorization.", null, 409);
+        }
         $manager = gpManagerOf($gpass['EMP_CODE']);
 
-        gpCreateAuthTasks($gpass, $manager, (string)$empCode, '349', 'UR');
+        // Step 1: the manager's approval task (the post meeting remarks task follows on approval).
+        gpCreateAuthTask($gpass, $manager, (string)$empCode);
 
         executeQry("UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'T', CHG_BY = :chg_by, CHG_ON = SYSDATE WHERE ID = :id", '', '',
             [':chg_by' => (string)$empCode, ':id' => $requestId]);
@@ -34,6 +46,45 @@ if (!empty($data['sendAuth'])) {
         oci_rollback($sql___func___con);
         logOracleError(["message" => $e->getMessage()], "gp_auth.php sendAuth");
         apiResponse(false, "Unable to send for authorization", null, 500);
+    }
+} else if (!empty($data['closePostTask'])) {
+    /* Step 5: the employee closes the post meeting remarks task, once the approver has read them. */
+    try {
+        $gpass = gpRequest($requestId);
+        if (empty($gpass['ID']) || (string)$gpass['EMP_CODE'] !== (string)$empCode) {
+            apiResponse(false, "Outdoor Duty request not found.", null, 404);
+        }
+        if (trim((string)($gpass['POST_REMARKS'] ?? '')) === '') {
+            apiResponse(false, "Please submit your Post Meeting Remarks first.", null, 409);
+        }
+        $review = singRec("
+            SELECT SUM(CASE WHEN STATUS = 'O' THEN 1 ELSE 0 END) OPEN_CNT,
+                   SUM(CASE WHEN STATUS = 'C' THEN 1 ELSE 0 END) READ_CNT
+            FROM EPT_USER_TASKS WHERE TASK_ID = :task_id AND TRAN_CODE = :id",
+            [':task_id' => GP_TASK_REVIEW, ':id' => $requestId]);
+        if ((int)($review['OPEN_CNT'] ?? 0) > 0 || (int)($review['READ_CNT'] ?? 0) === 0) {
+            apiResponse(false, "Your manager has not read the Post Meeting Remarks yet.", null, 409);
+        }
+
+        $myTasks = multiRec("SELECT ID FROM EPT_USER_TASKS
+                              WHERE TASK_ID = :task_id AND TRAN_CODE = :id AND EMP_CODE_FOR = :emp_code AND STATUS = 'O'",
+            [':task_id' => GP_TASK_POST_REMARKS, ':id' => $requestId, ':emp_code' => (string)$empCode]);
+        if (!$myTasks) {
+            apiResponse(false, "This task is already closed.", null, 409);
+        }
+
+        startQry();
+        foreach ($myTasks as $t) {
+            taskUpdate('C', 'Closed by employee after the post meeting remarks were read', $t['ID']);
+        }
+        if (!endQry()) {
+            apiResponse(false, "Unable to close the task.", null, 500);
+        }
+        apiResponse(true, "Task closed successfully.");
+    } catch (Throwable $e) {
+        oci_rollback($sql___func___con);
+        logOracleError(["message" => $e->getMessage()], "gp_auth.php closePostTask");
+        apiResponse(false, "Unable to close the task.", null, 500);
     }
 } else if (!empty($data['resendAuth'])) {
     try {

@@ -22,7 +22,8 @@ const GP_OUT_TYPES = [
 ];
 
 /**
- * The authorizer's open outdoor duty tasks, by request ID: [TRAN_CODE => user task ID].
+ * The authorizer's open outdoor duty tasks, by request ID: [TRAN_CODE => [user task IDs]].
+ * A request can have more than one open task when it was sent for authorization twice.
  * Same visibility as getTable.php: assigned to them, or unassigned and in their profile.
  */
 function gpOpenAuthTasks(string $empCode): array
@@ -40,10 +41,24 @@ function gpOpenAuthTasks(string $empCode): array
     $tasks = [];
     foreach ($rows ?: [] as $row) {
         if ((string)$row['TRAN_CODE'] !== '') {
-            $tasks[(string)$row['TRAN_CODE']] = (string)$row['ID'];
+            $tasks[(string)$row['TRAN_CODE']][] = (string)$row['ID'];
         }
     }
     return $tasks;
+}
+
+/**
+ * Closes every other open approval task (349) of a request, e.g. duplicates left when it
+ * was sent for authorization twice, so they do not stay in the authorizers' lists.
+ */
+function gpCloseOtherOpenTasks(bool &$ok, string $requestId, string $keepTaskId, string $empCode): void
+{
+    gpExec($ok, "
+        UPDATE EPT_USER_TASKS
+        SET STATUS = 'C', AUTH_BY = :auth_by, AUTH_ON = SYSDATE, CHG_ON = SYSDATE,
+            REMARKS = 'Closed: duplicate of an outdoor duty task already handled'
+        WHERE TASK_ID = :task_id AND TRAN_CODE = :tran_code AND STATUS = 'O' AND ID <> :keep_id", '',
+        [':auth_by' => $empCode, ':task_id' => (string)GP_AUTH_TASK_ID, ':tran_code' => $requestId, ':keep_id' => $keepTaskId]);
 }
 
 /** Runs a statement; on failure marks the request failed. Returns executeQry's result. */
@@ -98,6 +113,7 @@ function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string 
     $requester = gpRequester($gpass);
 
     taskUpdate('C', $remarks, $taskId);
+    gpCloseOtherOpenTasks($ok, (string)$gpass['ID'], $taskId, $empCode);
 
     gpExec($ok, "UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'R', AUTH_BY = :auth_by, AUTH_ON = SYSDATE WHERE ID = :id", '',
         [':auth_by' => $empCode, ':id' => (string)$gpass['ID']]);
@@ -119,23 +135,20 @@ function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string
     $requester = gpRequester($gpass);
 
     taskUpdate('C', $remarks, $taskId);
+    gpCloseOtherOpenTasks($ok, (string)$gpass['ID'], $taskId, $empCode);
     $gpassNo = singRec("SELECT EPORTAL.EPT_EMPLOYEE_GPASS_SEQ.NEXTVAL AS GPNO FROM DUAL");
 
     gpExec($ok, "UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'A', AUTH_BY = :auth_by, AUTH_ON = SYSDATE, GPASS_NO = :gpass_no WHERE ID = :id", '',
         [':auth_by' => $empCode, ':gpass_no' => (string)($gpassNo['GPNO'] ?? ''), ':id' => (string)$gpass['ID']]);
 
-    gpExec($ok, "
-        INSERT INTO EPT_USER_TASKS (ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS,
-            TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR)
-        VALUES (NULL, :task_id, SYSDATE, :emp_code, SYSDATE + 2, 'O', NULL, NULL, NULL,
-            :tran_code, NULL, 'A', NULL, 'Review Outdoor Duty Post Remarks ', :site_code, :emp_code, SYSDATE, NULL, :emp_name, NULL)
-        RETURNING ID INTO :taskIdPM", 'taskIdPM', [
-        ':task_id'   => (string)GP_POST_REMARKS_TASK_ID,
-        ':emp_code'  => $empCode,
-        ':tran_code' => (string)$gpass['ID'],
-        ':site_code' => (string)($_SESSION['eptSiteCode'] ?? ''),
-        ':emp_name'  => getEmpInfoByCode($gpass['EMP_CODE']),
-    ]);
+    // Step 2: the employee's post meeting remarks task. If the remarks were already
+    // submitted while the request was pending, the approver's review task opens too.
+    global $qry_____result;
+    gpCreatePostRemarksTask($gpass, $empCode);
+    if (trim((string)($gpass['POST_REMARKS'] ?? '')) !== '') {
+        gpCreateReviewTask($gpass, $empCode, $empCode);
+    }
+    if ($qry_____result == 1) $ok = false;
 
     gpMailDecision($ok, $gpass, $requester, 'APPROVED', $empCode);
 

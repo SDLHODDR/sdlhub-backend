@@ -11,6 +11,7 @@ require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/employeeSync.php';
 require_once __DIR__ . '/../../config/sms.php';
+require_once __DIR__ . '/../../config/profileMask.php';
 
 /*
  * Contact change OTP (mobile, personal email, marital status).
@@ -59,6 +60,31 @@ if (!$action) apiResponse(false, 'Invalid request action.', null, 400);
 $cell = trim($_POST['cell'] ?? '');
 $per_email = trim($_POST['per_email'] ?? '');
 $m_status = trim($_POST['m_status'] ?? '');
+
+/* Profile masking: a field sent back still masked (XXXXXX1234, ab***@x.com)
+   was not changed, so use the stored value (config/profileMask.php). */
+if (looksMasked($cell) || looksMasked($per_email, 'email')) {
+    $stored = singRec("
+        SELECT TRIM(HEI.CELL) HEI_CELL, TRIM(HEI.PER_EMAIL) HEI_EMAIL,
+               TRIM(BE.MOBILE_NO) BE_CELL, TRIM(BE.EMAIL_ID_PER) BE_EMAIL
+        FROM EPT_BCS_EMPLOYEE BE
+        LEFT JOIN EPT_HR_EMPLOYEE_INFO HEI ON HEI.EMP_CODE = BE.EMP_CODE
+        WHERE BE.EMP_CODE = :emp_code
+    ", [':emp_code' => (string)$emp_code]) ?: [];
+
+    if (looksMasked($cell)) {
+        foreach (['HEI_CELL', 'BE_CELL'] as $k) {
+            if (isUnchangedMasked($cell, $stored[$k] ?? '', 'number')) { $cell = trim((string)$stored[$k]); break; }
+        }
+        if (looksMasked($cell)) apiResponse(false, 'Please enter the full mobile number, or click "Show details" first.', null, 400);
+    }
+    if (looksMasked($per_email, 'email')) {
+        foreach (['HEI_EMAIL', 'BE_EMAIL'] as $k) {
+            if (isUnchangedMasked($per_email, $stored[$k] ?? '', 'email')) { $per_email = trim((string)$stored[$k]); break; }
+        }
+        if (looksMasked($per_email, 'email')) apiResponse(false, 'Please enter the full personal email, or click "Show details" first.', null, 400);
+    }
+}
 
 /* ==========================================================
    SEND OTP

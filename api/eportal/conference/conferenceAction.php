@@ -55,6 +55,12 @@ function conferenceBookingFields(array $input): array
         apiResponse(false, "Please enter a valid date and start time.", null, 400);
     }
 
+    // EPT_CONF_ROOM_TRAN.REMARKS holds 200 bytes (after the column is widened).
+    $reason = trim((string)($input['reason'] ?? ''));
+    if (strlen($reason) > 200) {
+        apiResponse(false, "Reason is too long (maximum 200 characters).", null, 400);
+    }
+
     $totalMinutes = ($hours * 60) + $minutes;
     if ($hours < 0 || $minutes < 0 || $totalMinutes <= 0 || $totalMinutes > 24 * 60) {
         apiResponse(false, "Please enter a valid duration.", null, 400);
@@ -65,7 +71,7 @@ function conferenceBookingFields(array $input): array
         ':start_time' => $date . ' ' . $fromTime,
         ':book_time'  => (string)$totalMinutes,
         ':divsn_id'   => trim((string)($input['division'] ?? '')),
-        ':remarks'    => trim((string)($input['reason'] ?? '')),
+        ':remarks'    => $reason,
         ':noof_attd'  => (string)(int)($input['attendees'] ?? 0),
         ':room_facl1' => !empty($input['tea']) ? '1' : '0',
         ':room_facl2' => !empty($input['breakfast']) ? '1' : '0',

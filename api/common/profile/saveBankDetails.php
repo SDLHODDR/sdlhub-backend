@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
+require_once __DIR__ . '/../../config/profileMask.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -63,6 +64,18 @@ try {
 
     if (!preg_match('/^[A-Z0-9]+$/', $newIfsc) || strlen($newIfsc) !== 11) {
         apiResponse(false, 'IFSC must be exactly 11 alphanumeric characters.', null, 400);
+    }
+
+    /* Profile masking: the account number sent back still masked (XXXXXX1234)
+       was not changed, so keep the stored one (config/profileMask.php). */
+    if (looksMasked($newAcno)) {
+        $storedAcct = singRec("SELECT TRIM(BANK_ACCT) BANK_ACCT FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code",
+            [':emp_code' => (string)$empCode]) ?: [];
+        if (isUnchangedMasked($newAcno, $storedAcct['BANK_ACCT'] ?? '', 'number')) {
+            $newAcno = trim((string)$storedAcct['BANK_ACCT']);
+        } else {
+            apiResponse(false, 'Please enter the full account number, or click "Show details" first.', null, 400);
+        }
     }
 
     if (!preg_match('/^[0-9]+$/', $newAcno)) {

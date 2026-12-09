@@ -28,11 +28,17 @@ $data = json_decode(file_get_contents("php://input"),true);
 
 if($data['authForm']==true)
 {
+    // =========================
+    // AUTH REMARKS (checked before anything is written)
+    // =========================
+    $authRem = isset($data['AUTH_REMARKS']) ? trim((string)$data['AUTH_REMARKS']) : "";
+    // EPT_USER_TASKS.REMARKS holds 500 bytes (after the column is widened).
+    if (strlen($authRem) > 500) {
+        echo json_encode(["status" => false, "message" => "Auth Remarks is too long (maximum 500 characters)."]);
+        exit;
+    }
+
     startQry();
-    // =========================
-    // AUTH REMARKS
-    // =========================
-    $authRem = isset($data['AUTH_REMARKS']) ? $data['AUTH_REMARKS'] : "";
     
     taskUpdate('C', $authRem, $data['TASK_ID']);
 

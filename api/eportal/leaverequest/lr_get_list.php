@@ -48,23 +48,13 @@ try {
 
 
     /* ============================================================
-       LEAVE YEAR RANGE
-       
-       Current year + previous year
-
-       Example:
-       Current year = 2026
-
-       From = 01-Jan-2025
-       To   = 01-Jan-2027
-
-       Therefore:
-       2025 + 2026 records are included.
+       LEAVE YEAR RANGE: current calendar year only
+       (e.g. 2026: from 01-Jan-2026, before 01-Jan-2027).
     ============================================================ */
 
     $currentYear = (int)date('Y');
 
-    $fromYear = $currentYear - 1;
+    $fromYear = $currentYear;
 
     $toYear = $currentYear + 1;
 
@@ -83,7 +73,7 @@ try {
        T = In Process
        R = Rejected
 
-       Only previous year + current year
+       Only current year
     ============================================================ */
 
     $tourDetail_unapproved = multiRec("
@@ -222,7 +212,7 @@ try {
        A = Approved
        N = Pending from Admin
 
-       Only previous year + current year
+       Only current year
     ============================================================ */
 
     $tourDetail_approved = multiRec("

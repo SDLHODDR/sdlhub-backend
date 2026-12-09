@@ -62,6 +62,26 @@ if (($data['saveTbrData'] ?? false) || ($data['editTbrData'] ?? false)) {
     if (($data['TRVL_EMP'] ?? '') === 'O' && strlen(trim($data['PERSON_NAME'] ?? '')) > 100) {
         apiResponse(false, "Person Name must not exceed 100 characters.", null, 400);
     }
+    // EPPLIVE.BCS_TRVLTKT_REQUEST column sizes (VARCHAR2 n BYTE; strlen counts bytes):
+    // a clear message instead of an Oracle error. The form cuts at the same lengths.
+    foreach ([
+        'REMARKS'       => ['Remarks', 500],
+        'TRVL_FROM_LOC' => ['Travel From', 100],
+        'TRVL_TO_LOC'   => ['Travel To', 100],
+        'TRVL_FT_NAME'  => ['Flight / Train Name', 100],
+        'TRVL_FT_NO'    => ['Flight / Train Number', 10],
+    ] as $field => [$label, $max]) {
+        if (strlen((string)($data[$field] ?? '')) > $max) {
+            apiResponse(false, "$label can be at most $max characters.", null, 400);
+        }
+    }
+    // Times are HH:MM (24 hours)
+    foreach (['TTNT_DEPR_TIME' => 'Earliest Departure Time', 'TTNT_ARVL_TIME' => 'Earliest Arrival Time'] as $field => $label) {
+        $t = trim((string)($data[$field] ?? ''));
+        if ($t !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $t)) {
+            apiResponse(false, "$label must be a valid time, e.g. 14:30.", null, 400);
+        }
+    }
 }
 
 $ticketId = trim((string)($data['ID'] ?? ''));
