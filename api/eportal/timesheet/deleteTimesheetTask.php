@@ -17,7 +17,7 @@ try {
 
     // The task must belong to this employee.
     $rows = multiRec(
-        "SELECT H.ID AS TS_ID, H.STATUS, TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DATE, T.DOC_PATH
+        "SELECT H.ID AS TS_ID, H.STATUS, TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DATE, T.DOC_PATH, T.CARRIED_FROM
            FROM EPT_TIMESHEET_TASK T
            JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
           WHERE T.ID = :ID AND H.EMP_CODE = :EMP_CODE",
@@ -39,6 +39,15 @@ try {
         apiResponse(false, $lockReason, null, 400);
     }
 
+    // Deleting a carried-forward task drops it: the earlier task it came from is not carried again.
+    $wasCarried = (string)($day['CARRIED_FROM'] ?? '') !== '';
+    if ($wasCarried) {
+        tsExec(
+            "UPDATE EPT_TIMESHEET_TASK SET CARRY_STOPPED = 'Y' WHERE ID = :SRC_ID",
+            [':SRC_ID' => (int)$day['CARRIED_FROM']]
+        );
+    }
+
     tsExec("DELETE FROM EPT_TIMESHEET_TASK WHERE ID = :ID", [':ID' => $taskId]);
 
     $left = multiRec("SELECT COUNT(*) AS N FROM EPT_TIMESHEET_TASK WHERE TS_ID = :TS_ID", [':TS_ID' => $day['TS_ID']]);
@@ -52,7 +61,7 @@ try {
     tsCommit();
     tsDeleteDocumentFile($day['DOC_PATH'] ?? '');
 
-    $message = "Task deleted successfully.";
+    $message = "Task deleted successfully." . ($wasCarried ? " It will no longer be carried forward." : "");
     if ($day['STATUS'] === 'S' && (int)($left[0]['N'] ?? 0) > 0) {
         $message .= " Please submit the timesheet again before " . TS_CUTOFF_LABEL . ".";
     }
