@@ -43,6 +43,37 @@ try {
         }
     }
 
+    // Enquiry: only while pending, from the enquiry's company (its quotations are numbered there).
+    if ($loaded && $loaded['group'] === 'enquiry') {
+        require_once __DIR__ . "/../purchase/enquiryCommon.php";
+        eppEnqCheckDecide($loaded['tranCode']);
+    }
+    // Purchase Order: only while pending, from the order's company.
+    if ($loaded && $loaded['group'] === 'purc_order') {
+        require_once __DIR__ . "/../purchase/poCommon.php";
+        eppPoCheckDecide($loaded['tranCode']);
+    }
+    // PO Amendment: only while pending, from the order's company, and (to authorize) with the order still open.
+    if ($loaded && $loaded['group'] === 'po_amnd') {
+        require_once __DIR__ . "/../purchase/poAmdCommon.php";
+        eppPamCheckDecide($loaded['tranCode'], $decision);
+    }
+    // Purchase Receipt: only while pending, from the receipt's company, and (to authorize) with the order still open.
+    if ($loaded && $loaded['group'] === 'po_receipt') {
+        require_once __DIR__ . "/../purchase/prcCommon.php";
+        eppPrcCheckDecide($loaded['tranCode'], $decision);
+    }
+    // Purchase Return: only while pending, from the return's company; a QC-failed return can't be rejected.
+    if ($loaded && $loaded['group'] === 'po_return') {
+        require_once __DIR__ . "/../purchase/pretCommon.php";
+        eppPrtCheckDecide($loaded['tranCode'], $decision);
+    }
+    // GRN Return: only while pending, from the return's company.
+    if ($loaded && $loaded['group'] === 'grn_return') {
+        require_once __DIR__ . "/../purchase/grnRetCommon.php";
+        eppGrtCheckDecide($loaded['tranCode']);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
@@ -58,6 +89,36 @@ try {
     if ($loaded && $loaded['group'] === 'month_ad') {
         require_once __DIR__ . "/../payroll/monthlyAdCommon.php";
         eppMoaDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // File Label: authorizing opens the associate file; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'file_label') {
+        require_once __DIR__ . "/../fileBin/fileLabelCommon.php";
+        eppFlbDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Enquiry: authorizing makes a quotation (and its task) per supplier; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'enquiry') {
+        eppEnqDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Purchase Order: authorizing opens it (and makes the sister site's sale order); rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'purc_order') {
+        eppPoDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // PO Amendment: authorizing writes the new quantity / rate / tax to the order; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'po_amnd') {
+        eppPamDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Purchase Receipt: authorizing posts the GRN, updates the order and puts the stock in (or QC / bin tasks);
+    // rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'po_receipt') {
+        eppPrcDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Purchase Return: authorizing moves the stock to rejected, makes the debit note and posts it; rejecting sets it back.
+    if ($loaded && $loaded['group'] === 'po_return') {
+        eppPrtDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // GRN Return: authorizing moves the stock to rejected and reverses the GRN (grn_rcptoret); rejecting sets it back.
+    if ($loaded && $loaded['group'] === 'grn_return') {
+        eppGrtDecided($loaded['tranCode'], $decision, $empCode);
     }
     oci_commit($sql___func___con);
 
