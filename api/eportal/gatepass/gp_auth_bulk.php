@@ -23,8 +23,9 @@ $remarks = trim((string)($data['remarks'] ?? ''));
 if ($remarks === '') {
     apiResponse(false, 'Enter a remark.', null, 422);
 }
-if (strlen($remarks) > 200) {
-    apiResponse(false, 'The remark can be at most 200 characters.', null, 422);
+// Saved in EPT_USER_TASKS / EPT_USER_TASKS_LOG.REMARKS: 500 BYTE (strlen counts bytes).
+if (strlen($remarks) > 500) {
+    apiResponse(false, 'The remark can be at most 500 characters.', null, 422);
 }
 $ids = array_values(array_unique(array_filter(
     array_map(static fn($id) => trim((string)$id), (array)($data['ids'] ?? [])),
@@ -44,7 +45,7 @@ try {
     $closed = [];
     $skipped = [];
     foreach ($ids as $id) {
-        if (!isset($openTasks[$id])) {
+        if (empty($openTasks[$id])) {
             $skipped[] = ['id' => $id, 'name' => '', 'reason' => 'No longer pending with you'];
             continue;
         }
@@ -58,14 +59,16 @@ try {
         startQry();
         if ($gpass['STATUS'] !== 'T') {
             // Decided earlier, task left open: close the task only.
-            taskUpdate('C', $remarks, $openTasks[$id]);
+            taskUpdate('C', $remarks, $openTasks[$id][0]);
+            $okClose = true;
+            gpCloseOtherOpenTasks($okClose, (string)$id, $openTasks[$id][0], $empCode);
             endQry();
             $closed[] = $id;
             continue;
         }
         $ok = $action === 'A'
-            ? gpApproveRequest($gpass, $openTasks[$id], $remarks, $empCode)
-            : gpRejectRequest($gpass, $openTasks[$id], $remarks, $empCode);
+            ? gpApproveRequest($gpass, $openTasks[$id][0], $remarks, $empCode)
+            : gpRejectRequest($gpass, $openTasks[$id][0], $remarks, $empCode);
         if (!$ok) forceRollback('gp_auth_bulk ' . $action . ' ' . $id);
         endQry();
 

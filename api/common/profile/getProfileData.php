@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
 require_once __DIR__ . "/../../config/env.php";
+require_once __DIR__ . "/../../config/profileMask.php";
 
 header('Content-Type: application/json');
 
@@ -131,7 +132,9 @@ try {
     ===================================================== */
 
     $spouse = singRec("
-        SELECT ID, FM_NAME, FM_RELATION, AGE,
+        SELECT ID, FM_NAME, FM_RELATION,
+               -- age from DOB (the stored AGE column is not kept up to date)
+               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
@@ -141,7 +144,9 @@ try {
     ", [':emp_code' => $empCode]);
 
     $children = multiRec("
-        SELECT ID, FM_NAME, FM_RELATION, AGE,
+        SELECT ID, FM_NAME, FM_RELATION,
+               -- age from DOB (the stored AGE column is not kept up to date)
+               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
@@ -151,7 +156,9 @@ try {
     ", [':emp_code' => $empCode]);
 
     $father = singRec("
-        SELECT ID, FM_NAME, FM_RELATION, AGE,
+        SELECT ID, FM_NAME, FM_RELATION,
+               -- age from DOB (the stored AGE column is not kept up to date)
+               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
@@ -161,7 +168,9 @@ try {
     ", [':emp_code' => $empCode]);
 
     $mother = singRec("
-        SELECT ID, FM_NAME, FM_RELATION, AGE,
+        SELECT ID, FM_NAME, FM_RELATION,
+               -- age from DOB (the stored AGE column is not kept up to date)
+               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
                TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
@@ -174,7 +183,24 @@ try {
        SUCCESS RESPONSE
     ===================================================== */
 
+    /* =====================================================
+       MASK KEY DATA UNTIL THE EMAIL OTP IS VERIFIED
+    ===================================================== */
+
+    $revealUntil = profileRevealUntil();
+    $masked = $revealUntil === 0;
+
+    if ($masked) {
+        $empInfo  = maskEmployeeRow($empInfo);
+        $spouse   = maskFamilyRow($spouse);
+        $father   = maskFamilyRow($father);
+        $mother   = maskFamilyRow($mother);
+        $children = array_map('maskFamilyRow', $children ?: []);
+    }
+
     apiResponse(true, "Employee profile fetched successfully", [
+        "masked" => $masked,
+        "reveal_seconds_left" => $masked ? 0 : $revealUntil - time(),
         "employee" => $empInfo,
         "spouse" => $spouse,
         "children" => $children,

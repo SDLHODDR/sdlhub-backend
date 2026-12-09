@@ -30,8 +30,7 @@ try {
             ROOM_CAPACITY,
             ROOM_FACILITY,
             TELE_EXT,
-            STATUS,
-            REASON
+            STATUS
         FROM EPT_CONF_ROOMS
         WHERE STATUS = 'A'
         ORDER BY ROOM_LABEL
@@ -92,7 +91,6 @@ try {
             "ROOM_FACILITY" => $room['ROOM_FACILITY'],
             "TELE_EXT" => $room['TELE_EXT'],
             "STATUS" => $room['STATUS'],
-            "REASON" => $room['REASON'],
             "FACILITIES" => $facilities,
         ];
     }

@@ -22,9 +22,9 @@ try {
     $sheet->setTitle('Timesheet Report');
 
     $headers = [
-        'Date', 'Employee Name', 'Project', 'Category', 'Task', 'Description', 'Remarks', 'Task Status', 'Submitted On',
+        'Date', 'Employee Name', 'Project', 'Category', 'Task', 'Description', 'Remarks', 'Time Taken', 'Task Status', 'Submitted On',
     ];
-    $lastCol = 'I';
+    $lastCol = 'J';
     $sheet->fromArray($headers, null, 'A1');
     $sheet->getStyle("A1:{$lastCol}1")->getFont()->setBold(true);
     $sheet->getStyle("A1:{$lastCol}1")->getFill()->setFillType('solid')->getStartColor()->setRGB('FFE0B2');
@@ -41,6 +41,7 @@ try {
             // Formatted text as plain text: one line per paragraph, "• " / "1. " for list items.
             tsHtmlText(tsCleanHtml($r['TASK_DESC'] ?? '')),
             tsHtmlText(tsCleanHtml($r['REMARKS'] ?? '')),
+            tsTimeText($r['TIME_MINUTES']),
             TS_TASK_STATUS[$r['TASK_STATUS']] ?? $r['TASK_STATUS'],
             // Submitted time only for submitted days (a reopened Draft keeps its old time).
             $r['DAY_STATUS'] === 'S' ? ($r['SUBMITTED_ON'] ?? '') : '',

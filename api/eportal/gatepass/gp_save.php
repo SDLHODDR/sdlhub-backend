@@ -22,6 +22,26 @@ if ($requestId !== '' && !ctype_digit($requestId)) {
     apiResponse(false, "Invalid request.", null, 400);
 }
 
+// REMARKS is VARCHAR2(500 BYTE) in EPT_EMPLOYEE_GPASS
+// (sql/eportal/2026-12-09_outdoor_duty_remarks_500.sql): refuse longer text with a clear
+// message instead of an Oracle error (strlen counts bytes).
+if (strlen((string)($data['REMARKS'] ?? '')) > 500) {
+    apiResponse(false, "Remarks can be at most 500 characters.", null, 400);
+}
+
+// POST_REMARKS keeps the editor's formatting (HTML), cleaned here. The text the employee
+// typed is limited to 3000 characters; with the formatting tags it is stored in
+// VARCHAR2(4000 BYTE) (sql/eportal/2026-12-09_outdoor_duty_post_remarks_4000.sql).
+if (isset($data['POST_REMARKS'])) {
+    $data['POST_REMARKS'] = gpCleanHtml((string)$data['POST_REMARKS']);
+    if (strlen(gpHtmlText($data['POST_REMARKS'])) > 3000) {
+        apiResponse(false, "Post Meeting Remarks can be at most 3000 characters.", null, 400);
+    }
+    if (strlen($data['POST_REMARKS']) > 4000) {
+        apiResponse(false, "Post Meeting Remarks have too much formatting. Please remove some formatting and try again.", null, 400);
+    }
+}
+
 if ($isSave) {
     if ($requestId !== '') {
         apiResponse(false, "This request is already saved.", null, 400);
@@ -103,7 +123,8 @@ if ($isSave) {
     }
 
     $gpass = gpRequest($insertId);
-    [$taskId, $postRemarksTaskId] = gpCreateAuthTasks($gpass, $manager, (string)$empCode, '22', 'A');
+    // Step 1 only: the post meeting remarks task is created when the request is approved.
+    $taskId = gpCreateAuthTask($gpass, $manager, (string)$empCode);
 
     executeQry("UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'T', CHG_BY = :chg_by, CHG_ON = SYSDATE WHERE ID = :id", '', '',
         [':chg_by' => (string)$empCode, ':id' => (string)$insertId]);
@@ -114,9 +135,8 @@ if ($isSave) {
         apiResponse(false, "Unable to save Outdoor Duty.", null, 500);
     }
     apiResponse(true, "Gatepass generated and send for Authorization successfully", [
-        "task_id"             => $taskId,
-        "gpass_id"            => $insertId,
-        "postremarks_task_id" => $postRemarksTaskId,
+        "task_id"  => $taskId,
+        "gpass_id" => $insertId,
     ]);
 }
 else if ($isEdit) {
@@ -170,15 +190,15 @@ else if ($isEdit) {
         'editId', '', $binds);
 
     if ($editedId && $postRemarks !== '') {
-        // The employee's post-remarks task is done.
-        $chkTask = singRec("SELECT ID FROM EPT_USER_TASKS WHERE TRAN_CODE = :id AND TASK_ID = '349' AND EMP_CODE_FOR = :emp_code",
-            [':id' => $requestId, ':emp_code' => (string)$empCode]);
-        if (!empty($chkTask['ID'])) {
-            taskUpdate('C', '', $chkTask['ID']);
-        }
-
+        // The employee's post remarks task (22) stays open: the employee closes it after the
+        // approver has read the remarks. Step 3: open the approver's review task (21) now;
+        // for a request still pending, approving it opens the review (gpApproveRequest).
         $gpass = gpRequest($requestId);
         $manager = gpManagerOf($gpass['EMP_CODE']);
+        if (($gpass['STATUS'] ?? '') === 'A') {
+            $reviewer = trim((string)($gpass['AUTH_BY'] ?? '')) ?: $manager;
+            gpCreateReviewTask($gpass, $reviewer, (string)$empCode);
+        }
 
         $extra = ['Post OD Remarks' => $postRemarks];
         if ($docPath !== '') {

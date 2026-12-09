@@ -11,7 +11,7 @@ if (!ctype_digit($taskId)) {
 }
 
 // Outdoor (349) also lists the gate pass tasks (21).
-$whereCdn = $taskId === "349" ? " t.TASK_ID IN (:task_id, 21)" : " t.TASK_ID = :task_id";
+$whereCdn = $taskId === "349" ? " t.TASK_ID IN (:task_id, 21, 22)" : " t.TASK_ID = :task_id";
 
 $base_query = "
             SELECT distinct * 
@@ -20,6 +20,27 @@ $base_query = "
                         FROM EPT_USER_TASKS eut
                         INNER JOIN EPT_PROFILE_TASK ept ON eut.TASK_ID = ept.TASK_ID
                         WHERE eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
+                        UNION ALL
+                    -- Outdoor Duty post remarks review (21): assigned to the approver, not in any
+                    -- profile and not in EPT_TASK_MASTER; shown once the post remarks exist.
+                    SELECT eut.*
+                        FROM EPT_USER_TASKS eut
+                        WHERE eut.TASK_ID = 21 AND eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
+                          AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
+                                      WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.POST_REMARKS IS NOT NULL)
+                        UNION ALL
+                    -- Employee's post meeting remarks task (22), while there is something to do
+                    -- (same rule as the count in getAuthorization.php); acted on in the Outdoor Duty page.
+                    SELECT eut.*
+                        FROM EPT_USER_TASKS eut
+                        WHERE eut.TASK_ID = 22 AND eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
+                          AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
+                                   WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
+                                     AND (g.POST_REMARKS IS NULL
+                                          OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
+                                                            AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
+                                              AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
+                                                            AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'C'))))
                         UNION ALL
                     SELECT eut.*
                         FROM EPT_USER_TASKS eut
@@ -31,9 +52,10 @@ $base_query = "
                 //ORDER BY task_id, 3, 13
 $myTasksData = multiRec("
                 SELECT 
-                    t.*, etm.task_desc as TASK_DESC
+                    t.*, NVL(etm.task_desc, CASE WHEN t.TASK_ID = 21 THEN 'Review Outdoor Duty Post Remarks'
+                                                WHEN t.TASK_ID = 22 THEN 'Outdoor Duty Post Meeting Remarks' END) as TASK_DESC
                 FROM (" . $base_query . ") t
-                INNER JOIN ept_task_master etm 
+                LEFT JOIN ept_task_master etm
                    ON etm.id = t.TASK_ID
                 WHERE " . $whereCdn . "
                 ORDER BY t.CREATED_ON DESC", [':emp_code' => (string)$empCode, ':task_id' => $taskId]);
@@ -66,6 +88,11 @@ foreach($myTasksData as $res)
                     FROM EPT_EMPLOYEE_GPASS
                         WHERE ID = :tran_code
             ", $tranCode);
+            // singRec() HTML-escapes values; the post meeting remarks are formatted HTML
+            // that the authorization popup cleans and shows formatted.
+            if (!empty($details['POST_REMARKS'])) {
+                $details['POST_REMARKS'] = html_entity_decode($details['POST_REMARKS'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
         }
 
         // //109 → Leave
@@ -86,9 +113,12 @@ foreach($myTasksData as $res)
                 "select C.*,
                         INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
                         D.DIVSN_DESC,
+                        R.ROOM_LABEL,
+                        R.ROOM_LOCATION,
                         TO_CHAR(C.START_TIME, 'HH24:MI') AS STARTTIME,
                         TO_CHAR(C.END_TIME, 'HH24:MI') AS ENDTIME
                     from ept_conf_room_tran C
+                    left join EPT_CONF_ROOMS R on R.ID = C.ROOM_ID
                     left join EPT_HR_EMPLOYEE_INFO E on E.EMP_CODE = C.BOOK_BY_EMP
                     left join EPT_HR_DIVISIONS D on D.DIVSN_ID = C.DIVSN_ID
                     where C.status in ('T') 

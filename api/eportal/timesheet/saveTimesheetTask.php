@@ -5,7 +5,7 @@
  *
  * Sent as multipart/form-data:
  *   date, id?, projectId, categoryId, title, description (HTML), taskStatus,
- *   remarks (HTML), reportTo,
+ *   remarks (HTML), reportTo, timeMinutes (time taken, 1-1440),
  *   document?        (file; replaces the task's current document)
  *   removeDocument?  ("1" = delete the current document)
  */
@@ -29,6 +29,8 @@ try {
     $remarks = tsCleanHtml($input['remarks'] ?? '');
     $taskStatus = (string)($input['taskStatus'] ?? '');
     $reportTo = trim((string)($input['reportTo'] ?? ''));
+    $timeRaw = trim((string)($input['timeMinutes'] ?? ''));
+    $timeMinutes = ctype_digit($timeRaw) ? (int)$timeRaw : 0;
     $removeDocument = ($input['removeDocument'] ?? '') === '1';
     $hasUpload = isset($_FILES['document']) && ($_FILES['document']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
 
@@ -44,6 +46,8 @@ try {
     elseif (strlen($remarks) > TS_HTML_MAX_BYTES) $errors['remarks'] = "Remarks have too much formatting. Please shorten them.";
     if (!isset(TS_TASK_STATUS[$taskStatus])) $errors['taskStatus'] = "Please select the task status.";
     if ($reportTo === '') $errors['reportTo'] = "Please select the reporting manager.";
+    if ($timeMinutes <= 0) $errors['timeTaken'] = "Please enter the time taken.";
+    elseif ($timeMinutes > TS_TIME_MAX_MINUTES) $errors['timeTaken'] = "Time taken can't be more than 24 hours.";
 
     if ($errors) {
         apiResponse(false, reset($errors), null, 400, $errors);
@@ -99,6 +103,22 @@ try {
         $oldDocPath = $own[0]['DOC_PATH'] ?? '';
     }
 
+    /* ---------- the day's total time stays within 24 hours ---------- */
+
+    if ($day) {
+        $other = multiRec(
+            "SELECT NVL(SUM(TIME_MINUTES), 0) AS MINS FROM EPT_TIMESHEET_TASK WHERE TS_ID = :TS_ID AND ID <> :ID",
+            [':TS_ID' => $day['ID'], ':ID' => $taskId]
+        );
+        $otherMinutes = (int)($other[0]['MINS'] ?? 0);
+        if ($otherMinutes + $timeMinutes > TS_TIME_MAX_MINUTES) {
+            $left = TS_TIME_MAX_MINUTES - $otherMinutes;
+            $message = "The day's tasks would add up to more than 24 hours"
+                . ($left > 0 ? "; at most " . tsTimeText($left) . " is left." : ".");
+            apiResponse(false, $message, null, 400, ['timeTaken' => $message]);
+        }
+    }
+
     /* ---------- store the uploaded document (validated first) ---------- */
 
     if ($hasUpload) {
@@ -131,6 +151,7 @@ try {
         ':TASK_STATUS' => $taskStatus,
         ':REMARKS'     => $remarks,
         ':REPORT_TO'   => $reportTo,
+        ':TIME_MINUTES' => $timeMinutes,
         ':EMP_CODE'    => $empCode,
     ];
 
@@ -146,7 +167,7 @@ try {
         tsExec(
             "UPDATE EPT_TIMESHEET_TASK
                 SET PROJECT_ID = :PROJECT_ID, CATEGORY_ID = :CATEGORY_ID, TASK_TITLE = :TASK_TITLE, TASK_DESC = :TASK_DESC,
-                    TASK_STATUS = :TASK_STATUS, REMARKS = :REMARKS, REPORT_TO = :REPORT_TO,
+                    TASK_STATUS = :TASK_STATUS, REMARKS = :REMARKS, REPORT_TO = :REPORT_TO, TIME_MINUTES = :TIME_MINUTES,
                     CHG_BY = :EMP_CODE, CHG_ON = SYSDATE {$docSql}
               WHERE ID = :ID AND TS_ID = :TS_ID",
             $binds + [':ID' => $taskId, ':TS_ID' => $tsId]
@@ -154,10 +175,10 @@ try {
     } else {
         tsExec(
             "INSERT INTO EPT_TIMESHEET_TASK
-                (TS_ID, PROJECT_ID, CATEGORY_ID, TASK_TITLE, TASK_DESC, TASK_STATUS, REMARKS, REPORT_TO,
+                (TS_ID, PROJECT_ID, CATEGORY_ID, TASK_TITLE, TASK_DESC, TASK_STATUS, REMARKS, REPORT_TO, TIME_MINUTES,
                  DOC_NAME, DOC_PATH, CREATED_BY, CREATED_ON)
              VALUES
-                (:TS_ID, :PROJECT_ID, :CATEGORY_ID, :TASK_TITLE, :TASK_DESC, :TASK_STATUS, :REMARKS, :REPORT_TO,
+                (:TS_ID, :PROJECT_ID, :CATEGORY_ID, :TASK_TITLE, :TASK_DESC, :TASK_STATUS, :REMARKS, :REPORT_TO, :TIME_MINUTES,
                  :DOC_NAME, :DOC_PATH, :EMP_CODE, SYSDATE)",
             $binds + [
                 ':TS_ID'    => $tsId,

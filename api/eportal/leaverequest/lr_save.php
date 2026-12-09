@@ -96,6 +96,19 @@ try {
         exit;
     }
 
+    // A leave starting in the middle of the day can only end at the end of the day.
+    if ($leaveStarts === 'M' && $leaveEnds !== 'E') {
+        endQry();
+
+        apiResponse(
+            false,
+            "When the leave starts in the middle of the day, it must end at the end of the day.",
+            null,
+            200
+        );
+        exit;
+    }
+
     if ((float)$noDays <= 0) {
         endQry();
 

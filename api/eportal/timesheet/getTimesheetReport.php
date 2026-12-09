@@ -30,6 +30,7 @@ try {
             "descriptionText" => tsHtmlText(tsCleanHtml($r['TASK_DESC'] ?? "")),
             "remarks"        => tsCleanHtml($r['REMARKS'] ?? ""),
             "taskStatus"     => $r['TASK_STATUS'],
+            "timeText"       => tsTimeText($r['TIME_MINUTES']),
             "taskStatusText" => TS_TASK_STATUS[$r['TASK_STATUS']] ?? $r['TASK_STATUS'],
             "dayStatus"      => $r['DAY_STATUS'],
             "dayStatusText"  => TS_DAY_STATUS[$r['DAY_STATUS']] ?? $r['DAY_STATUS'],

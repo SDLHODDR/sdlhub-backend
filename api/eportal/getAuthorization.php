@@ -33,16 +33,36 @@ try {
     */
     $sql = "
         WITH active_tasks AS (
-            -- Branch 1: Directly assigned open tasks
-            SELECT eut.TASK_ID
+            -- Branch 1: Directly assigned open tasks.
+            -- eut.ID is selected so that UNION only drops a task found by both branches;
+            -- with TASK_ID alone, all open tasks of one type collapsed into one row and the
+            -- count always showed 1 (e.g. 2 conference bookings pending, badge 1).
+            -- Outdoor Duty review-post-remarks tasks (21) count under Outdoor Duty (349):
+            -- 21 has no EPT_TASK_MASTER row and is listed on the 349 page. Counted only once
+            -- the employee has submitted the post remarks.
+            -- Also the employee's post meeting remarks task (22), counted while the employee
+            -- has something to do: remarks to submit (approved request), or the task to close
+            -- (approver has read the remarks).
+            SELECT eut.ID, CASE WHEN eut.TASK_ID IN (21, 22) THEN 349 ELSE eut.TASK_ID END TASK_ID
             FROM EPT_USER_TASKS eut
             WHERE eut.EMP_CODE_FOR = :emp_code
               AND eut.STATUS = 'O'
-            
+              AND (eut.TASK_ID NOT IN (21, 22)
+                   OR (eut.TASK_ID = 21
+                       AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
+                                   WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.POST_REMARKS IS NOT NULL))
+                   OR (eut.TASK_ID = 22
+                       AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
+                                   WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
+                                     AND (g.POST_REMARKS IS NULL
+                                          OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
+                                                            AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
+                                              AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
+                                                            AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'C'))))))
             UNION
             
             -- Branch 2: Role/Profile-based open tasks
-            SELECT eut.TASK_ID
+            SELECT eut.ID, eut.TASK_ID
             FROM EPT_USER_TASKS eut
             INNER JOIN EPT_PROFILE_TASK ept 
                 ON ept.TASK_ID = eut.TASK_ID

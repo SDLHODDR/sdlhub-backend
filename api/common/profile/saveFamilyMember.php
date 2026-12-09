@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
+require_once __DIR__ . '/../../config/profileMask.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -151,6 +152,20 @@ try {
             $today = new DateTime('today');
             if ($dobDate > $today) {
                 apiResponse(false, 'Date of birth cannot be in the future.', null, 400);
+            }
+        }
+
+        /* Profile masking: an Aadhaar sent back still masked (XXXXXXXX1234) was
+           not changed, so keep the stored one (config/profileMask.php). */
+        if (looksMasked($newAadhaar)) {
+            $storedFm = ($action === 'E' && (int)$id > 0)
+                ? (singRec("SELECT TRIM(AADHAAR) AADHAAR FROM EPT_HR_EMP_FAMILY_INFO WHERE ID = :id AND EMP_CODE = :emp_code",
+                    [':id' => (string)(int)$id, ':emp_code' => (string)$empCode]) ?: [])
+                : [];
+            if (isUnchangedMasked($newAadhaar, $storedFm['AADHAAR'] ?? '', 'number')) {
+                $newAadhaar = trim((string)$storedFm['AADHAAR']);
+            } else {
+                apiResponse(false, 'Please enter the full Aadhaar number, or click "Show details" first.', null, 400);
             }
         }
 

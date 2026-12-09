@@ -81,13 +81,11 @@ try {
            EPP URL itself for the logged-in employee.
         =============================================== */
 
-        $fileName = $year . "-" . $month . "-Payslip.pdf";
-
+        // No extra "/file.pdf" after .php: nginx does not route that (404).
+        // The frontend builds its own same-server link from prdCode.
         $downloadUrl =
             rtrim($_ENV["API_ROOT_PATH"], "/")
-            . "/eportal/payslips/Payslip.pdf.php/"
-            . urlencode($fileName)
-            . "?prd=" . urlencode($prdCode);
+            . "/eportal/payslips/Payslip.pdf.php?prd=" . urlencode($prdCode);
 
         $paySlips[] = [
             "month"       => $month,

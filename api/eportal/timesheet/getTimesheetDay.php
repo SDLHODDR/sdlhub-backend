@@ -9,14 +9,22 @@ require_once __DIR__ . "/tsCommon.php";
 
 try {
     $date = tsRequestDate($data['date'] ?? '');
+
+    // Today's timesheet picks up the unfinished (In Progress / On Hold) tasks of the last working day.
+    $carried = tsDateLockReason($date) === "" ? tsCarryForward($empCode, $date) : 0;
+
     $day = tsFindDay($empCode, $date);
 
     $tasks = [];
     if ($day) {
         $tasks = multiRec(
             "SELECT T.ID, T.CATEGORY_ID, C.CAT_DESC, T.PROJECT_ID, P.PROJ_DESC, T.TASK_TITLE, T.TASK_DESC,
-                    T.TASK_STATUS, T.REMARKS, T.DOC_NAME, T.REPORT_TO,
-                    TRIM(M.EMP_FNAME || ' ' || M.EMP_LNAME) AS REPORT_TO_NAME
+                    T.TASK_STATUS, T.REMARKS, T.DOC_NAME, T.REPORT_TO, T.TIME_MINUTES,
+                    TRIM(M.EMP_FNAME || ' ' || M.EMP_LNAME) AS REPORT_TO_NAME,
+                    T.CARRIED_FROM,
+                    (SELECT TO_CHAR(SH.TS_DATE, 'YYYY-MM-DD')
+                       FROM EPT_TIMESHEET_TASK ST JOIN EPT_TIMESHEET SH ON SH.ID = ST.TS_ID
+                      WHERE ST.ID = T.CARRIED_FROM) AS CARRIED_FROM_DATE
                FROM EPT_TIMESHEET_TASK T
                JOIN EPT_TS_CATEGORY C ON C.ID = T.CATEGORY_ID
                LEFT JOIN EPT_BCS_EMPLOYEE M ON M.EMP_CODE = T.REPORT_TO
@@ -42,6 +50,8 @@ try {
         "editable"   => $lockReason === "",
         "lockReason" => $lockReason,
         "cutoff"     => TS_CUTOFF_LABEL,
+        "carried"    => $carried,
+        "totalTime"  => tsTimeText(array_sum(array_map(fn($t) => (int)$t['TIME_MINUTES'], $tasks))),
         "day"        => $day ? [
             "id"          => (int)$day['ID'],
             "status"      => $status,
@@ -60,12 +70,18 @@ try {
             "description"    => tsCleanHtml($t['TASK_DESC'] ?? ""),
             "descriptionText" => tsHtmlText(tsCleanHtml($t['TASK_DESC'] ?? "")),
             "taskStatus"     => $t['TASK_STATUS'],
+            // Time taken in minutes; null when not entered yet (older and carried-forward tasks).
+            "timeMinutes"    => (int)$t['TIME_MINUTES'] > 0 ? (int)$t['TIME_MINUTES'] : null,
+            "timeText"       => tsTimeText($t['TIME_MINUTES']),
             "taskStatusText" => TS_TASK_STATUS[$t['TASK_STATUS']] ?? $t['TASK_STATUS'],
             "remarks"        => tsCleanHtml($t['REMARKS'] ?? ""),
             "remarksText"    => tsHtmlText(tsCleanHtml($t['REMARKS'] ?? "")),
             "documentName"   => $t['DOC_NAME'] ?? "",
             "reportTo"       => $t['REPORT_TO'] ?? "",
             "reportToName"   => $t['REPORT_TO_NAME'] ?? "",
+            // Carried forward from an earlier day's In Progress / On Hold task (can't be deleted).
+            "carriedFrom"     => (string)($t['CARRIED_FROM'] ?? '') !== '' ? (int)$t['CARRIED_FROM'] : null,
+            "carriedFromDate" => $t['CARRIED_FROM_DATE'] ?? "",
         ], $tasks),
         "projects"   => tsProjectOptions(),
         "categories" => array_map(fn($c) => [
