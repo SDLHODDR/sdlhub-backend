@@ -50,6 +50,11 @@ function dbConfig(string $name): array
     return $conf;
 }
 
+// Character set used on every Oracle connection (see dbConnect).
+if (!defined('DB_CLIENT_CHARSET')) {
+    define('DB_CLIENT_CHARSET', 'AL32UTF8');
+}
+
 // Longest single database round trip, in milliseconds (reports included).
 if (!defined('DB_CALL_TIMEOUT_MS')) {
     define('DB_CALL_TIMEOUT_MS', 120000);
@@ -59,9 +64,12 @@ if (!defined('DB_CALL_TIMEOUT_MS')) {
 function dbConnect(string $name, bool $persistent = false)
 {
     $c = dbConfig($name);
+    // Talk UTF-8 to Oracle. Without a charset OCI falls back to NLS_LANG, which is not
+    // set for Apache, i.e. US7ASCII: every emoji / Marathi / Hindi letter was saved and
+    // read back as "?". The databases are AL32UTF8, so nothing is converted or lost.
     $con = $persistent
-        ? @oci_pconnect($c['user'], $c['pass'], $c['conn'])
-        : @oci_connect($c['user'], $c['pass'], $c['conn']);
+        ? @oci_pconnect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET)
+        : @oci_connect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET);
 
     // No database call may wait forever (e.g. on a network connection that was
     // silently dropped): give up after DB_CALL_TIMEOUT_MS and return an error.
