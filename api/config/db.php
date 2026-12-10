@@ -16,7 +16,7 @@ function sdlhubServerConfig(): array
     static $config = null;
 
     if ($config === null) {
-        $path = getenv('SDLHUB_DB_CONFIG') ?: '/etc/sdlhub/db.ini.live';
+        $path = getenv('SDLHUB_DB_CONFIG') ?: '/etc/sdlhub/db.ini';
         // RAW: keep characters such as $ ; ! = in passwords exactly as written.
         $config = is_readable($path) ? parse_ini_file($path, true, INI_SCANNER_RAW) : false;
 
