@@ -53,7 +53,7 @@ $base_query = "
 $myTasksData = multiRec("
                 SELECT 
                     t.*, NVL(etm.task_desc, CASE WHEN t.TASK_ID = 21 THEN 'Review Outdoor Duty Post Remarks'
-                                                WHEN t.TASK_ID = 22 THEN 'Outdoor Duty Post Meeting Remarks' END) as TASK_DESC
+                                                WHEN t.TASK_ID = 22 THEN 'Outdoor Duty Post Remarks' END) as TASK_DESC
                 FROM (" . $base_query . ") t
                 LEFT JOIN ept_task_master etm
                    ON etm.id = t.TASK_ID
