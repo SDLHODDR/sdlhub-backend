@@ -35,6 +35,7 @@ try {
         apiResponse(false, "Unauthorized Access", null, 401);
     }
 
+    $me = (string)$_SESSION["emp_code"];
     session_write_close();
 
     /* ---------- Range ---------- */
@@ -76,6 +77,7 @@ try {
             TO_CHAR(C.END_TIME,   'HH24:MI') AS ENDTIME,
             C.STATUS,
             C.BOOK_BY_EMP,
+            C.CHG_BY,
             INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
             C.NOOF_ATTD,
             HD.DIVSN_DESC
@@ -143,6 +145,8 @@ try {
             "empCode"    => $row["BOOK_BY_EMP"] ?? "",
             "attendees"  => (int)($row["NOOF_ATTD"] ?? 0),
             "division"   => $row["DIVSN_DESC"] ?? "",
+            // booked by me, or booked by me for someone else (same rule as the "My bookings" list)
+            "mine"       => ($row["BOOK_BY_EMP"] ?? "") === $me || ($row["CHG_BY"] ?? "") === $me,
         ];
     }
 

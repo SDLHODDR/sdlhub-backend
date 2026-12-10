@@ -162,16 +162,22 @@ try {
     |--------------------------------------------------------------------------
     */
 
+    // WORK_HOUR is hours.minutes (8.45 = 8 h 45 min), not decimal hours: average it in
+    // minutes, over the same period the card shows (1 Jan this year to today), worked days only.
     $avgWorkHrs = singRec("
-        SELECT ROUND(AVG(WORK_HOUR),2) AS HRS
+        SELECT ROUND(AVG(TRUNC(WORK_HOUR) * 60 + ROUND(MOD(WORK_HOUR, 1) * 100))) AS MINS
         FROM EPT_BCS_ATTD_REG
         WHERE EMP_CODE = :emp_code
+          AND ATTD_DATE >= TRUNC(SYSDATE, 'YYYY')
+          AND WORK_HOUR > 0
     ", [':emp_code' => (string)$empCode]);
+
+    $avgMins = (int)($avgWorkHrs["MINS"] ?? 0);
 
     $data = [
         "summary" => $summary,
         "duration" => $startMonth . " To " . $toMonth,
-        "avgWorkHrs" => (float)($avgWorkHrs["HRS"] ?? 0)
+        "avgWorkHrs" => sprintf("%d:%02d", intdiv($avgMins, 60), $avgMins % 60), // "8:23"
     ];
 
     /*

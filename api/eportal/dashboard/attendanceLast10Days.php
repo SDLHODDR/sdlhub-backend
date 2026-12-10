@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../attendance/attendanceDay.php";
 
 header("Content-Type: application/json");
 
@@ -63,156 +64,9 @@ try {
 
     $dateList = "'" . implode("','", $dates) . "'";
 
-    $startDate = date("d-M-Y", strtotime("-9 days"));
 
-    /*====================================================
-      TIME METRICS
-    ====================================================*/
+    // On Desk / Off Desk / Terrace come from attdDayRow() below (same as Daily Attendance Info).
 
-    $sql = "
-        WITH dates AS
-        (
-            SELECT TO_DATE(:start_date,'DD-MON-YYYY') + LEVEL - 1 dt
-            FROM dual
-            CONNECT BY LEVEL <= 10
-        )
-
-        SELECT
-
-            TO_CHAR(dt,'DD-MON-YYYY') ASON_DATE,
-
-            NVL(
-                (
-                    SELECT TO_CHAR(
-                        TO_DATE(SUM(time_diff_sec),'SSSSS'),
-                        'HH24:MI'
-                    )
-                    FROM ept_bcs_attd_daily d
-                    WHERE d.emp_code = :emp_code
-                    AND d.ason_date = TO_CHAR(dt,'DD-MON-YYYY')
-                    AND d.machine_no IN (5,6,11)
-                ),
-                '00:00'
-            ) ONDESK,
-
-            NVL(
-                TO_CHAR(
-                    TO_DATE(
-                        EPT_GET_OFFDESK_TIME(:emp_code, dt),
-                        'SSSSS'
-                    ),
-                    'HH24:MI'
-                ),
-                '00:00'
-            ) OFFDESK,
-
-            NVL(
-                TO_CHAR(
-                    TO_DATE(
-                        EPT_GET_TERRACE_TIME(:emp_code, dt),
-                        'SSSSS'
-                    ),
-                    'HH24:MI'
-                ),
-                '00:00'
-            ) TERRACE
-
-        FROM dates
-        ORDER BY dt
-    ";
-
-    $stmt = oci_parse($sql___func___con, $sql);
-
-    oci_bind_by_name($stmt, ":start_date", $startDate);
-    oci_bind_by_name($stmt, ":emp_code", $empCode);
-
-    oci_execute($stmt);
-
-    while ($row = oci_fetch_assoc($stmt)) {
-
-        $key = date("d-M-Y", strtotime($row["ASON_DATE"]));
-
-        if (!isset($dateMap[$key])) {
-            continue;
-        }
-
-        $dateMap[$key]["onDesk"]  = $row["ONDESK"] ?? "00:00";
-        $dateMap[$key]["offDesk"] = $row["OFFDESK"] ?? "00:00";
-        $dateMap[$key]["terrace"] = $row["TERRACE"] ?? "00:00";
-    }
-
-    oci_free_statement($stmt);
-
-    /* =============================
-       1. TIME METRICS (SINGLE QUERY)
-    ============================== */
-
-    $startDate = date('d-M-Y', strtotime("-9 days"));
-
-    $sql = "
-        WITH dates AS (
-            SELECT TO_DATE(:start_date,'DD-MON-YYYY') + LEVEL - 1 dt
-            FROM dual
-            CONNECT BY LEVEL <= 10
-        )
-        SELECT
-            TO_CHAR(dt,'DD-MON-YYYY') AS ASON_DATE,
-
-            NVL((
-                SELECT TO_CHAR(
-                    TO_DATE(SUM(time_diff_sec),'SSSSS'),
-                    'HH24:MI'
-                )
-                FROM ept_bcs_attd_daily d
-                WHERE d.emp_code = :empCode
-                AND d.ason_date = TO_CHAR(dt,'DD-MON-YYYY')
-                AND d.machine_no IN (5,6,11)
-            ),'00:00') AS ONDESK,
-
-            NVL(
-                TO_CHAR(
-                    TO_DATE(EPT_GET_OFFDESK_TIME(:empCode,dt),'SSSSS'),
-                    'HH24:MI'
-                ),
-                '00:00'
-            ) AS OFFDESK,
-
-            NVL(
-                TO_CHAR(
-                    TO_DATE(EPT_GET_TERRACE_TIME(:empCode,dt),'SSSSS'),
-                    'HH24:MI'
-                ),
-                '00:00'
-            ) AS TERRACE
-
-        FROM dates
-        ORDER BY dt
-    ";
-
-    $stid = oci_parse($sql___func___con, $sql);
-
-    oci_bind_by_name($stid, ":start_date", $startDate);
-    oci_bind_by_name($stid, ":empCode", $empCode);
-
-    if (!oci_execute($stid)) {
-        $e = oci_error($stid);
-        throw new Exception($e['message']);
-    }
-
-    while ($row = oci_fetch_assoc($stid)) {
-
-        $key = date('d-M-Y', strtotime($row['ASON_DATE']));
-
-        if (!isset($dateMap[$key])) {
-            continue;
-        }
-
-        $dateMap[$key]['onDesk']  = $row['ONDESK'] ?? '00:00';
-        $dateMap[$key]['offDesk'] = $row['OFFDESK'] ?? '00:00';
-        $dateMap[$key]['terrace'] = $row['TERRACE'] ?? '00:00';
-    }
-
-    oci_free_statement($stid);
 
     /* =============================
        2. PUNCH DATA
@@ -240,8 +94,11 @@ try {
         $dateMap[$key]['in'] = $row['IN_TIME'] ?: '--:--';
         $dateMap[$key]['out'] = $row['OUT_TIME'] ?: '--:--';
 
-        if (!empty($row['WORK_HOUR'])) {
-            $dateMap[$key]['workingHrs'] = $row['WORK_HOUR'] . " HRS";
+        // WORK_HOUR is hours.minutes as a NUMBER (8.45 = 8 h 45 min), so 9 h 10 min
+        // comes back as "9.1": pad the minutes to two digits -> "09:10".
+        if ($row['WORK_HOUR'] !== null && $row['WORK_HOUR'] !== '') {
+            $hm = explode('.', number_format((float)$row['WORK_HOUR'], 2, '.', ''));
+            $dateMap[$key]['workingHrs'] = sprintf('%02d:%02d', (int)$hm[0], (int)$hm[1]);
         }
     }
     /* =============================
@@ -312,6 +169,33 @@ foreach ($holidayRows as $holiday) {
     ) {
         $dateMap[$holidayKey]['leaveType'] = $holiday['DESCR'] ?? 'Holiday';
     }
+}
+
+/* =============================
+   5. LATE / EARLY / TOUR / EXTRA / STATUS
+   Same rules as Daily Attendance Info (attendance/attendanceDay.php), so both
+   screens show the same values; the desk times are taken from there too.
+============================= */
+
+$shift    = attdShift($empCode);
+$todayYmd = (new DateTime('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+
+foreach ($dates as $displayDate) {
+    $day = attdDayRow($empCode, date('Y-m-d', strtotime($displayDate)), $shift, $todayYmd);
+
+    $dateMap[$displayDate]['late']        = $day['late'];
+    $dateMap[$displayDate]['early']       = $day['early'];
+    $dateMap[$displayDate]['tour']        = $day['tour'];          // T approved / R requested
+    $dateMap[$displayDate]['extra']       = $day['extra'];
+    $dateMap[$displayDate]['status']      = $day['status'];        // P A L W H U
+    $dateMap[$displayDate]['description'] = $day['description'];
+    // Hours as on Daily Attendance Info: Out - In ("HH:MM"); register value only if no punches.
+    if (!empty($day['workHr']) && $day['workHr'] !== '00:00') {
+        $dateMap[$displayDate]['workingHrs'] = $day['workHr'];
+    }
+    $dateMap[$displayDate]['onDesk']      = $day['onDesk'] ?: '00:00';
+    $dateMap[$displayDate]['offDesk']     = $day['offDesk'] ?: '00:00';
+    $dateMap[$displayDate]['terrace']     = $day['terrace'] ?: '00:00';
 }
 
 /* =============================

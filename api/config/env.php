@@ -41,6 +41,12 @@ unset($sdlhubScheme, $sdlhubHost);
 
 $_ENV["PROFILES_URL"] = $_ENV["PUBLIC_URL"] . "/profiles"; //"http://localhost/sdlhub-public/profiles/";
 
+// Standee images (Maintenance > Standee Image Master). EPT_STANDEE_IMG.FILE_PATH keeps the old
+// form "assets/standee/<file>" (what the reception board page reads); the file itself is saved
+// in / read from this folder. Point it at the board's assets/standee folder if both run on
+// the same server.
+$_ENV["STANDEE_PATH"] = $_ENV["PUBLIC_PATH"] . "/standee";
+
 /*
 |--------------------------------------------------------------------------
 | Documents Root
