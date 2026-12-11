@@ -4,13 +4,15 @@
  * Request:  ?series=TRAN_REF&refId=TRANSACTION_NO   (year = the chosen EPP year)
  * Response: {
  *   found, series, refId, date, periodCode,
- *   lines: [{ no, refSeries, accountCode, account, debit, credit, effDate, remarks }],
+ *   lines: [{ no, refSeries, accountCode, account, cctrCode, analCode, debit, credit, effDate, remarks }],
  *   totals: { debit, credit },
- *   log: [{ task, when, sentBy, authBy, status, statusText, remarks }]
+ *   log: [{ taskId, task, createdOn, createdBy, authOn, authBy, status, statusText, remarks }]
+ *        one line per task raised for the transaction: its authorization (or rejection) is the
+ *        first decision logged for it after it was raised; none yet = still open
  * }
  * As in the old page: entries from VW_GL_TRACE_ALL for the series, transaction no and
- * year (by TRAN_ID); the date / period from BCS_GL_TRACE; the log from BCS_USER_TASKS
- * + BCS_USER_TASKS_LOG for the transaction no.
+ * year (by TRAN_ID), with the account's full name, cost centre and analysis code; the date / period
+ * from BCS_GL_TRACE; the authorization log from BCS_USER_TASKS + BCS_USER_TASKS_LOG for the transaction no.
  */
 
 require_once __DIR__ . "/refIdCommon.php";
@@ -35,8 +37,9 @@ try {
     }
 
     $lines = multiRec(
-        "SELECT TO_CHAR(A.EFF_DATE, 'DD-Mon-YYYY') AS EFF_DATE, A.REF_SER, A.ACCT_CODE,
-                A.DR_AMT, A.CR_AMT, A.REMARKS, A.PRD_CODE, B.SH_DESCR
+        // A.*: the view's cost centre / analysis code columns are read when present (CCTR_CODE, ANAL_CODE).
+        "SELECT A.*, TO_CHAR(A.EFF_DATE, 'DD-Mon-YYYY') AS EFF_DATE_TXT,
+                NVL(TRIM(B.DESCR), B.SH_DESCR) AS ACCT_NAME
            FROM VW_GL_TRACE_ALL A
            JOIN BCS_ACCOUNTS B ON B.ACCT_CODE = A.ACCT_CODE
           WHERE A.REF_ID = :p_ref_id
@@ -53,17 +56,21 @@ try {
         [':p_ref_id' => $refId, ':p_ser' => $series]
     );
 
+    // The decision of a task: the first non-open log row of its task id after it was raised.
+    $dec = "FROM BCS_USER_TASKS_LOG B WHERE B.TRAN_CODE = A.TRAN_CODE AND B.TASK_ID = A.TASK_ID
+              AND B.STATUS <> 'O' AND B.CHG_ON >= A.CREATED_ON";
     $log = multiRec(
-        "SELECT A.TASK_ID || ' - ' || C.TASK_DESC AS DESCR,
-                TO_CHAR(B.CHG_ON, 'DD-Mon-YYYY HH:MI AM') AS DTTM,
-                GET_EMP_NAME(A.CREATED_BY) AS SENT_BY,
-                DECODE(B.STATUS, 'O', NULL, GET_EMP_NAME(B.CHG_BY)) AS AUTH_BY,
-                B.STATUS, B.REMARKS
+        "SELECT A.TASK_ID, C.TASK_DESC,
+                TO_CHAR(A.CREATED_ON, 'DD-Mon-YYYY HH:MI AM') AS CR_ON,
+                GET_EMP_NAME(A.CREATED_BY) AS CR_BY,
+                (SELECT TO_CHAR(MIN(B.CHG_ON), 'DD-Mon-YYYY HH:MI AM') $dec) AS AUTH_ON,
+                (SELECT MAX(GET_EMP_NAME(B.CHG_BY)) KEEP (DENSE_RANK FIRST ORDER BY B.CHG_ON) $dec) AS AUTH_BY,
+                (SELECT MAX(B.STATUS) KEEP (DENSE_RANK FIRST ORDER BY B.CHG_ON) $dec) AS AUTH_ST,
+                (SELECT MAX(B.REMARKS) KEEP (DENSE_RANK FIRST ORDER BY B.CHG_ON) $dec) AS AUTH_REM
            FROM BCS_USER_TASKS A
-           JOIN BCS_USER_TASKS_LOG B ON B.TRAN_CODE = A.TRAN_CODE AND B.TASK_ID = A.TASK_ID
            JOIN BCS_TASK_MASTER C ON C.ID = A.TASK_ID
           WHERE A.TRAN_CODE = :p_ref_id
-          ORDER BY A.TASK_ID, B.CHG_ON",
+          ORDER BY A.CREATED_ON, A.TASK_ID",
         [':p_ref_id' => $refId]
     );
 
@@ -79,10 +86,12 @@ try {
             "no"          => $i + 1,
             "refSeries"   => (string)$r['REF_SER'],
             "accountCode" => (string)$r['ACCT_CODE'],
-            "account"     => trim((string)($r['SH_DESCR'] ?? '')),
+            "account"     => trim((string)($r['ACCT_NAME'] ?? '')),
+            "cctrCode"    => trim((string)($r['CCTR_CODE'] ?? '')),
+            "analCode"    => trim((string)($r['ANAL_CODE'] ?? '')),
             "debit"       => round($dr, 2),
             "credit"      => round($cr, 2),
-            "effDate"     => $r['EFF_DATE'],
+            "effDate"     => $r['EFF_DATE_TXT'],
             "remarks"     => trim((string)($r['REMARKS'] ?? '')),
         ];
     }
@@ -91,19 +100,24 @@ try {
         "found"      => (bool)$outLines,
         "series"     => $series,
         "refId"      => $refId,
-        "date"       => $head[0]['DT'] ?? ($lines[0]['EFF_DATE'] ?? null),
+        "date"       => $head[0]['DT'] ?? ($lines[0]['EFF_DATE_TXT'] ?? null),
         "periodCode" => $head[0]['PRD_CODE'] ?? ($lines[0]['PRD_CODE'] ?? null),
         "lines"      => $outLines,
         "totals"     => ["debit" => round($debit, 2), "credit" => round($credit, 2)],
-        "log"        => array_map(fn($t) => [
-            "task"       => trim((string)$t['DESCR']),
-            "when"       => $t['DTTM'],
-            "sentBy"     => trim((string)($t['SENT_BY'] ?? '')),
-            "authBy"     => trim((string)($t['AUTH_BY'] ?? '')),
-            "status"     => $t['STATUS'],
-            "statusText" => REF_ID_TASK_STATUS[$t['STATUS']] ?? (string)$t['STATUS'],
-            "remarks"    => trim((string)($t['REMARKS'] ?? '')),
-        ], $log),
+        "log"        => array_map(function ($t) {
+            $st = trim((string)($t['AUTH_ST'] ?? '')) ?: 'O';
+            return [
+                "taskId"     => (string)$t['TASK_ID'],
+                "task"       => $t['TASK_ID'] . ' - ' . trim((string)$t['TASK_DESC']),
+                "createdOn"  => $t['CR_ON'],
+                "createdBy"  => trim((string)($t['CR_BY'] ?? '')),
+                "authOn"     => $t['AUTH_ON'],
+                "authBy"     => trim((string)($t['AUTH_BY'] ?? '')),
+                "status"     => $st,
+                "statusText" => REF_ID_TASK_STATUS[$st] ?? $st,
+                "remarks"    => trim((string)($t['AUTH_REM'] ?? '')),
+            ];
+        }, $log),
     ]);
 } catch (Throwable $e) {
     error_log("getRefIdAcctInst: " . $e->getMessage());

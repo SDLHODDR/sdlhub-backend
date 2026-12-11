@@ -10,14 +10,15 @@
  * Dates: registration, valid upto, renewal due, renewal applied on. Display (ENABLED Y/N).
  * Status A = active, t = waiting for the old EPP's approval task (kept as it is).
  *
- * Only users whose EPP profiles have the screen (edit_site_regno.php) may use these APIs.
+ * Only users whose EPP profiles have the screen (edit_site_regno.php) or Sites (site.php /
+ * edit_site.php, whose Registration Details tab uses them) may use these APIs.
  */
 
 require_once __DIR__ . "/../common/eppHead.php";
 
 const EPP_SRN_DATES = ['REG_DATE', 'VALID_UPTO', 'RENEW_DATE', 'RENEW_APPL'];
 
-/** 403 unless the user's EPP profile has the Site Reg No. screen. */
+/** 403 unless the user's EPP profile has the Site Reg No. screen or the Sites screen. */
 function eppSrnAccess(string $empCode): void
 {
     $access = multiRec(
@@ -26,7 +27,9 @@ function eppSrnAccess(string $empCode): void
            JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
            JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
           WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
-            AND LOWER(TRIM(F.PROC)) LIKE 'edit_site_regno.php%'
+            AND (LOWER(TRIM(F.PROC)) LIKE 'edit_site_regno.php%'
+                 OR LOWER(TRIM(F.PROC)) LIKE 'site.php%'
+                 OR LOWER(TRIM(F.PROC)) LIKE 'edit_site.php%')
             AND ROWNUM = 1",
         [':p_emp_code' => $empCode]
     );

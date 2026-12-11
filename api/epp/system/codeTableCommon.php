@@ -190,7 +190,7 @@ const EPP_CT_CONFIG = [
             ['col' => 'TELE2',          'label' => 'Telephone 2',        'type' => 'text',   'required' => false, 'section' => 'Address'],
             ['col' => 'TELE3',          'label' => 'Telephone 3',        'type' => 'text',   'required' => false, 'section' => 'Address'],
             ['col' => 'EMAIL_ADDR',     'label' => 'Email Address',      'type' => 'text',   'required' => false, 'section' => 'Address', 'keepCase' => true, 'format' => 'email'],
-            ['col' => 'FAX',            'label' => 'Fax',                'type' => 'text',   'required' => false, 'section' => 'Address'],
+            // FAX is no longer on the form (kept as it is on save).
         ],
     ],
 ];

@@ -74,6 +74,17 @@ try {
         eppGrtCheckDecide($loaded['tranCode']);
     }
 
+    // Indent: only while pending, from the indent's company.
+    if ($loaded && $loaded['group'] === 'indent') {
+        require_once __DIR__ . "/../stores/indentCommon.php";
+        eppIndCheckDecide($loaded['tranCode']);
+    }
+    // Consumption Order: only while pending, from the order's company.
+    if ($loaded && $loaded['group'] === 'co_auth') {
+        require_once __DIR__ . "/../stores/consOrderCommon.php";
+        eppCoCheckDecide($loaded['tranCode']);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
@@ -119,6 +130,14 @@ try {
     // GRN Return: authorizing moves the stock to rejected and reverses the GRN (grn_rcptoret); rejecting sets it back.
     if ($loaded && $loaded['group'] === 'grn_return') {
         eppGrtDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Indent: authorizing opens it (confirmed); rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'indent') {
+        eppIndDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Consumption Order: authorizing confirms it and raises the "co_issue" task; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'co_auth') {
+        eppCoDecided($loaded['tranCode'], $decision, $empCode);
     }
     oci_commit($sql___func___con);
 

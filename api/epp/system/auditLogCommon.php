@@ -124,7 +124,9 @@ function eppAuditTable($table): string
 function eppAuditSetup(string $table): array
 {
     return multiRec(
-        "SELECT ID, TABLE_NAME, TABLE_GROUP_NAME, TABLE_DESC, COLUMN_NAME, COLUMN_DESC, COLUMN_NAME_PK
+        "SELECT ID, TABLE_NAME, TABLE_GROUP_NAME, TABLE_DESC, COLUMN_NAME, COLUMN_DESC, COLUMN_NAME_PK,
+                TO_CHAR(CHG_ON, 'DD-Mon-YYYY HH:MI AM') AS SET_ON, CHG_BY,
+                NVL(GET_EMP_NAME(CHG_BY), CHG_BY) AS SET_BY_NAME
            FROM BCS_TRAN_AUDIT_SETUP
           WHERE TABLE_NAME = :p_tab
           ORDER BY ID",
@@ -326,6 +328,10 @@ function eppAuditTableData(string $table): array
         "audited"     => array_map(fn($r) => [
             "column"      => strtoupper(trim((string)$r['COLUMN_NAME'])),
             "description" => trim((string)$r['COLUMN_DESC']),
+            // When / by whom auditing was set on the column, and the key columns its changes are logged by.
+            "setOn"       => $r['SET_ON'],
+            "setBy"       => trim((string)($r['SET_BY_NAME'] ?? '')),
+            "queryCols"   => implode(', ', array_filter(array_map('trim', explode(',', (string)$r['COLUMN_NAME_PK'])))),
             "lastChange"  => $last[strtoupper(trim((string)$r['COLUMN_NAME']))] ?? null,
         ], $setup),
         "trigger"     => eppAuditTrigger($table),

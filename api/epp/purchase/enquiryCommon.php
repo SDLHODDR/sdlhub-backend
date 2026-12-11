@@ -119,6 +119,36 @@ function eppEnqList(string $site): array
     ) ?: []);
 }
 
+/**
+ * The site's enquiries of a month (the list), latest first:
+ * [{ enqNo, date, itemSer, validUpto, siteDlv, remarks, items, suppliers, status, statusText }].
+ */
+function eppEnqMonth(string $site, string $month): array
+{
+    return array_map(fn($r) => [
+        'enqNo'      => trim((string)$r['ENQ_NO']),
+        'date'       => (string)$r['DT'],
+        'itemSer'    => trim((string)$r['ITEM_SER']) . ($r['SER_DESCR'] ? ' - ' . trim((string)$r['SER_DESCR']) : ''),
+        'validUpto'  => (string)$r['VALID_ISO'],
+        'siteDlv'    => trim((string)$r['SITE_CODE_DLV']),
+        'remarks'    => trim((string)$r['REMARKS']),
+        'items'      => (int)$r['ITEMS'],
+        'suppliers'  => (int)$r['SUPPS'],
+        'status'     => trim((string)$r['ST']),
+        'statusText' => EPP_ENQ_STATUS[trim((string)$r['ST'])] ?? trim((string)$r['ST']),
+    ], multiRec(
+        "SELECT E.ENQ_NO, TO_CHAR(E.ENQ_DATE, 'YYYY-MM-DD') AS DT, E.ITEM_SER, E.SITE_CODE_DLV, E.REMARKS,
+                TO_CHAR(E.VALID_UPTO, 'YYYY-MM-DD') AS VALID_ISO, NVL(TRIM(E.STATUS), 'N') AS ST,
+                (SELECT MAX(I.DESCR) FROM BCS_ITEMSER I WHERE I.ITEM_SER = E.ITEM_SER) AS SER_DESCR,
+                (SELECT COUNT(*) FROM BCS_ENQUIRY_DETAILS D WHERE D.ENQ_NO = E.ENQ_NO) AS ITEMS,
+                (SELECT COUNT(*) FROM BCS_ENQUIRY_SUPPLIER S WHERE S.ENQ_NO = E.ENQ_NO) AS SUPPS
+           FROM BCS_ENQUIRY E
+          WHERE E.SITE_CODE = :p_site AND TRUNC(E.ENQ_DATE, 'MM') = TO_DATE(:p_mon, 'YYYY-MM')
+          ORDER BY E.ENQ_DATE DESC, E.ENQ_NO DESC",
+        [':p_site' => $site, ':p_mon' => $month]
+    ) ?: []);
+}
+
 /** The enquiry's header row, or null. */
 function eppEnqRow(string $enqNo): ?array
 {
