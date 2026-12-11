@@ -34,6 +34,12 @@ if (!isset($_SESSION['emp_code'])) {
 
 $empCode = $_SESSION['emp_code'];
 
+// Release the session lock: these APIs only read the session. While it was held, the
+// page's parallel requests (list, calendar, task counts, popup data) ran one after
+// another, each waiting for the previous one's database connection and queries.
+// $_SESSION stays readable for the rest of the request.
+session_write_close();
+
 /* ---------------------------------------------------------------
    Code -> label maps
    ($decodeOT/$outTypeMap and $decodeStat/$statusMap hold the same

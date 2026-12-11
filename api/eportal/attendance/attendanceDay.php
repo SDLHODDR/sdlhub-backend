@@ -39,7 +39,7 @@ function attdShift($empCode) {
 
 /**
  * $dateYmd "YYYY-MM-DD", $todayYmd "YYYY-MM-DD" (later days are "Upcoming", not absent).
- * Returns the row; $row['status'] is P / A / L / W / H / U and $row['isLate'] tells
+ * Returns the row; $row['status'] is P / A / L / W / H / U / I (today, in progress) and $row['isLate'] tells
  * whether the day counts as a late day.
  */
 function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
@@ -171,7 +171,12 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     elseif ($dateYmd > $todayYmd) {
         $status = 'U';
         $desc = 'Upcoming';
-    } else {
+    }
+    elseif ($dateYmd === $todayYmd) {
+        // Today's punches reach the register only after the day is processed:
+        // the day is still going on, not "Absent" (not counted in the summary).
+        $status = 'I';
+        $desc = 'In progress';
     }
 
     /* ===== Leave / Week Off / Holiday column ===== */

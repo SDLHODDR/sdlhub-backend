@@ -491,6 +491,9 @@ try {
 
             BOOK_TIME,
             BOOK_BY_EMP,
+            -- booked-by name shown with the code in the authorization popup
+            (SELECT INITCAP(E.SHORT_NAME) FROM EPT_BCS_EMPLOYEE E
+              WHERE E.EMP_CODE = EPT_CONF_ROOM_TRAN.BOOK_BY_EMP AND ROWNUM = 1) AS BOOK_BY_NAME,
             REMARKS,
             NOOF_ATTD,
             STATUS
@@ -639,6 +642,9 @@ try {
 
             "BOOK_BY_EMP" =>
                 $row["BOOK_BY_EMP"] ?? "",
+
+            "BOOK_BY_NAME" =>
+                $row["BOOK_BY_NAME"] ?? "",
 
             "REMARKS" =>
                 $row["REMARKS"] ?? "",

@@ -64,7 +64,8 @@ $sql = "
         ON p.EMP_CODE = e.EMP_CODE   
     WHERE p.PROFILE_ID = :profile_id
         AND e.STATUS = 'A'
-    ORDER BY e.EMP_CODE ASC
+    -- by Department, then Employee Code (no department last)
+    ORDER BY UPPER(EPT_GET_DEPT_NAME(HR_GET_DEPTCODE_ID(e.DEPT_CODE))) ASC NULLS LAST, e.EMP_CODE ASC
 ";
 
 $results = multiRec($sql, [':profile_id' => $profileId]);
