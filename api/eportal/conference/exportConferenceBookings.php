@@ -35,7 +35,16 @@ if (!is_array($ids)) {
     $ids = [];
 }
 
-$ids = array_map('intval', $ids);
+$ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+
+// Date range from the popup (YYYY-MM-DD, both optional, inclusive).
+$isYmd = fn($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) && checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4));
+$fromDate = $isYmd($input['from'] ?? null) ? $input['from'] : null;
+$toDate   = $isYmd($input['to'] ?? null) ? $input['to'] : null;
+
+// true when the text search is on: export exactly the ids sent (none matched = empty file,
+// not "everything" as before).
+$byIds = !empty($input['byIds']) || !empty($ids);
 
 /* ============================================================
    SQL
@@ -69,15 +78,24 @@ AND c.start_time >= SYSDATE - 365
    Apply filter only when IDs are received
 ============================================================ */
 
-if (!empty($ids)) {
+if ($fromDate) {
+    $sql .= " AND c.start_time >= TO_DATE(:from_date, 'YYYY-MM-DD')";
+}
+if ($toDate) {
+    $sql .= " AND c.start_time < TO_DATE(:to_date, 'YYYY-MM-DD') + 1";
+}
 
-    $placeholders = [];
-
-    foreach ($ids as $i => $id) {
-        $placeholders[] = ":id$i";
+if ($byIds) {
+    if (empty($ids)) {
+        $sql .= " AND 1 = 0";
+    } else {
+        // Oracle allows max 1000 items in one IN list: split into chunks joined by OR.
+        $parts = [];
+        foreach (array_chunk(array_keys($ids), 1000) as $chunk) {
+            $parts[] = "c.id IN (" . implode(",", array_map(fn($i) => ":id$i", $chunk)) . ")";
+        }
+        $sql .= " AND (" . implode(" OR ", $parts) . ")";
     }
-
-    $sql .= " AND c.id IN (" . implode(",", $placeholders) . ")";
 }
 
 $sql .= " ORDER BY c.start_time DESC";
@@ -88,11 +106,17 @@ $sql .= " ORDER BY c.start_time DESC";
 
 $stid = oci_parse($sql___func___con, $sql);
 
-if (!empty($ids)) {
+if ($byIds && !empty($ids)) {
 
     foreach ($ids as $i => $id) {
         oci_bind_by_name($stid, ":id$i", $ids[$i]);
     }
+}
+if ($fromDate) {
+    oci_bind_by_name($stid, ":from_date", $fromDate);
+}
+if ($toDate) {
+    oci_bind_by_name($stid, ":to_date", $toDate);
 }
 
 oci_execute($stid);

@@ -226,20 +226,83 @@ else if (!empty($data['closeTicket'])) {
         apiResponse(false, "Invalid request.", null, 400);
     }
 
+    /*
+     * Self cancel: only the employee's own request, and only before approval
+     * (N = saved, not sent; T = pending authorization; R = rejected).
+     * An approved request cannot be cancelled: the reason goes in the post remarks.
+     * The manager's pending approval task (349) is withdrawn and the HOD gets an
+     * information notification (EPT_NOTIFICATION), read and closed from the header bell.
+     * A cancelled request (X) no longer blocks the date, so a new one can be raised.
+     */
+    $gpass = gpRequest($requestId);
+    $me = (string)$empCode;
+    if (empty($gpass['ID']) || ((string)$gpass['EMP_CODE'] !== $me && (string)$gpass['CHG_BY'] !== $me)) {
+        apiResponse(false, "Outdoor Duty request not found.", null, 404);
+    }
+    $status = trim((string)($gpass['STATUS'] ?? ''));
+    if ($status === 'A') {
+        apiResponse(false, "An approved Outdoor Duty cannot be cancelled. Please give the reason in the Post Meeting Remarks.", null, 409);
+    }
+    if ($status === 'X') {
+        apiResponse(false, "This Outdoor Duty request is already cancelled.", null, 409);
+    }
+    if (!in_array($status, ['N', 'T', 'R'], true)) {
+        apiResponse(false, "This Outdoor Duty request cannot be cancelled.", null, 409);
+    }
+
+    // Who has it pending: the assignee of the open approval task, else the manager.
+    $pendingWith = '';
+    if ($status === 'T') {
+        $row = singRec("
+            SELECT EMP_CODE_FOR FROM (
+                SELECT EMP_CODE_FOR FROM EPT_USER_TASKS
+                 WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O' AND EMP_CODE_FOR IS NOT NULL
+                 ORDER BY CREATED_ON DESC
+            ) WHERE ROWNUM = 1", [':id' => $requestId]);
+        $pendingWith = trim((string)($row['EMP_CODE_FOR'] ?? '')) ?: gpManagerOf($gpass['EMP_CODE']);
+    }
+
     startQry();
-    executeQry("UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'X' WHERE ID = :id", '', '', [':id' => $requestId]);
-    // Close every task still open for this request: the authorization task (349) and,
-    // if it was already approved, the review task (21). Only open tasks, so the
-    // manager's auth remarks on a closed task stay.
+    // STATUS in the WHERE: if the manager approved it meanwhile, nothing is cancelled.
+    $cancelledId = executeQry("
+        UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'X', CHG_BY = :chg_by, CHG_ON = SYSDATE
+         WHERE ID = :id AND STATUS = :old_status
+        RETURNING ID INTO :cancelId", 'cancelId', '',
+        [':chg_by' => $me, ':id' => $requestId, ':old_status' => $status]);
+    if (!$cancelledId) {
+        endQry();
+        apiResponse(false, "This Outdoor Duty request has just been updated. Please refresh and try again.", null, 409);
+    }
+
+    // Withdraw the manager's pending approval task. Not approved, so there is no
+    // post remarks (22) or review (21) task to close.
     executeQry("
         UPDATE EPT_USER_TASKS
-           SET STATUS = 'C', REMARKS = 'Auto Closed due to Cancellation'
-         WHERE TASK_ID IN ('349', '21') AND TRAN_CODE = :id AND STATUS = 'O'", '', '', [':id' => $requestId]);
+           SET STATUS = 'C', AUTH_ON = SYSDATE, CHG_ON = SYSDATE, REMARKS = 'Withdrawn: cancelled by the employee'
+         WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O'", '', '', [':id' => $requestId]);
+
+    // Intimation to the HOD: only when it was pending with them.
+    if ($pendingWith !== '' && $pendingWith !== $me) {
+        // Plain text: singRec() HTML-escapes the values, undo that here.
+        $plain = fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $descr = 'Outdoor Duty cancelled: ' . ucwords(strtolower($plain(getEmpInfoByCode($gpass['EMP_CODE']))))
+            . ' (' . $plain($gpass['EMP_CODE']) . ') has cancelled the Outdoor Duty request dated ' . $plain($gpass['GPASS_DATE'])
+            . ' (' . ($decodeOT[$gpass['OUT_TYPE']] ?? $plain($gpass['OUT_TYPE'])) . ') that was pending your authorization.';
+        if ($plain($gpass['REMARKS']) !== '') {
+            $descr .= ' Remarks: ' . $plain($gpass['REMARKS']);
+        }
+        executeQry("
+            INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
+            VALUES (NULL, :emp_code, SYSDATE, 'OD_CANCEL', :descr, NULL)", '', '', [
+            ':emp_code' => $pendingWith,
+            ':descr'    => mb_strcut($descr, 0, 4000, 'UTF-8'),
+        ]);
+    }
 
     if (!endQry()) {
         apiResponse(false, "Unable to cancel Outdoor Duty.", null, 500);
     }
-    apiResponse(true, "Gatepass deleted successfully");
+    apiResponse(true, "Outdoor Duty request cancelled successfully.");
 }
 
 apiResponse(false, "Invalid action.", null, 400);

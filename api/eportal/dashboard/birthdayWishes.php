@@ -31,10 +31,12 @@ try {
     // Read directly (not multiRec) so messages come back as typed, not HTML-encoded.
     $sql = "
         SELECT
+            M.ID,
             M.CREATED_BY,
             INITCAP(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS FROM_NAME,
             M.MESSAGE,
-            TO_CHAR(M.CREATED_ON, 'DD-Mon-YYYY HH24:MI') AS SENT_ON
+            TO_CHAR(M.CREATED_ON, 'DD-Mon-YYYY HH24:MI') AS SENT_ON,
+            CASE WHEN M.READ_ON IS NULL THEN 0 ELSE 1 END AS IS_READ
         FROM EPT_USER_MESSAGES M
         LEFT JOIN EPT_BCS_EMPLOYEE E
             ON E.EMP_CODE = M.CREATED_BY
@@ -48,19 +50,34 @@ try {
         ORDER BY M.CREATED_ON DESC
     ";
 
-    $stmt = oci_parse($sql___func___con, $sql);
+    $run = function (string $query) use ($sql___func___con, $empCode) {
+        $st = @oci_parse($sql___func___con, $query);
+        if (!$st) {
+            return [null, oci_error($sql___func___con)];
+        }
+        oci_bind_by_name($st, ":emp_code", $empCode);
+        if (!@oci_execute($st)) {
+            $err = oci_error($st);
+            oci_free_statement($st);
+            return [null, $err];
+        }
+        return [$st, null];
+    };
 
-    if (!$stmt) {
-        $e = oci_error($sql___func___con);
-        logOracleError($e, $sql);
-        throw new Exception("Parse failed");
+    [$stmt, $err] = $run($sql);
+
+    // READ_ON not added yet (sql/eportal/2026-12-10_user_messages_read_on.sql):
+    // still show the wishes, all counted as unread.
+    if (!$stmt && ($err['code'] ?? 0) == 904) {
+        [$stmt, $err] = $run(str_replace(
+            "CASE WHEN M.READ_ON IS NULL THEN 0 ELSE 1 END AS IS_READ",
+            "0 AS IS_READ",
+            $sql
+        ));
     }
 
-    oci_bind_by_name($stmt, ":emp_code", $empCode);
-
-    if (!oci_execute($stmt)) {
-        $e = oci_error($stmt);
-        logOracleError($e, $sql);
+    if (!$stmt) {
+        logOracleError($err, $sql);
         throw new Exception("Query failed");
     }
 
@@ -68,10 +85,12 @@ try {
 
     while ($row = oci_fetch_assoc($stmt)) {
         $wishes[] = [
+            "id"            => $row["ID"],
             "from_code"     => $row["CREATED_BY"],
             "from_name"     => $row["FROM_NAME"] ?: $row["CREATED_BY"],
             "message"       => $row["MESSAGE"] ?? "",
             "sent_on"       => $row["SENT_ON"],
+            "read"          => (int)($row["IS_READ"] ?? 0) === 1,
             "profile_image" => wishProfileUrl($row["CREATED_BY"]),
         ];
     }
@@ -80,6 +99,7 @@ try {
 
     apiResponse(true, "Birthday wishes fetched successfully", [
         "count"  => count($wishes),
+        "unread" => count(array_filter($wishes, fn($w) => !$w["read"])),
         "wishes" => $wishes,
     ]);
 

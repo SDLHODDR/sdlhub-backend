@@ -115,7 +115,8 @@ try {
         $sql = "
             SELECT
                 TO_CHAR(A.EVENTDATETIME,'HH24:MI:SS') AS TIME,
-                NVL(M.MACHINE_NAME,'Office') AS LOCATION
+                NVL(M.MACHINE_NAME,'Office') AS LOCATION,
+                A.MASTERCONTROLLERID AS MACHINE_NO
             FROM EPT_BCS_MATRIX_ATTD A
             LEFT JOIN EPT_MACHINE_MASTER M
                 ON A.MASTERCONTROLLERID=M.ID
@@ -149,6 +150,21 @@ try {
 
     $records = [];
     $locationSummary = [];
+
+    /*
+     * On Desk / Off Desk / Terrace: same rule as the old ePortal and the
+     * "Last 10 days" widget (EPT_BCS_ATTD_DAILY). The time between two punches
+     * belongs to the machine of the punch that ends it:
+     *   5, 6, 11  (5th / 6th Floor Main Out, Tr Room-02 Out) -> On Desk
+     *   4, 7, 8, 12 (5th / 6th Floor Main In, Tr Room-01 In, Terrace In) -> Off Desk
+     *   13 (Terrace Out) -> Terrace
+     * By machine number, not name, so renaming a machine does not change it.
+     * Not worked out for Panvel (no desk machines there).
+     */
+    $DESK_ON  = [5, 6, 11];
+    $DESK_OFF = [4, 7, 8, 12];
+    $DESK_TER = [13];
+    $deskSec  = ['on' => 0, 'off' => 0, 'terrace' => 0];
 
     $previousTime = null;
     $previousLocation = null;
@@ -195,6 +211,15 @@ try {
             }
 
             $locationSummary[$baseLocation] += $seconds;
+
+            $machineNo = (int)($row["MACHINE_NO"] ?? 0);
+            if (in_array($machineNo, $DESK_ON, true)) {
+                $deskSec['on'] += $seconds;
+            } elseif (in_array($machineNo, $DESK_OFF, true)) {
+                $deskSec['off'] += $seconds;
+            } elseif (in_array($machineNo, $DESK_TER, true)) {
+                $deskSec['terrace'] += $seconds;
+            }
         }
 
         /*
@@ -266,7 +291,12 @@ try {
             "records" => $records,
             "summary" => [
                 "byLocation" => $locationData,
-                "totalOfficeTime" => $totalOfficeTime
+                "totalOfficeTime" => $totalOfficeTime,
+                "desk" => $worksite === "SDLPN" ? null : [
+                    "onDesk"  => formatDuration($deskSec['on']),
+                    "offDesk" => formatDuration($deskSec['off']),
+                    "terrace" => formatDuration($deskSec['terrace']),
+                ],
             ]
         ]
     );

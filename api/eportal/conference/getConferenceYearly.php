@@ -24,6 +24,7 @@ SELECT
     c.id,
     r.room_label,
     TO_CHAR(c.start_time,'DD-Mon-YYYY') DT,
+    TO_CHAR(c.start_time,'YYYY-MM-DD') YMD,
     TO_CHAR(c.start_time,'HH24:MI') STARTTIME,
     TO_CHAR(c.end_time,'HH24:MI') ENDTIME,
     c.book_by_emp,

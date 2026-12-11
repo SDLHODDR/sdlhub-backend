@@ -151,11 +151,13 @@ try {
         )
         SELECT E.EMP_CODE,
                TO_CHAR(D.DT, 'DD') AS DAY_NO,
+               -- Present wins; then a holiday; a weekly off inside a leave's dates counts as that leave.
                CASE
                  WHEN A.DT IS NOT NULL THEN 'P'
-                 WHEN H.DT IS NOT NULL THEN CASE WHEN H.HOL_TYPE = 'W' THEN 'WO' ELSE 'H' END
-                 ELSE (SELECT MAX(L.LVE_CODE) FROM lve L
-                        WHERE L.EMP_CODE = E.EMP_CODE AND D.DT BETWEEN L.FR AND L.TO_DT)
+                 WHEN H.DT IS NOT NULL AND H.HOL_TYPE <> 'W' THEN 'H'
+                 ELSE NVL((SELECT MAX(L.LVE_CODE) FROM lve L
+                            WHERE L.EMP_CODE = E.EMP_CODE AND D.DT BETWEEN L.FR AND L.TO_DT),
+                          CASE WHEN H.DT IS NOT NULL THEN 'WO' END)
                END AS STATUS
           FROM emps E
          CROSS JOIN month_dates D
@@ -169,6 +171,23 @@ try {
         if ($status !== '') {
             $statusByEmp[$r['EMP_CODE']][(string)(int)$r['DAY_NO']] = $status;
         }
+    }
+
+    // Sandwich rule: weekly offs between two days of the same leave (e.g. PL on Friday and
+    // PL on Monday, applied separately) are counted as that leave, not as weekly offs.
+    foreach ($statusByEmp as $code => $days) {
+        $d = 1;
+        while ($d <= $daysInMonth) {
+            if (($days[(string)$d] ?? '') !== 'WO') { $d++; continue; }
+            $start = $d;
+            while ($d <= $daysInMonth && ($days[(string)$d] ?? '') === 'WO') $d++;
+            $before = $days[(string)($start - 1)] ?? '';
+            $after  = $days[(string)$d] ?? '';
+            if ($before !== '' && $before === $after && !in_array($before, ['P', 'H', 'WO', 'A'], true)) {
+                for ($x = $start; $x < $d; $x++) $days[(string)$x] = $before;
+            }
+        }
+        $statusByEmp[$code] = $days;
     }
 
     $employees = array_map(fn($t) => [

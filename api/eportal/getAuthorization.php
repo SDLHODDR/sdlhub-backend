@@ -37,13 +37,15 @@ try {
             -- eut.ID is selected so that UNION only drops a task found by both branches;
             -- with TASK_ID alone, all open tasks of one type collapsed into one row and the
             -- count always showed 1 (e.g. 2 conference bookings pending, badge 1).
-            -- Outdoor Duty review-post-remarks tasks (21) count under Outdoor Duty (349):
-            -- 21 has no EPT_TASK_MASTER row and is listed on the 349 page. Counted only once
-            -- the employee has submitted the post remarks.
+            -- Outdoor Duty tasks are listed under their own names (21 and 22 have no
+            -- EPT_TASK_MASTER row; names below, pages /taskauthorization/21 and /22):
+            --   349 Outdoor Duty Request (manager), 22 Outdoor Duty Post Remarks (employee),
+            --   21 Review Outdoor Duty Post Remarks (manager).
+            -- 21 is counted only once the employee has submitted the post remarks.
             -- Also the employee's post meeting remarks task (22), counted while the employee
             -- has something to do: remarks to submit (approved request), or the task to close
             -- (approver has read the remarks).
-            SELECT eut.ID, CASE WHEN eut.TASK_ID IN (21, 22) THEN 349 ELSE eut.TASK_ID END TASK_ID
+            SELECT eut.ID, eut.TASK_ID
             FROM EPT_USER_TASKS eut
             WHERE eut.EMP_CODE_FOR = :emp_code
               AND eut.STATUS = 'O'
@@ -76,15 +78,18 @@ try {
         )
         SELECT 
             t.TASK_ID,
-            etm.TASK_DESC,
+            NVL(etm.TASK_DESC, CASE t.TASK_ID WHEN 22 THEN 'Outdoor Duty Post Remarks'
+                                              WHEN 21 THEN 'Review Outdoor Duty Post Remarks' END) TASK_DESC,
             COUNT(*) AS TOTAL
         FROM active_tasks t
-        INNER JOIN EPT_TASK_MASTER etm 
+        LEFT JOIN EPT_TASK_MASTER etm 
             ON etm.ID = t.TASK_ID
+        WHERE etm.ID IS NOT NULL OR t.TASK_ID IN (21, 22)
         GROUP BY 
             t.TASK_ID,
             etm.TASK_DESC
-        ORDER BY t.TASK_ID
+        -- the three Outdoor Duty tasks next to each other: 349, 22, 21
+        ORDER BY CASE WHEN t.TASK_ID IN (21, 22) THEN 349 ELSE t.TASK_ID END, CASE t.TASK_ID WHEN 349 THEN 0 WHEN 22 THEN 1 ELSE 2 END
     ";
 
     $stmt = oci_parse($sql___func___con, $sql);

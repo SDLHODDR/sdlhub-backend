@@ -22,21 +22,44 @@ try {
        FILE VALIDATION
     =========================================== */
 
-    if (
-        !isset($_FILES['profile_image']) ||
-        $_FILES['profile_image']['error'] !== UPLOAD_ERR_OK
-    ) {
-        apiResponse(false, "No file uploaded.", null, 400);
+    $upload = $_FILES['profile_image'] ?? null;
+    if (!$upload || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        $code = $upload['error'] ?? UPLOAD_ERR_NO_FILE;
+        if ($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE) {
+            apiResponse(false, "The image is too large for the server's upload limit.", null, 400);
+        }
+        if ($code !== UPLOAD_ERR_NO_FILE) {
+            error_log("uploadProfileImage: PHP upload error code {$code} for {$empCode}");
+        }
+        apiResponse(false, $code === UPLOAD_ERR_NO_FILE ? "No file uploaded." : "The image could not be received. Please try again.", null, 400);
+    }
+
+    if ($upload['size'] > 5 * 1024 * 1024) {
+        apiResponse(false, "Profile image cannot exceed 5 MB.", null, 400);
+    }
+
+    // Must really be an image (it is saved in a public folder), not just named like one.
+    $info = @getimagesize($upload['tmp_name']);
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
+        apiResponse(false, "Please choose a JPG, PNG, GIF or WebP image.", null, 400);
     }
 
     /* ===========================================
-       CREATE DIRECTORY IF NOT EXISTS
+       FOLDER: must exist and be writable by the web server user
     =========================================== */
 
     $uploadDir = rtrim($_ENV["PUBLIC_PATH"], "/") . "/profiles/";
+    $phpUser = function_exists('posix_geteuid') && function_exists('posix_getpwuid')
+        ? (posix_getpwuid(posix_geteuid())['name'] ?? 'unknown')
+        : get_current_user();
 
-    if (!is_dir($uploadDir)) {
-        mkdir($uploadDir, 0775, true);
+    if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
+        error_log("uploadProfileImage: cannot create folder {$uploadDir} (PHP runs as {$phpUser})");
+        apiResponse(false, "Profile photos folder is missing on the server. Please contact IT.", null, 500);
+    }
+    if (!is_writable($uploadDir)) {
+        error_log("uploadProfileImage: folder {$uploadDir} is not writable by {$phpUser}");
+        apiResponse(false, "Profile photos folder is not writable on the server. Please contact IT.", null, 500);
     }
 
     /* ===========================================
@@ -46,9 +69,20 @@ try {
     $fileName = $empCode . ".jpg";
     $filePath = $uploadDir . $fileName;
 
-    if (!move_uploaded_file($_FILES['profile_image']['tmp_name'], $filePath)) {
+    // An older photo owned by another user (e.g. copied in by a deploy) cannot be overwritten in place.
+    if (is_file($filePath) && !is_writable($filePath)) {
+        if (!@unlink($filePath)) {
+            error_log("uploadProfileImage: cannot replace {$filePath} (not writable by {$phpUser})");
+            apiResponse(false, "Your old profile photo cannot be replaced on the server. Please contact IT.", null, 500);
+        }
+    }
+
+    if (!move_uploaded_file($upload['tmp_name'], $filePath)) {
+        $err = error_get_last()['message'] ?? 'unknown';
+        error_log("uploadProfileImage: move to {$filePath} failed as {$phpUser}: {$err}");
         apiResponse(false, "Failed to upload profile image.", null, 500);
     }
+    @chmod($filePath, 0664);
 
     /* ===========================================
        BUILD IMAGE URL
@@ -70,12 +104,7 @@ try {
 
 } catch (Throwable $e) {
 
-    logOracleError(
-        [
-            "message" => $e->getMessage()
-        ],
-        "uploadProfileImage.php"
-    );
+    error_log("uploadProfileImage: " . $e->getMessage());
 
     apiResponse(false, "Unable to upload profile image.", null, 500);
 }
