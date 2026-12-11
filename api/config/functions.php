@@ -1178,4 +1178,54 @@ function executeSelectQry($sqlVal)
 
     return $rows;
 }
-?>
+
+/**
+ * Terrace and Off Desk time of one employee on one day, in seconds, from the
+ * EPP procedure get_terace_offdesk_time (synonym EPP_GET_TERACE_OFFDESK_TIME):
+ *   terrace = machine 13 "out" punches, offDesk = all other "out" punches.
+ * $date is a string in $format (Oracle date format), e.g. '11-DEC-2026', 'DD-MON-YYYY'.
+ * Returns ['terrace' => int, 'offDesk' => int]; zeros when the call fails.
+ */
+function getTerraceOffDeskSeconds($empCode, $date, $format = 'DD-MON-YYYY')
+{
+    global $sql___func___con;
+
+    $result = ['terrace' => 0, 'offDesk' => 0];
+    $sqlVal = "BEGIN EPP_GET_TERACE_OFFDESK_TIME(:emp_code, TO_DATE(:ason_date, :date_fmt), :trc_time, :off_desk); END;";
+
+    $stmt = oci_parse($sql___func___con, $sqlVal);
+    if (!$stmt) {
+        logOracleError(oci_error($sql___func___con), $sqlVal);
+        return $result;
+    }
+
+    $empCode = (string)$empCode;
+    $date    = (string)$date;
+    $format  = (string)$format;
+    $trcTime = null;
+    $offDesk = null;
+
+    oci_bind_by_name($stmt, ':emp_code', $empCode);
+    oci_bind_by_name($stmt, ':ason_date', $date);
+    oci_bind_by_name($stmt, ':date_fmt', $format);
+    oci_bind_by_name($stmt, ':trc_time', $trcTime, 40);
+    oci_bind_by_name($stmt, ':off_desk', $offDesk, 40);
+
+    if (!oci_execute($stmt, OCI_DEFAULT)) {
+        logOracleError(oci_error($stmt), $sqlVal);
+        oci_free_statement($stmt);
+        return $result;
+    }
+    oci_free_statement($stmt);
+
+    $result['terrace'] = max(0, (int)round((float)($trcTime ?? 0)));
+    $result['offDesk'] = max(0, (int)round((float)($offDesk ?? 0)));
+    return $result;
+}
+
+/** Seconds as "HH:MM" (hours may pass 24). */
+function secondsToHhMm($seconds)
+{
+    $seconds = max(0, (int)$seconds);
+    return sprintf('%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60));
+}

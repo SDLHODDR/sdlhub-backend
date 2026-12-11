@@ -200,21 +200,8 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         AND emp_code=:emp_code
     ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
-    $offDesk = attdNormalizeKeys(singRec("
-        SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
-        FROM EPT_bcs_attd_daily 
-        WHERE machine_no in (4,7,8,12) 
-        AND ason_date = TO_DATE(:attd_date,'DD-MON-YYYY')
-        AND emp_code=:emp_code
-    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
-
-    $terrace = attdNormalizeKeys(singRec("
-        SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
-        FROM EPT_bcs_attd_daily 
-        WHERE machine_no in (13) 
-        AND ason_date = TO_DATE(:attd_date,'DD-MON-YYYY')
-        AND emp_code=:emp_code
-    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
+    /* Off Desk / Terrace: from the EPP procedure (seconds), see getTerraceOffDeskSeconds(). */
+    $trcOff = getTerraceOffDeskSeconds($empCode, $dateDb, 'DD-MON-YYYY');
 
     return [
         "in" => $att['IN_TIME'] ?? '-',
@@ -226,8 +213,8 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         "tour" => $tour,
         "workHr" => $workHr,
         "onDesk" => $onDesk['TM'] ?? '00:00',
-        "offDesk" => $offDesk['TM'] ?? '00:00',
-        "terrace" => $terrace['TM'] ?? '00:00',
+        "offDesk" => secondsToHhMm($trcOff['offDesk']),
+        "terrace" => secondsToHhMm($trcOff['terrace']),
         "extra" => $extra,
         "description" => $desc,
         "isLate" => $isLate,
