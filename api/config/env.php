@@ -23,7 +23,12 @@ $_ENV["TRUSTED_PROXIES"] = "127.0.0.1,::1";
 |--------------------------------------------------------------------------
 */
 
-$_ENV["PUBLIC_PATH"] = "/var/www/html/sdlhub-public";
+// The sdlhub-public folder sits next to the backend folder, wherever that is installed:
+//   local:  /var/www/html/sdlhub-backend  ->  /var/www/html/sdlhub-public
+//   server: /var/www/sdlhub-backend       ->  /var/www/sdlhub-public
+// (this file is sdlhub-backend/api/config/env.php). A fixed "/var/www/html/..." path
+// broke the profile photo and standee uploads on the server.
+$_ENV["PUBLIC_PATH"] = dirname(__DIR__, 3) . "/sdlhub-public";
 
 // Built from the host the browser called (localhost, 192.168.10.151, ...), so links to
 // profile images and downloads work on every server. A fixed "http://localhost" would make
