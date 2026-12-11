@@ -172,21 +172,13 @@ try {
             } else if($data['out_type']=='OI')
             {
 
-                $offDesk = singRec("
-                    SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
-                    FROM EPT_bcs_attd_daily 
-                    WHERE machine_no in (4,7,8,12)  
-                    AND ason_date = TO_DATE(:gpass_date, 'DD-MON-RR')
-                    AND emp_code = :emp_code", $attdBinds);
-
-                $terrace = singRec("
-                    SELECT to_char(to_date(sum(time_diff_sec),'sssss'),'hh24:mi') tm 
-                    FROM EPT_bcs_attd_daily 
-                    WHERE machine_no in (13) 
-                    AND ason_date = TO_DATE(:gpass_date, 'DD-MON-RR')
-                    AND emp_code = :emp_code", $attdBinds);
-                                                                
-                $tmOffDesk = sum_the_time($offDesk['TM'].':00',$terrace['TM'].':00');
+                // Off Desk + Terrace from the EPP procedure (seconds).
+                $trcOff = getTerraceOffDeskSeconds(
+                    $attdBinds[':emp_code'],
+                    $attdBinds[':gpass_date'],
+                    'DD-MON-RR'
+                );
+                $tmOffDesk = secondsToHhMm($trcOff['offDesk'] + $trcOff['terrace']);
 
                 $returnArr['keyRt'] = "Out of office";
                 $returnArr['valRt'] = $tmOffDesk . " Hrs";

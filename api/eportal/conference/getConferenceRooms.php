@@ -61,18 +61,10 @@ try {
     $offset = ($page - 1) * $limit;
 
     /*
-    --------------------------------------------------------------------------
-    DATE RANGE
-    --------------------------------------------------------------------------
-
-        Fetch only records from one month before today onward.
-
-        Example:
-        Today = 31-Aug-2026
-        From = 31-Jul-2026
-
-        TRUNC(SYSDATE) removes the current time portion.
-    */
+     * DATE RANGE: bookings from $historyMonths months before today onwards,
+     * always counted from the current date (SYSDATE), never a fixed date.
+     */
+    $historyMonths = 12;
 
     /*
     |--------------------------------------------------------------------------
@@ -89,7 +81,7 @@ try {
                 OR C.BOOK_BY_EMP = :emp_code
             )
         AND C.STATUS IN ('A','X','N','T','R')
-        AND C.START_TIME >= ADD_MONTHS( TRUNC(SYSDATE), -1 )
+        AND C.START_TIME >= ADD_MONTHS( TRUNC(SYSDATE), -:history_months )
     ";
 
     $checkStmt = oci_parse(
@@ -107,6 +99,7 @@ try {
         ":emp_code",
         $empCode
     );
+    oci_bind_by_name($checkStmt, ":history_months", $historyMonths, -1, SQLT_INT);
 
     if (!oci_execute($checkStmt)) {
         $e = oci_error($checkStmt);
@@ -170,7 +163,7 @@ try {
             )
         AND C.STATUS IN ('A','X','N','T','R')
 
-        AND C.START_TIME >= ADD_MONTHS( TRUNC(SYSDATE), -1 )
+        AND C.START_TIME >= ADD_MONTHS( TRUNC(SYSDATE), -:history_months )
 
         ORDER BY C.START_TIME DESC
         ) q
@@ -197,6 +190,7 @@ try {
         ":emp_code",
         $empCode
     );
+    oci_bind_by_name($stmt, ":history_months", $historyMonths, -1, SQLT_INT);
 
     oci_bind_by_name($stmt, ":row_from", $rowFrom, -1, SQLT_INT);
     oci_bind_by_name($stmt, ":row_to", $rowTo, -1, SQLT_INT);

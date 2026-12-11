@@ -16,7 +16,7 @@ header("Content-Type: application/json");
 const PU_MAX_ADD = 200;
 
 try {
-    mastersRequireMenu('eportal/profile-maintenance', $empCode);
+    mastersRequireMenu(['eportal/profile-maintenance', 'emp_profile.php'], $empCode);
 
     $method = $_SERVER['REQUEST_METHOD'];
     $profileId = (int)($method === 'GET' ? ($_GET['profileId'] ?? 0) : ($data['profileId'] ?? 0));

@@ -30,17 +30,28 @@ if (!is_array($data)) {
 }
 
 /** Stops with 403 unless one of the user's profiles has the submenu with this route. */
-function mastersRequireMenu(string $route, string $empCode): void
+function mastersRequireMenu($routes, string $empCode): void
 {
-    $ok = singRec("
+    // A page can be stored under its new route or, in the live DB, under the old
+    // ePortal page name (getMenu.php maps e.g. emp_profile.php to
+    // eportal/profile-maintenance): accept every name given, case and spaces ignored.
+    $routes = array_values(array_unique(array_map(fn($r) => strtolower(trim((string)$r)), (array)$routes)));
+    $binds = [':emp_code' => $empCode];
+    $names = [];
+    foreach ($routes as $i => $r) {
+        $names[] = ':route' . $i;
+        $binds[':route' . $i] = $r;
+    }
+    $ok = $names ? singRec("
         SELECT 1 AS Y FROM DUAL
          WHERE EXISTS (
             SELECT 1
               FROM EPT_SUBMENU S
               JOIN EPT_PROFILE_MENU P ON P.SUB_MENU_ID = S.ID
               JOIN EPT_EMP_PROFILE EP ON EP.PROFILE_ID = P.PROFILE_ID
-             WHERE S.PROG_URL = :route AND S.STATUS = 'A' AND EP.EMP_CODE = :emp_code)
-    ", [':route' => $route, ':emp_code' => $empCode]);
+             WHERE LOWER(TRIM(S.PROG_URL)) IN (" . implode(', ', $names) . ")
+               AND S.STATUS = 'A' AND EP.EMP_CODE = :emp_code)
+    ", $binds) : [];
     if (empty($ok['Y'])) {
         header('Content-Type: application/json');
         apiResponse(false, "You do not have access to this page.", null, 403);

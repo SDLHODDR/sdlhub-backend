@@ -152,7 +152,8 @@ try {
     $locationSummary = [];
 
     /*
-     * On Desk / Off Desk / Terrace: same rule as the old ePortal and the
+     * On Desk (Off Desk / Terrace now come from the EPP procedure, see below):
+     * same rule as the old ePortal and the
      * "Last 10 days" widget (EPT_BCS_ATTD_DAILY). The time between two punches
      * belongs to the machine of the punch that ends it:
      *   5, 6, 11  (5th / 6th Floor Main Out, Tr Room-02 Out) -> On Desk
@@ -283,6 +284,20 @@ try {
     |--------------------------------------------------------------------------
     */
 
+    /*
+     * Off Desk / Terrace come from the EPP procedure get_terace_offdesk_time
+     * (same figures as the old ePortal); On Desk stays worked out from the punches.
+     */
+    $deskSummary = null;
+    if ($worksite !== "SDLPN") {
+        $trcOff = getTerraceOffDeskSeconds($empCode, $date, 'DD-MON-YYYY');
+        $deskSummary = [
+            "onDesk"  => formatDuration($deskSec['on']),
+            "offDesk" => formatDuration($trcOff['offDesk']),
+            "terrace" => formatDuration($trcOff['terrace']),
+        ];
+    }
+
     apiResponse(
         true,
         "Attendance timeline fetched successfully.",
@@ -292,11 +307,7 @@ try {
             "summary" => [
                 "byLocation" => $locationData,
                 "totalOfficeTime" => $totalOfficeTime,
-                "desk" => $worksite === "SDLPN" ? null : [
-                    "onDesk"  => formatDuration($deskSec['on']),
-                    "offDesk" => formatDuration($deskSec['off']),
-                    "terrace" => formatDuration($deskSec['terrace']),
-                ],
+                "desk" => $deskSummary,
             ]
         ]
     );
