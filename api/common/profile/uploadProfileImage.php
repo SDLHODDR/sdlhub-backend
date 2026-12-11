@@ -94,6 +94,10 @@ try {
         . "?v="
         . filemtime($filePath);
 
+    // The header photo comes from the session (session_check.php): keep it current, so
+    // a page refresh shows the new photo too, not only the next login.
+    $_SESSION['profile_image'] = $imageUrl;
+
     apiResponse(
         true,
         "Profile image uploaded successfully.",
