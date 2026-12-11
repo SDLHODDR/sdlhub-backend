@@ -92,14 +92,32 @@ function eppLoanChgCol(): string
     return isset($cols['CHG_0N']) ? 'CHG_0N' : 'CHG_ON';
 }
 
-/** Loans of the site's employees (the picker), newest first. */
+/**
+ * Loans of the site's employees (the picker and the table view), newest first:
+ * [{code, label, empCode, empName, scheme, issueDate, loanAmt, term, emi, balance, status, changedOn, changedBy}].
+ */
 function eppLoanList(string $site): array
 {
+    $chg = eppLoanChgCol();
     return array_map(fn($r) => [
-        'code'  => trim((string)$r['LOAN_NO']),
-        'label' => trim((string)$r['LOAN_NO']) . ' - ' . trim((string)$r['EMP_CODE']) . ' - ' . trim((string)$r['NAME']),
+        'code'      => trim((string)$r['LOAN_NO']),
+        'label'     => trim((string)$r['LOAN_NO']) . ' - ' . trim((string)$r['EMP_CODE']) . ' - ' . trim((string)$r['NAME']),
+        'empCode'   => trim((string)$r['EMP_CODE']),
+        'empName'   => trim((string)$r['NAME']),
+        'scheme'    => trim((string)($r['SCHEME_NO'] ?? '')),
+        'issueDate' => (string)($r['ISSUE_TXT'] ?? ''),
+        'loanAmt'   => eppLoanNum($r['LOAN_AMT']),
+        'term'      => eppLoanNum($r['TERM']),
+        'emi'       => eppLoanNum($r['MON_INST']),
+        'balance'   => eppLoanNum($r['BALANCE_AMT']),
+        'status'    => trim((string)$r['STATUS']) ?: 'N',
+        'changedOn' => (string)($r['CHANGED_ON'] ?? ''),
+        'changedBy' => trim((string)($r['CHG_BY'] ?? '')),
     ], multiRec(
-        "SELECT L.LOAN_NO, L.EMP_CODE, TRIM(E.EMP_FNAME) || ' ' || TRIM(E.EMP_LNAME) AS NAME
+        "SELECT L.LOAN_NO, L.EMP_CODE, TRIM(E.EMP_FNAME) || ' ' || TRIM(E.EMP_LNAME) AS NAME,
+                TRIM(L.SCHEME_NO) AS SCHEME_NO, TO_CHAR(L.ISSUE_DATE, 'DD-Mon-YYYY') AS ISSUE_TXT,
+                L.LOAN_AMT, L.TERM, L.MON_INST, L.BALANCE_AMT, TRIM(L.STATUS) AS STATUS,
+                TO_CHAR(L.{$chg}, 'DD-Mon-YYYY') AS CHANGED_ON, TRIM(L.CHG_BY) AS CHG_BY
            FROM " . EPP_LOAN_TABLE . " L JOIN BCS_EMPLOYEE E ON TRIM(E.EMP_CODE) = TRIM(L.EMP_CODE)
           WHERE TRIM(E.PAY_SITE) = :p_site
           ORDER BY L.LOAN_NO DESC",

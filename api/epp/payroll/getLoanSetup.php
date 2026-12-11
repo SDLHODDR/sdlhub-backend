@@ -1,7 +1,7 @@
 <?php
 /*
  * Loans page start-up (the login site's employees' loans).
- * Response: { canEdit, loans: [{code, label}], options: {employees, schemes, accounts, banks, payModes}, sizes }
+ * Response: { canEdit, loans: [{code, label, empName, scheme, issueDate, loanAmt, term, emi, balance, status, ...}], options: {employees, schemes, accounts, banks, payModes}, sizes }
  */
 
 require_once __DIR__ . "/loanCommon.php";

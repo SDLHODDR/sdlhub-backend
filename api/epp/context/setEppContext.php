@@ -18,7 +18,7 @@ try {
 
     $errors = [];
     if ($yearCode === '') $errors['year'] = "Please select a year.";
-    if ($siteCode === '') $errors['site'] = "Please select a company.";
+    if ($siteCode === '') $errors['site'] = "Please select a site.";
     if ($errors) {
         apiResponse(false, reset($errors), null, 422, $errors);
     }
@@ -36,7 +36,7 @@ try {
 
     $site = array_values(array_filter(eppSiteOptions($empCode), fn($s) => $s['value'] === $siteCode))[0] ?? null;
     if (!$site) {
-        apiResponse(false, "You don't have access to this company.", null, 403, ['site' => "You don't have access to this company."]);
+        apiResponse(false, "You don't have access to this site.", null, 403, ['site' => "You don't have access to this site."]);
     }
 
     $_SESSION['epp_context'] = [
@@ -48,7 +48,7 @@ try {
         'siteLabel' => $site['label'],
     ];
 
-    apiResponse(true, "EPP year and company set.", $_SESSION['epp_context']);
+    apiResponse(true, "EPP year and site set.", $_SESSION['epp_context']);
 } catch (Throwable $e) {
-    apiResponse(false, "Unable to set the EPP year and company.", null, 500, ['exception' => $e->getMessage()]);
+    apiResponse(false, "Unable to set the EPP year and site.", null, 500, ['exception' => $e->getMessage()]);
 }

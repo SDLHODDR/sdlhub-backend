@@ -1,7 +1,7 @@
 <?php
 /*
  * Account Period: the periods for the picker and the field sizes.
- * Response: { list: [{code, label, status}], sizes: {CODE, DOC_PREFIX}, statuses: [{value, label}] }
+ * Response: { list: [{code, label, status, fromDate, toDate, docPrefix, changedOn, changedBy}], sizes: {CODE, DOC_PREFIX}, statuses: [{value, label}] }
  */
 
 require_once __DIR__ . "/acctPeriodCommon.php";

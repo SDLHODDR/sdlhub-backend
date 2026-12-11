@@ -338,3 +338,34 @@ function eppTermGet(array $cfg, string $kind, string $code): ?array
     }
     return $term;
 }
+
+/**
+ * Every row of the page for its table view, in picker order: [{code, status, changedOn, changedBy, values: {FIELD: value}}].
+ * Values as the form shows them (numbers like .5 with a leading 0).
+ */
+function eppTermRows(array $cfg): array
+{
+    ['table' => $t, 'key' => $k] = $cfg;
+    $cols = array_unique(array_merge(array_keys($cfg['fields']), ['STATUS']));
+    $audit = eppTermHasCol($cfg, 'CHG_ON') ? "TO_CHAR(CHG_ON, 'DD-Mon-YYYY') AS CHG_ON_TXT, CHG_BY, " : '';
+    $binds = [];
+    $where = eppTermScope($cfg, $binds);
+    $rows = multiRec(
+        "SELECT TO_CHAR({$k}) AS CODE_, {$audit}" . implode(', ', $cols) . " FROM {$t} WHERE {$where} ORDER BY {$k}",
+        $binds
+    );
+    return array_map(function ($r) use ($cfg) {
+        $values = [];
+        foreach ($cfg['fields'] as $c => [, $type]) {
+            $value = trim((string)($r[$c] ?? ''));
+            $values[$c] = $type === 'number' && str_starts_with($value, '.') ? "0{$value}" : $value;
+        }
+        return [
+            'code'      => trim((string)$r['CODE_']),
+            'status'    => trim((string)$r['STATUS']),
+            'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
+            'changedBy' => trim((string)($r['CHG_BY'] ?? '')),
+            'values'    => $values,
+        ];
+    }, $rows ?: []);
+}

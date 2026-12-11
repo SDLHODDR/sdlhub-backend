@@ -98,3 +98,33 @@ function eppAdsSlab(string $code, string $id): ?array
         [':p_id' => $id, ':p_code' => $code]
     )[0] ?? null;
 }
+
+/**
+ * Every slab of every AD code, for the table view (AD code, then newest slab first):
+ * [{code (slab ID), adCode, adName, slabNo, EFF_DATE, EXP_DATE, AMOUNT, MIN_BASE_AMT, MAX_BASE_AMT, current}].
+ */
+function eppAdsAll(): array
+{
+    $rows = multiRec(
+        "SELECT TO_CHAR(S.ID) AS ID, TRIM(S.AD_CODE) AS AD_CODE, A.DESCR AS AD_NAME, TRIM(S.SLAB_NO) AS SLAB_NO,
+                TO_CHAR(S.EFF_DATE, 'YYYY-MM-DD') AS EFF_DATE, TO_CHAR(S.EXP_DATE, 'YYYY-MM-DD') AS EXP_DATE,
+                S.AMOUNT, S.MIN_BASE_AMT, S.MAX_BASE_AMT,
+                CASE WHEN S.EXP_DATE IS NULL OR TRUNC(S.EXP_DATE) >= TRUNC(SYSDATE) THEN 1 ELSE 0 END AS CUR
+           FROM " . EPP_ADS_TABLE . " S LEFT JOIN BCS_ALLW_DEDN A ON TRIM(A.AD_CODE) = TRIM(S.AD_CODE)
+          ORDER BY TRIM(S.AD_CODE),
+                   CASE WHEN REGEXP_LIKE(TRIM(S.SLAB_NO), '^[0-9]+$') THEN TO_NUMBER(TRIM(S.SLAB_NO)) END DESC NULLS LAST,
+                   S.EFF_DATE DESC"
+    ) ?: [];
+    return array_map(fn($r) => [
+        'code'         => trim((string)$r['ID']),
+        'adCode'       => (string)$r['AD_CODE'],
+        'adName'       => trim((string)($r['AD_NAME'] ?? '')),
+        'slabNo'       => (string)$r['SLAB_NO'],
+        'EFF_DATE'     => (string)$r['EFF_DATE'],
+        'EXP_DATE'     => (string)($r['EXP_DATE'] ?? ''),
+        'AMOUNT'       => eppAdsNum($r['AMOUNT']),
+        'MIN_BASE_AMT' => eppAdsNum($r['MIN_BASE_AMT']),
+        'MAX_BASE_AMT' => eppAdsNum($r['MAX_BASE_AMT']),
+        'current'      => (int)$r['CUR'] === 1,
+    ], $rows);
+}

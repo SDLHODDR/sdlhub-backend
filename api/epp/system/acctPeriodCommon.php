@@ -47,17 +47,23 @@ function eppApSizes(): array
     return $sizes;
 }
 
-/** Periods for the picker, latest first: [{code, label, status}]. */
+/** Periods for the picker and the table view, latest first: [{code, label, status, fromDate, toDate, docPrefix, changedOn, changedBy}]. */
 function eppApList(): array
 {
     $rows = multiRec(
-        "SELECT CODE, TO_CHAR(FR_DATE, 'DD-Mon-YYYY') AS FR_TXT, TO_CHAR(TO_DATE, 'DD-Mon-YYYY') AS TO_TXT, STATUS
+        "SELECT CODE, TO_CHAR(FR_DATE, 'DD-Mon-YYYY') AS FR_TXT, TO_CHAR(TO_DATE, 'DD-Mon-YYYY') AS TO_TXT, STATUS,
+                DOC_PREFIX, TO_CHAR(CHG_ON, 'DD-Mon-YYYY') AS CHG_ON_TXT, CHG_BY
            FROM BCS_ACCT_PERIOD ORDER BY FR_DATE DESC, CODE"
     );
     return array_map(fn($r) => [
-        'code'   => (string)$r['CODE'],
-        'label'  => trim((string)$r['CODE']) . " ({$r['FR_TXT']} to {$r['TO_TXT']})",
-        'status' => trim((string)$r['STATUS']),
+        'code'      => (string)$r['CODE'],
+        'label'     => trim((string)$r['CODE']) . " ({$r['FR_TXT']} to {$r['TO_TXT']})",
+        'status'    => trim((string)$r['STATUS']),
+        'fromDate'  => (string)$r['FR_TXT'],
+        'toDate'    => (string)$r['TO_TXT'],
+        'docPrefix' => trim((string)$r['DOC_PREFIX']),
+        'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
+        'changedBy' => trim((string)($r['CHG_BY'] ?? '')),
     ], $rows ?: []);
 }
 

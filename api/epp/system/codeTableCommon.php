@@ -406,6 +406,39 @@ function eppCtOptions(array $cfg): array
     return $out;
 }
 
+/** A row's field values: {COL: value}, trimmed; decimals as typed (".5" from Oracle -> "0.500000"), as the old page showed them. */
+function eppCtValues(array $cfg, array $r): array
+{
+    $values = [];
+    $decimals = array_column(array_filter($cfg['fields'], fn($f) => $f['type'] === 'decimal'), 'scale', 'col');
+    foreach (array_column($cfg['fields'], 'col') as $col) {
+        $value = trim((string)($r[$col] ?? ''));
+        if (isset($decimals[$col]) && $value !== '' && is_numeric($value)) {
+            $value = number_format((float)$value, $decimals[$col], '.', '');
+        }
+        $values[$col] = $value;
+    }
+    return $values;
+}
+
+/** Every record with its values, in the picker's order (the table view): [{code, values, changedOn, changedBy}]. */
+function eppCtRows(array $cfg): array
+{
+    $cols = array_column($cfg['fields'], 'col');
+    $first = $cfg['listCols'][0];
+    $extra = $cfg['hasChg'] ? ", TO_CHAR({$cfg['chgOn']}, 'DD-Mon-YYYY') AS CHG_ON_TXT, {$cfg['chgBy']} AS CHG_BY_TXT" : "";
+    $rows = multiRec(
+        "SELECT {$cfg['key']} AS CODE" . ($cols ? ", " . implode(', ', $cols) : "") . "{$extra}
+           FROM {$cfg['table']} ORDER BY {$first}, {$cfg['key']}"
+    );
+    return array_map(fn($r) => [
+        'code'      => (string)$r['CODE'],
+        'values'    => eppCtValues($cfg, $r),
+        'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
+        'changedBy' => trim((string)($r['CHG_BY_TXT'] ?? '')),
+    ], $rows ?: []);
+}
+
 /** One record: {code, values: {COL: value}, changedOn, changedBy, status}; null when not found. */
 function eppCtGet(array $cfg, string $code): ?array
 {
@@ -423,19 +456,9 @@ function eppCtGet(array $cfg, string $code): ?array
     }
     $r = $rows[0];
 
-    $values = [];
-    $decimals = array_column(array_filter($cfg['fields'], fn($f) => $f['type'] === 'decimal'), 'scale', 'col');
-    foreach ($cols as $col) {
-        $value = trim((string)($r[$col] ?? ''));
-        // Decimals as typed (".5" from Oracle -> "0.500000"), as the old page showed them.
-        if (isset($decimals[$col]) && $value !== '' && is_numeric($value)) {
-            $value = number_format((float)$value, $decimals[$col], '.', '');
-        }
-        $values[$col] = $value;
-    }
     return [
         'code'      => (string)$r['CODE'],
-        'values'    => $values,
+        'values'    => eppCtValues($cfg, $r),
         'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
         'changedBy' => trim((string)($r['CHG_BY_TXT'] ?? '')),
         'status'    => trim((string)($r['STATUS'] ?? '')),
