@@ -47,6 +47,12 @@ try {
     foreach (lrInsights(array_values(array_filter($ids, static fn($id) => isset($openTasks[$id])))) as $item) {
         $checks[$item['id']] = $item;
     }
+    // Earliest leave first, as the balance check reserves the requests ahead of each one.
+    usort($ids, static function ($a, $b) use ($checks) {
+        $fa = $checks[$a]['fromIso'] ?? '9999-12-31';
+        $fb = $checks[$b]['fromIso'] ?? '9999-12-31';
+        return $fa <=> $fb ?: (int)$a <=> (int)$b;
+    });
 
     // Decided requests whose task is still open (stale tasks): status by ID.
     $staleIds = array_values(array_filter($ids, static fn($id) => isset($openTasks[$id]) && !isset($checks[$id])));
