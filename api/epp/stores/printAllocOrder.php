@@ -11,7 +11,7 @@
  * available here: the signatory's name is printed with space to sign.
  */
 
-require_once __DIR__ . "/allocOrderCommon.php";
+require_once __DIR__ . "/allocIssueCommon.php"; // allocOrderCommon.php + eppAliAccess (Allocation Order or Allocation Issue)
 require_once __DIR__ . "/../../../vendor/autoload.php";
 
 use Mpdf\Mpdf;
@@ -20,7 +20,7 @@ $h = fn($v) => htmlspecialchars(trim((string)$v), ENT_QUOTES, 'UTF-8');
 $nl = fn($v) => nl2br($h($v));
 
 try {
-    eppAloAccess($empCode);
+    eppAliAccess($empCode);
     $issueId = trim((string)($_GET['issueId'] ?? ''));
     $kind = (string)($_GET['kind'] ?? 'letter');
     $issue = ctype_digit($issueId) ? (multiRec(
