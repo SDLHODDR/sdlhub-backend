@@ -84,6 +84,31 @@ try {
         require_once __DIR__ . "/../stores/consOrderCommon.php";
         eppCoCheckDecide($loaded['tranCode']);
     }
+    // Adjustment Issue: only while pending, from the adjustment's company.
+    if ($loaded && $loaded['group'] === 'ai_conf') {
+        require_once __DIR__ . "/../stores/adjIssueCommon.php";
+        eppAdiCheckDecide($loaded['tranCode']);
+    }
+    // Adjustment Receipt: only while pending, from the adjustment's company.
+    if ($loaded && $loaded['group'] === 'ar_conf') {
+        require_once __DIR__ . "/../stores/adjIssueCommon.php";
+        eppAdiCheckDecide($loaded['tranCode'], 'R');
+    }
+    // Destruction Stock: only while pending, from the destruction's company.
+    if ($loaded && $loaded['group'] === 'stock_destruction') {
+        require_once __DIR__ . "/../stores/destructCommon.php";
+        eppSdsCheckDecide($loaded['tranCode']);
+    }
+    // Stock Transfer - Site: only while pending, from the transfer's site.
+    if ($loaded && $loaded['group'] === 'stock_transfer') {
+        require_once __DIR__ . "/../stores/stockTrfCommon.php";
+        eppStfCheckDecide($loaded['tranCode']);
+    }
+    // Allocation Order: issued from its own page (Confirm Issue / Close Order); here only Reject, before anything is issued.
+    if ($loaded && $loaded['group'] === 'item_issue') {
+        require_once __DIR__ . "/../stores/allocOrderCommon.php";
+        eppAloCheckDecide($loaded['tranCode'], $decision);
+    }
 
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
@@ -138,6 +163,26 @@ try {
     // Consumption Order: authorizing confirms it and raises the "co_issue" task; rejecting sets it back to New.
     if ($loaded && $loaded['group'] === 'co_auth') {
         eppCoDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Adjustment Issue: authorizing issues the stock (upd_stock_bal); rejecting releases the allocation, back to New.
+    if ($loaded && $loaded['group'] === 'ai_conf') {
+        eppAdiDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Adjustment Receipt: authorizing receives the stock (upd_stock_bal_recp); rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'ar_conf') {
+        eppAdrDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Destruction Stock: authorizing moves the stock to the loss location (trf_item_stock) and posts the accounts.
+    if ($loaded && $loaded['group'] === 'stock_destruction') {
+        eppSdsDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Stock Transfer - Site: authorizing moves the stock to the site to and posts the accounts; rejecting releases it.
+    if ($loaded && $loaded['group'] === 'stock_transfer') {
+        eppStfDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Allocation Order: rejecting drops its allocations and sets it back to New.
+    if ($loaded && $loaded['group'] === 'item_issue') {
+        eppAloDecided($loaded['tranCode'], $decision);
     }
     oci_commit($sql___func___con);
 
