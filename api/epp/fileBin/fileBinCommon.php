@@ -10,16 +10,22 @@
  *                   the current row has no TO_DATE. ID from trigger BI_BCS_FILE_OWNER.
  *   BCS_FILE_BIN    the bins (BIN_DESC, e.g. "SDLHO/BIN NO 21")
  *
- * - Access: users whose EPP profiles have the screen (BCS_SUBMENU.PROC file_bin_transfer.php).
+ * - Access: users whose EPP profiles have the screen (BCS_SUBMENU.PROC file_bin_transfer.php,
+ *   or file_bin_remove.php for Remove BIN File).
  * - Volumes of the EPP site's files that are open or closed (STATUS O / C), as the old page;
  *   only where they are now (the old page also listed bins they had left).
  */
 
 require_once __DIR__ . "/../item/itemCommon.php";
 
-const EPP_FBN_PROC = 'file_bin_transfer.php';
+// The screen whose menu access is checked: Bin-Bin Transfer by default; Remove BIN File
+// (getFileBinRemove.php / saveFileBinRemove.php) defines its own before including this file.
+if (!defined('EPP_FBN_PROC')) {
+    define('EPP_FBN_PROC', 'file_bin_transfer.php');
+    define('EPP_FBN_SCREEN', 'Bin-Bin Transfer');
+}
 
-eppItemAccess($empCode, EPP_FBN_PROC, 'Bin-Bin Transfer', null, true);
+eppItemAccess($empCode, EPP_FBN_PROC, EPP_FBN_SCREEN, null, true);
 
 /** The EPP site; stops when not chosen. */
 function eppFbnSite(): string
