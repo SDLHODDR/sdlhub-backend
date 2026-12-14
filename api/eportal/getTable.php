@@ -11,7 +11,8 @@ if (!ctype_digit($taskId)) {
 }
 
 // Outdoor (349) also lists the gate pass tasks (21).
-$whereCdn = $taskId === "349" ? " t.TASK_ID IN (:task_id, 21, 22)" : " t.TASK_ID = :task_id";
+$whereCdn = ($taskId === "349" && trim((string)($data['user_task_id'] ?? '')) === '')
+    ? " t.TASK_ID IN (:task_id, 21, 22)" : " t.TASK_ID = :task_id";
 
 $base_query = "
             SELECT distinct * 
@@ -49,6 +50,23 @@ $base_query = "
                         AND emp_code_for IS NULL AND eut.STATUS = 'O'
                 ) tasks";
 
+$binds = [':emp_code' => (string)$empCode, ':task_id' => $taskId];
+
+// One task by its EPT_USER_TASKS.ID, whoever it is assigned to: for the admin page
+// Maintenance > Pending Authorizations, so its popup gets the same row as the task pages.
+$userTaskId = trim((string)($data['user_task_id'] ?? ''));
+if ($userTaskId !== '') {
+    require_once __DIR__ . "/common/taskAuthAccess.php";
+    if (!ctype_digit($userTaskId) || empty(taskAuthCanAct($userTaskId, $taskId, (string)$empCode))) {
+        apiResponse(false, "This task is no longer pending, or you cannot open it.", null, 409);
+    }
+    $base_query = "
+            SELECT eut.*
+                FROM EPT_USER_TASKS eut
+                WHERE eut.ID = :user_task_id AND eut.STATUS = 'O'";
+    $binds = [':user_task_id' => $userTaskId, ':task_id' => $taskId];
+}
+
                 //ORDER BY task_id, 3, 13
 $myTasksData = multiRec("
                 SELECT 
@@ -58,7 +76,7 @@ $myTasksData = multiRec("
                 LEFT JOIN ept_task_master etm
                    ON etm.id = t.TASK_ID
                 WHERE " . $whereCdn . "
-                ORDER BY t.CREATED_ON DESC", [':emp_code' => (string)$empCode, ':task_id' => $taskId]);
+                ORDER BY t.CREATED_ON DESC", $binds);
 
 foreach($myTasksData as $res)
 {

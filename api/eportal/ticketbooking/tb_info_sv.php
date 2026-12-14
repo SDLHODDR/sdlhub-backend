@@ -36,7 +36,7 @@ try {
         $name1 = findParentOrgEmp($empCode);
         $manager = !empty($name['EMP_CODE']) ? $name['EMP_CODE'] : $name1;
         
-        // Step 2: Final query with categories
+        // Step 2: who can be booked for: Self, My Manager, My Team (direct reports)
         $fetOPtions = multiRec("
             SELECT emp_code, emp_name, category
             FROM (
@@ -59,17 +59,8 @@ try {
                 WHERE status = 'A'
                 AND emp_code = :manager
 
-                UNION
-
-                -- My Colleagues
-                SELECT 
-                    emp_code,
-                    EPT_get_emp_name(emp_code),
-                    'My Colleague'
-                FROM EPT_bcs_employee
-                WHERE status = 'A'
-                AND report_to = :manager
-                AND emp_code <> :emp_code
+                -- No colleagues (others reporting to the same manager): for a manager
+                -- such as 00152 that listed every department head, e.g. Rasayan for I.T.
 
                 UNION
 
@@ -87,8 +78,7 @@ try {
                 CASE category
                     WHEN 'Self' THEN 1
                     WHEN 'My Manager' THEN 2
-                    WHEN 'My Colleague' THEN 3
-                    WHEN 'My Team' THEN 4
+                    WHEN 'My Team' THEN 3
                 END,
                 emp_name
         ", [':emp_code' => (string)$empCode, ':manager' => (string)$manager]);

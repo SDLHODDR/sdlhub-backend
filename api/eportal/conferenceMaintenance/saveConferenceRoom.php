@@ -10,6 +10,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../conference/conferenceFacilities.php";
 
 header("Content-Type: application/json");
 
@@ -80,7 +81,8 @@ try {
 
     $roomCapacity = $input["roomCapacity"] ?? null;
 
-    $roomFacility = $input["roomFacility"] ?? [];
+    // IDs of EPT_CONF_ROOM_FACILITIES, e.g. [1, 3, 4]
+    $roomFacility = $input["roomFacilityIds"] ?? [];
 
     $teleExt = trim(
         (string)($input["teleExt"] ?? "")
@@ -177,36 +179,25 @@ try {
        VALIDATE FACILITIES
     ============================================================ */
 
-    $allowedFacilities = [
-        "Television",
-        "Extension",
-        "Air Condition",
-        "White Board"
-    ];
+    // Allowed: the active facilities of the master (EPT_CONF_ROOM_FACILITIES).
+    $allowedFacilityIds = [];
+    foreach (confFacilityMaster() as $facilityId => $facility) {
+        if ($facility['active']) {
+            $allowedFacilityIds[] = $facilityId;
+        }
+    }
 
     if (!is_array($roomFacility)) {
         $roomFacility = [];
     }
 
-    $roomFacility = array_values(
-        array_unique(
-            array_filter(
-                array_map(
-                    "trim",
-                    $roomFacility
-                )
-            )
-        )
-    );
-
-    foreach ($roomFacility as $facility) {
-
-        if (!in_array(
-            $facility,
-            $allowedFacilities,
-            true
-        )) {
-
+    $facilityIds = [];
+    foreach ($roomFacility as $facilityId) {
+        $facilityId = trim((string)$facilityId);
+        if ($facilityId === '') {
+            continue;
+        }
+        if (!ctype_digit($facilityId) || !in_array((int)$facilityId, $allowedFacilityIds, true)) {
             apiResponse(
                 false,
                 "Invalid room facility selected.",
@@ -214,16 +205,27 @@ try {
                 422
             );
         }
+        $facilityIds[] = (int)$facilityId;
     }
 
     /* ============================================================
-       CONVERT FACILITIES TO COMMA SEPARATED STRING
+       FACILITY IDS AS A COMMA SEPARATED STRING, e.g. "1,3,4"
     ============================================================ */
 
-    $facilityString = implode(
-        ",",
-        $roomFacility
-    );
+    $facilityIds = array_values(array_unique($facilityIds));
+    sort($facilityIds);
+
+    $facilityString = implode(",", $facilityIds);
+
+    // EPT_CONF_ROOMS.ROOM_FACILITY is VARCHAR2(100).
+    if (strlen($facilityString) > 100) {
+        apiResponse(
+            false,
+            "Too many facilities selected for one room.",
+            null,
+            422
+        );
+    }
 
     /* ============================================================
        CHECK ROOM EXISTS
@@ -392,6 +394,6 @@ try {
     "roomLabel": "CF-602 + 603",
     "roomLocation": "6th Floor",
     "roomCapacity": 40,
-    "roomFacility": "Television,Extension",
+    "roomFacilityIds": [1, 2],
     "teleExt": "123"
 }*/

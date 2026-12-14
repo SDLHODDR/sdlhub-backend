@@ -7,6 +7,7 @@
 
 require_once "lr_head.php";
 require_once "lr_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 if ($data['authForm'] == true)
 {
@@ -16,9 +17,11 @@ if ($data['authForm'] == true)
         apiResponse(false, "Invalid leave request.", null, 422);
     }
 
-    // Only a leave task open for this user (as listed on the Leaves Authorization page).
+    // Only a leave task open for this user (as listed on the Leaves Authorization page),
+    // or any open leave task for an admin (Maintenance > Pending Authorizations).
     $openTasks = lrOpenLeaveTasks($empCode);
-    if (($openTasks[$requestId] ?? null) !== $taskId) {
+    if (($openTasks[$requestId] ?? null) !== $taskId
+        && empty(taskAuthCanAct($taskId, (string)LR_LEAVE_TASK_ID, (string)$empCode, $requestId))) {
         apiResponse(false, "This leave request is not pending with you.", null, 409);
     }
 

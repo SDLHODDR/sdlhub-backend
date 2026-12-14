@@ -13,6 +13,7 @@ require_once __DIR__."/../../config/functions.php";
 require_once __DIR__."/../../config/utils.php";
 require_once __DIR__."/../../config/emp_func.php";
 require_once __DIR__."/workflowEngine.php";
+require_once __DIR__."/../common/taskAuthAccess.php";
 
 /* ================= SESSION ================= */
 
@@ -28,6 +29,18 @@ $data = json_decode(file_get_contents("php://input"),true);
 
 if($data['authForm']==true)
 {
+    // =========================
+    // WHO MAY DECIDE: the open conference task (357) of this booking, assigned to the
+    // user or to one of their profiles, or any for an admin (Pending Authorizations).
+    // =========================
+    $userTaskId = trim((string)($data['TASK_ID'] ?? ''));
+    $bookingId  = trim((string)($data['ID'] ?? ''));
+    if (!in_array(($data['flag'] ?? ''), ['A', 'R'], true) || !ctype_digit($bookingId)
+        || empty(taskAuthCanAct($userTaskId, '357', (string)$empCode, $bookingId))) {
+        echo json_encode(["status" => false, "message" => "This booking request is not pending with you."]);
+        exit;
+    }
+
     // =========================
     // AUTH REMARKS (checked before anything is written)
     // =========================

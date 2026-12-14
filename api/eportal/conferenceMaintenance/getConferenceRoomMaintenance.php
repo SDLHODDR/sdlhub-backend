@@ -10,6 +10,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../conference/conferenceFacilities.php";
 
 header("Content-Type: application/json");
 
@@ -74,9 +75,10 @@ try {
                 ? (int)$row["ROOM_CAPACITY"]
                 : null,
 
-            "roomFacility" => trim(
-                (string)($row["ROOM_FACILITY"] ?? "")
-            ),
+            // ROOM_FACILITY holds facility IDs: names for display, IDs for the edit form.
+            "roomFacility" => implode(", ", confFacilityNames($row["ROOM_FACILITY"] ?? "")),
+
+            "roomFacilityIds" => confFacilityIds($row["ROOM_FACILITY"] ?? ""),
 
             "teleExt" => trim(
                 (string)($row["TELE_EXT"] ?? "")
