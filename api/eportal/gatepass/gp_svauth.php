@@ -94,25 +94,7 @@ if ($data['authForm'] == true)
     }
 
     startQry();
-    taskUpdate('C', 'Post meeting remarks read', $taskId);
-    executeQry("UPDATE EPT_USER_TASKS SET AUTH_BY = :auth_by, AUTH_ON = SYSDATE WHERE ID = :id", '', '',
-        [':auth_by' => (string)$empCode, ':id' => $taskId]);
-
-    $gpass = gpRequest($chk['TRAN_CODE']);
-    if (!empty($gpass['ID'])) {
-        $h = fn($v) => htmlspecialchars(html_entity_decode((string)$v, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
-        $reader = ucwords(strtolower(getEmpInfoByCode($empCode)));
-        queueEportalMail(
-            'Post Meeting Remarks read - Outdoor Duty dated ' . $gpass['GPASS_DATE'],
-            'Hi ' . $h(ucwords(strtolower(getEmpInfoByCode($gpass['EMP_CODE'])))) . ',<br><br>'
-                . $h($reader) . ' has read your Post Meeting Remarks for the outdoor duty dated <b>' . $h($gpass['GPASS_DATE']) . '</b>.<br><br>'
-                . 'You can now close the task from the Outdoor Duty page.<br><br>Regards<br>Admin',
-            gpOfficeEmail($gpass['EMP_CODE']),
-            null,
-            'Outdoor Duty',
-            (string)$empCode
-        );
-    }
+    gpMarkReviewRead($chk, (string)$empCode);
 
     if (!endQry('Post meeting remarks read')) {
         apiResponse(false, "Unable to mark the remarks as read.", null, 500);

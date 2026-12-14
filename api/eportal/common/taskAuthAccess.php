@@ -68,3 +68,29 @@ function taskAuthCanAct(string $userTaskId, string $taskType, string $empCode, s
     unset($task['IS_MINE__']);
     return $task;
 }
+
+/**
+ * For an admin: the open tasks of this type for the given requests, whoever they are
+ * with (TRAN_CODE => [EPT_USER_TASKS.ID, ...], oldest first). [] for anyone else.
+ * Used by the bulk approve / reject APIs so an admin can decide on behalf of anyone.
+ */
+function taskAuthAdminOpenTasks(string $taskType, array $tranCodes, string $empCode): array
+{
+    $tranCodes = array_values(array_unique(array_filter(array_map('strval', $tranCodes), 'ctype_digit')));
+    if (!$tranCodes || !ctype_digit($taskType) || !taskAuthIsAdmin($empCode)) {
+        return [];
+    }
+    $rows = multiRec("
+        SELECT eut.ID, eut.TRAN_CODE
+          FROM EPT_USER_TASKS eut
+         WHERE eut.TASK_ID = :task_type AND eut.STATUS = 'O'
+           AND eut.TRAN_CODE IN ('" . implode("','", $tranCodes) . "')
+         ORDER BY eut.ID
+    ", [':task_type' => $taskType]);
+
+    $tasks = [];
+    foreach ($rows ?: [] as $row) {
+        $tasks[(string)$row['TRAN_CODE']][] = (string)$row['ID'];
+    }
+    return $tasks;
+}
