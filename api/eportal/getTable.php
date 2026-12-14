@@ -147,6 +147,7 @@ foreach($myTasksData as $res)
     }
 
     $requestFor = "";
+    $requestType = ""; // set for outdoor duty (349) only
     if(($details || !empty($details) || count($details) > 0 || isset($details['EMP_CODE'])) && $taskId == 109){
        $requestFor = ucwords(getEmpInfoByCode($details['EMP_CODE'])); 
     } else if($taskId == 349) {
