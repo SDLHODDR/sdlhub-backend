@@ -2,6 +2,7 @@
 
 require_once "tb_head.php";
 require_once "tb_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 /* Ticket booking authorization popup: approve (A) or reject (R) one request. */
 
@@ -13,6 +14,10 @@ if (!empty($data['authForm'])) {
     }
 
     $userTask = tbOpenAuthTask($taskId, (string)$empCode);
+    if (empty($userTask['ID'])) {
+        // An admin (Maintenance > Pending Authorizations) may decide any open ticket request.
+        $userTask = taskAuthCanAct($taskId, '346', (string)$empCode);
+    }
     if (empty($userTask['ID'])) {
         apiResponse(false, "This ticket request is not pending with you.", null, 409);
     }

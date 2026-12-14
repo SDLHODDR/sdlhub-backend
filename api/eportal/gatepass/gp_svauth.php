@@ -2,6 +2,7 @@
 
 require_once "gp_head.php";
 require_once "gp_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 /*
  * Outdoor Duty authorization popup.
@@ -18,9 +19,11 @@ if ($data['authForm'] == true)
         apiResponse(false, "Invalid outdoor duty request.", null, 422);
     }
 
-    // Only an outdoor duty task open for this user (as listed on the authorization page).
+    // Only an outdoor duty task open for this user (as listed on the authorization page),
+    // or any open one for an admin (Maintenance > Pending Authorizations).
     $openTasks = gpOpenAuthTasks($empCode);
-    if (!in_array($taskId, $openTasks[$requestId] ?? [], true)) {
+    if (!in_array($taskId, $openTasks[$requestId] ?? [], true)
+        && empty(taskAuthCanAct($taskId, (string)GP_AUTH_TASK_ID, (string)$empCode, $requestId))) {
         apiResponse(false, "This outdoor duty request is not pending with you.", null, 409);
     }
 
@@ -82,7 +85,8 @@ if ($data['authForm'] == true)
         apiResponse(false, "Invalid task.", null, 422);
     }
     $chk = singRec("SELECT ID, TASK_ID, STATUS, EMP_CODE_FOR, TRAN_CODE FROM EPT_USER_TASKS WHERE ID = :id", [':id' => $taskId]);
-    if (empty($chk['ID']) || (string)$chk['TASK_ID'] !== GP_TASK_REVIEW || (string)$chk['EMP_CODE_FOR'] !== (string)$empCode) {
+    if (empty($chk['ID']) || (string)$chk['TASK_ID'] !== GP_TASK_REVIEW
+        || ((string)$chk['EMP_CODE_FOR'] !== (string)$empCode && !taskAuthIsAdmin((string)$empCode))) {
         apiResponse(false, "This review is not pending with you.", null, 409);
     }
     if ($chk['STATUS'] !== 'O') {
