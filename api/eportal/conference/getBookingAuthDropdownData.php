@@ -7,6 +7,7 @@ require_once __DIR__ . "/../../config/db.php";
 $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
+require_once __DIR__ . "/conferenceFacilities.php";
 
 if (empty($_SESSION['emp_code'])) {
     http_response_code(401);
@@ -47,48 +48,15 @@ try {
 
     foreach ($roomOptions as $room) {
 
-        $facilities = [];
-
-        /*
-         * ROOM_FACILITY is stored in room master.
-         *
-         * Example:
-         *
-         * "Projector, Air Conditioner, White Board"
-         *
-         * Convert it into an array for React.
-         */
-
-        if (
-            isset($room['ROOM_FACILITY']) && trim($room['ROOM_FACILITY']) !== '' ) {
-
-            $facilityString = trim($room['ROOM_FACILITY']);
-
-            /*
-             * Support comma separated facilities.
-             */
-
-            $facilityParts = preg_split(
-                '/\s*,\s*/',
-                $facilityString
-            );
-
-            foreach ($facilityParts as $facility) {
-
-                $facility = trim($facility);
-
-                if ($facility !== '') {
-                    $facilities[] = $facility;
-                }
-            }
-        }
+        // ROOM_FACILITY holds facility IDs of EPT_CONF_ROOM_FACILITIES: send the names.
+        $facilities = confFacilityNames($room['ROOM_FACILITY'] ?? '');
 
         $rooms[] = [
             "ID" => $room['ID'],
             "ROOM_LABEL" => $room['ROOM_LABEL'],
             "ROOM_LOCATION" => $room['ROOM_LOCATION'],
             "ROOM_CAPACITY" => $room['ROOM_CAPACITY'],
-            "ROOM_FACILITY" => $room['ROOM_FACILITY'],
+            "ROOM_FACILITY" => implode(", ", $facilities),
             "TELE_EXT" => $room['TELE_EXT'],
             "STATUS" => $room['STATUS'],
             "FACILITIES" => $facilities,
