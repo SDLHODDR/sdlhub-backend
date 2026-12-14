@@ -3,6 +3,7 @@
  * Approve or reject several Outdoor Duty requests at once (Outdoor Duty Authorization page).
  * POST { action: "A" | "R", remarks, ids: [request IDs] }
  *
+ * An admin (Pending Authorizations menu) may also decide requests pending with anyone.
  * Each request is checked and saved on its own (its own transaction), so one that fails or
  * is skipped does not affect the others. It must be pending with the logged-in user (as on
  * the page). A request already decided whose task is still open (a stale task) only has its
@@ -12,6 +13,7 @@
 
 require_once "gp_head.php";
 require_once "gp_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 const GP_BULK_MAX = 100;
 
@@ -40,6 +42,10 @@ if (count($ids) > GP_BULK_MAX) {
 
 try {
     $openTasks = gpOpenAuthTasks($empCode);
+    // Admin (Pending Authorizations): also the requests pending with anyone else.
+    foreach (taskAuthAdminOpenTasks((string)GP_AUTH_TASK_ID, $ids, (string)$empCode) as $tran => $taskIds) {
+        if (empty($openTasks[$tran])) $openTasks[$tran] = $taskIds;
+    }
 
     $done = [];
     $closed = [];
