@@ -3,6 +3,7 @@
  * Approve or reject several leave requests at once (Leaves Authorization page).
  * POST { action: "A" | "R", remarks, ids: [request IDs] }
  *
+ * An admin (Pending Authorizations menu) may also decide requests pending with anyone.
  * Each request is checked and saved on its own (its own transaction), so one that
  * fails or is skipped does not affect the others:
  *  - it must be pending with the logged-in user (as on the page);
@@ -15,6 +16,7 @@
 
 require_once "lr_head.php";
 require_once "lr_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 const LR_BULK_MAX = 100;
 
@@ -42,6 +44,10 @@ if (count($ids) > LR_BULK_MAX) {
 
 try {
     $openTasks = lrOpenLeaveTasks($empCode);
+    // Admin (Pending Authorizations): also the requests pending with anyone else.
+    foreach (taskAuthAdminOpenTasks((string)LR_LEAVE_TASK_ID, $ids, (string)$empCode) as $tran => $taskIds) {
+        $openTasks[$tran] = $openTasks[$tran] ?? $taskIds[0];
+    }
     // Checks for the requests still pending (approve skips any with an exception).
     $checks = [];
     foreach (lrInsights(array_values(array_filter($ids, static fn($id) => isset($openTasks[$id])))) as $item) {
