@@ -20,6 +20,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../common/masterData.php";
 
 header("Content-Type: application/json");
 
@@ -58,7 +59,7 @@ try {
     /* ---------- Rooms ---------- */
 
     $rooms = multiRec("
-        SELECT ID, ROOM_LABEL, ROOM_LOCATION, ROOM_CAPACITY
+        SELECT ID, ROOM_LABEL, " . masterDataLabelSql(MASTER_CONF_ROOM_LOCATION, 'ROOM_LOCATION') . " AS ROOM_LOCATION, ROOM_CAPACITY
         FROM EPT_CONF_ROOMS
         WHERE STATUS = 'A'
         ORDER BY ID

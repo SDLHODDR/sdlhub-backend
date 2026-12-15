@@ -40,6 +40,7 @@ try {
             ID,
             ROOM_LABEL,
             ROOM_LOCATION,
+            " . masterDataLabelSql(MASTER_CONF_ROOM_LOCATION, 'ROOM_LOCATION') . " AS ROOM_LOCATION_TEXT,
             ROOM_CAPACITY,
             ROOM_FACILITY,
             TELE_EXT,
@@ -67,7 +68,12 @@ try {
                 (string)($row["ROOM_LABEL"] ?? "")
             ),
 
+            // Text for display, stored code for the edit form.
             "roomLocation" => trim(
+                (string)($row["ROOM_LOCATION_TEXT"] ?? "")
+            ),
+
+            "roomLocationCode" => trim(
                 (string)($row["ROOM_LOCATION"] ?? "")
             ),
 

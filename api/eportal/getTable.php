@@ -88,8 +88,8 @@ foreach($myTasksData as $res)
         //346 → Ticket Booking
         if ($taskId == 346) {
              $details = singRec("
-                SELECT REQ_DATE, ID, SITE_CODE, TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME,
-                    decode(TRVL_MODE , 'F' , 'Flight' , 'T' , 'Train' , 'B' , 'Bus') AS TRVL_MODE,
+                SELECT REQ_DATE, ID, SITE_CODE, " . masterDataLabelSql(MASTER_TRAVEL_CLASS, 'TRVL_CLASS') . " AS TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME,
+                    " . masterDataLabelSql(MASTER_TRAVEL_MODE, 'TRVL_MODE') . " AS TRVL_MODE,
                     TRVL_DATE, TRVL_FROM_LOC, TRVL_TO_LOC, TRVL_FT_NAME, TRVL_FT_NO, EVENT_ID, 
                     to_char(TTNT_DEPR_TIME , 'hh24:mi') AS TTNT_DEPR_TIME,
                     to_char(TTNT_ARVL_TIME , 'hh24:mi') AS TTNT_ARVL_TIME,
@@ -102,9 +102,9 @@ foreach($myTasksData as $res)
         //349 → Outdoor
         else if ($taskId == 349 || $taskId == 22 || $taskId == 21 ) {
             $details = singRec("
-                SELECT *
-                    FROM EPT_EMPLOYEE_GPASS
-                        WHERE ID = :tran_code
+                SELECT G.*, " . masterDataLabelSql(MASTER_OUTDOOR_DUTY_TYPE, 'G.OUT_TYPE') . " AS OUT_TYPE_TEXT
+                    FROM EPT_EMPLOYEE_GPASS G
+                        WHERE G.ID = :tran_code
             ", $tranCode);
             // singRec() HTML-escapes values; the post meeting remarks are formatted HTML
             // that the authorization popup cleans and shows formatted.
@@ -132,7 +132,7 @@ foreach($myTasksData as $res)
                         INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
                         D.DIVSN_DESC,
                         R.ROOM_LABEL,
-                        R.ROOM_LOCATION,
+                        " . masterDataLabelSql(MASTER_CONF_ROOM_LOCATION, 'R.ROOM_LOCATION') . " AS ROOM_LOCATION,
                         TO_CHAR(C.START_TIME, 'HH24:MI') AS STARTTIME,
                         TO_CHAR(C.END_TIME, 'HH24:MI') AS ENDTIME
                     from ept_conf_room_tran C

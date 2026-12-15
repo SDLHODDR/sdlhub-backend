@@ -17,6 +17,7 @@ $sql___func___con = db_eportal();
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/emp_func.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/masterData.php";   // EPT_MASTER_DATA lists
 
 header('Content-Type: application/json');
 
@@ -42,18 +43,8 @@ session_write_close();
 
 /* ---------------------------------------------------------------
    Code -> label maps
-   ($decodeOT/$outTypeMap and $decodeStat/$statusMap hold the same
-   codes; they differ only in letter case, which pages already show.)
+   (Outdoor duty types come from the master table: masterDataLabel().)
 --------------------------------------------------------------- */
-
-$decodeOT = [
-    'OD' => 'Out For Full Day',
-    'OI' => 'In/Out Same Day',
-    'FO' => 'First Half Out',
-    'SO' => 'Second Half Out',
-    'FW' => 'Field Work',
-    'TO' => 'Tour'
-];
 
 $decodeStat = [
     'A' => 'Approved',
@@ -61,15 +52,6 @@ $decodeStat = [
     'T' => 'In Process',
     'N' => 'Not Sent for Auth',
     'X' => 'Cancelled'
-];
-
-$outTypeMap = [
-    'OI' => 'In/Out same day',
-    'OD' => 'Out for full day',
-    'FO' => 'First Half Out',
-    'SO' => 'Second Half Out',
-    'FW' => 'Field Work',
-    'TO' => 'Tour'
 ];
 
 $statusMap = [

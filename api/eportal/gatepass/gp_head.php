@@ -195,13 +195,12 @@ function gpCreateReviewTask(array $gpass, string $reviewer, string $createdBy)
 /* Mail to the manager about an Outdoor Duty request; $extraRows: label => text (escaped here). */
 function gpMailManager(array $gpass, string $manager, string $empCode, string $intro, array $extraRows = [], string $status = 'Pending Approval')
 {
-    global $decodeOT;
     $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
     $rows = [
         'Employee'     => getEmpInfoByCode($gpass['EMP_CODE']),
         'Outdoor Date' => $gpass['GPASS_DATE'],
-        'Out Type'     => $decodeOT[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE'],
+        'Out Type'     => masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $gpass['OUT_TYPE']),
         'Remarks'      => $gpass['REMARKS'],
     ] + $extraRows;
 

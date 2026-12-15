@@ -75,6 +75,14 @@ if (($data['saveTbrData'] ?? false) || ($data['editTbrData'] ?? false)) {
             apiResponse(false, "$label can be at most $max characters.", null, 400);
         }
     }
+    // Travel mode and class come from the master table (an old record may keep an inactive one).
+    if (!isset(masterDataLabels(MASTER_TRAVEL_MODE)[trim((string)($data['TRVL_MODE'] ?? ''))])) {
+        apiResponse(false, "Please select a valid travel mode.", null, 400);
+    }
+    $class = trim((string)($data['TRVL_CLASS'] ?? ''));
+    if ($class !== '' && !isset(masterDataLabels(MASTER_TRAVEL_CLASS)[$class])) {
+        apiResponse(false, "Please select a valid travel class.", null, 400);
+    }
     // Times are HH:MM (24 hours)
     foreach (['TTNT_DEPR_TIME' => 'Earliest Departure Time', 'TTNT_ARVL_TIME' => 'Earliest Arrival Time'] as $field => $label) {
         $t = trim((string)($data[$field] ?? ''));
@@ -193,7 +201,7 @@ else if (!empty($data['closeTicket'])) {
     executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'X' WHERE ID = :id", '', '', [':id' => $ticketId]);
 
     $tickdets = singRec("
-        SELECT a.*, DECODE(a.TRVL_MODE, 'F', 'Flight', 'T', 'Train', 'B', 'Bus') TRVLMODE,
+        SELECT a.*, " . masterDataLabelSql(MASTER_TRAVEL_MODE, 'a.TRVL_MODE') . " TRVLMODE,
                TO_CHAR(a.TTNT_DEPR_TIME, 'hh24:mi') TTNT_DEPR_TIME, TO_CHAR(a.TTNT_ARVL_TIME, 'hh24:mi') TTNT_ARVL_TIME,
                ddmonyyyy(a.TRVL_DATE) DT
           FROM EPT_BCS_TRVLTKT_REQUEST a

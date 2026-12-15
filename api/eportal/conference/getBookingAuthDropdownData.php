@@ -27,7 +27,7 @@ try {
         SELECT
             ID,
             ROOM_LABEL,
-            ROOM_LOCATION,
+            " . masterDataLabelSql(MASTER_CONF_ROOM_LOCATION, 'ROOM_LOCATION') . " AS ROOM_LOCATION,
             ROOM_CAPACITY,
             ROOM_FACILITY,
             TELE_EXT,
@@ -48,7 +48,7 @@ try {
 
     foreach ($roomOptions as $room) {
 
-        // ROOM_FACILITY holds facility IDs of EPT_CONF_ROOM_FACILITIES: send the names.
+        // ROOM_FACILITY holds facility IDs of EPT_MASTER_DATA: send the names.
         $facilities = confFacilityNames($room['ROOM_FACILITY'] ?? '');
 
         $rooms[] = [
