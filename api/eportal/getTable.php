@@ -127,6 +127,8 @@ foreach($myTasksData as $res)
         
             // Booker name and division name come from their master tables
             // (the booking row only stores BOOK_BY_EMP and DIVSN_ID).
+            // Any booking status: the task can still be open for a booking that is already
+            // confirmed (old ePortal's Confirm button does not close it) or cancelled.
             $details = singRec( 
                 "select C.*,
                         INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
@@ -139,8 +141,7 @@ foreach($myTasksData as $res)
                     left join EPT_CONF_ROOMS R on R.ID = C.ROOM_ID
                     left join EPT_HR_EMPLOYEE_INFO E on E.EMP_CODE = C.BOOK_BY_EMP
                     left join EPT_HR_DIVISIONS D on D.DIVSN_ID = C.DIVSN_ID
-                    where C.status in ('T') 
-                    and C.id = :tran_code
+                    where C.id = :tran_code
             ", $tranCode);
             
         }

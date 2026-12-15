@@ -109,6 +109,35 @@ try {
     }
 
     /* ===========================================
+       LEFT THE COMPANY
+       SDL_USERS can still be active for someone who has left, so the employee
+       record is checked too: STATUS 'R' (relieved) cannot log in. Rehire sets it
+       back to 'A'. Logins without an employee record are not affected.
+       If the record cannot be read, the login is refused.
+    =========================================== */
+
+    $empSql = "SELECT COUNT(*) AS CNT FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code AND STATUS = 'R'";
+    $eportalConn = db_eportal();
+    $empStmt = $eportalConn ? oci_parse($eportalConn, $empSql) : false;
+
+    if ($empStmt) {
+        oci_bind_by_name($empStmt, ':emp_code', $user['EMP_CODE']);
+    }
+
+    if (!$empStmt || !oci_execute($empStmt, OCI_NO_AUTO_COMMIT)) {
+        logOracleError(oci_error($empStmt ?: ($eportalConn ?: null)) ?: ['message' => 'ePortal connection failed'], $empSql);
+        apiResponse(false, 'Unable to verify your login right now. Please try again.', null, 500);
+    }
+
+    $left = (int)(oci_fetch_assoc($empStmt)['CNT'] ?? 0) > 0;
+    oci_free_statement($empStmt);
+
+    if ($left) {
+        recordUserAuthLog($conn, $user['EMP_CODE'], 'N', $appId);
+        apiResponse(false, 'Your account is inactive. Please contact HR.', null, 403);
+    }
+
+    /* ===========================================
        ONE SESSION PER USER
        While the user's earlier session is still in use (not logged out, not idle
        past SESSION_IDLE_TIMEOUT), a login from another browser is refused.

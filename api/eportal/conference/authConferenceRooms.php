@@ -56,6 +56,20 @@ if($data['authForm']==true)
     taskUpdate('C', $authRem, $data['TASK_ID']);
 
     // =========================
+    // CANCELLED BOOKING: only its task is closed (as in the old ePortal), the booking
+    // stays cancelled. Authorizing it must not make it confirmed again.
+    // =========================
+    $booking = singRec("SELECT STATUS FROM EPT_CONF_ROOM_TRAN WHERE ID = :id", [':id' => $bookingId]);
+    if (in_array($booking['STATUS'] ?? '', ['X', 'D'], true)) {
+        $closed = endQry('Task Closed');
+        echo json_encode([
+            "status" => (bool)$closed,
+            "message" => $closed ? "Booking was cancelled. Task closed." : "Unable to close the task."
+        ]);
+        exit;
+    }
+
+    // =========================
     // COMMON VALUES
     // =========================
     $roomId = isset($data['room_id']) ? $data['room_id'] : "";
