@@ -85,7 +85,7 @@ try {
         $result[] = [
             "id" => $gp['ID'],
             "asondate" => $formattedDate,
-            "outtype" => $outTypeMap[$gp['OUT_TYPE']] ?? $gp['OUT_TYPE'],
+            "outtype" => masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $gp['OUT_TYPE']),
             "approval" => $statusMap[$gp['STATUS']] ?? $gp['STATUS'],
             "statusColor" => $statusColorMap[$gp['STATUS']] ?? "secondary",
             "remarks" => $gp['REMARKS'] ?? '',

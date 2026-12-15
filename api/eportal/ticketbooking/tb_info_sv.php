@@ -18,7 +18,7 @@ try {
             $res = singRec("
                 SELECT 
                     ID, SITE_CODE, TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME, 
-                    decode(TRVL_MODE , 'F' , 'Flight' , 'T' , 'Train' , 'B' , 'Bus') TRVL_MODE, 
+                    TRVL_MODE,
                     TRVL_DATE, TRVL_FROM_LOC, TRVL_TO_LOC, TRVL_FT_NAME, TRVL_FT_NO, EVENT_ID, 
                     to_char(TTNT_DEPR_TIME , 'hh24:mi') TTNT_DEPR_TIME, 
                     to_char(TTNT_ARVL_TIME , 'hh24:mi') TTNT_ARVL_TIME, 
@@ -369,11 +369,7 @@ try {
                 "disabled" => "No",
                 "PleaseSelect" => "No",
                 "isRequired" => "No",
-                "options" => [
-                    'T'=> 'Train',
-                    'F'=>'Flight',
-                    'B'=>'Bus'
-                ]
+                "options" => masterDataCodeOptions(MASTER_TRAVEL_MODE, (string)($res['TRVL_MODE'] ?? ''))
             ],
             "TRVL_CLASS" => [
                 "type" => "SELECT",
@@ -391,7 +387,7 @@ try {
                 "disabled" => "No",
                 "PleaseSelect" => "No",
                 "isRequired" => "No",
-                "options" => getOptionsCustom("select distinct TRVL_CLASS, TRVL_CLASS from EPT_BCS_TRVL_TICKET order by 1")
+                "options" => masterDataCodeOptions(MASTER_TRAVEL_CLASS, html_entity_decode((string)($res['TRVL_CLASS'] ?? ''), ENT_QUOTES, 'UTF-8'))
             ]
         ];
 

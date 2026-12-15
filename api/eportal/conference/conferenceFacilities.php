@@ -1,13 +1,15 @@
 <?php
 /*
  * Conference room facilities: EPT_CONF_ROOMS.ROOM_FACILITY holds the IDs of the
- * facilities master EPT_CONF_ROOM_FACILITIES, comma separated (e.g. "1,3,4").
+ * facilities in the master table EPT_MASTER_DATA (category CONF_ROOM_FACILITY),
+ * comma separated (e.g. "122,123,125").
  * Rows saved before the master existed hold names ("Television,Extension");
  * both forms are read correctly until sql/eportal/2026-12-11_conference_room_facility_ids.sql
  * has converted them.
  *
  * Needs the sql helpers (functions.php) and $sql___func___con already set up.
  */
+require_once __DIR__ . "/../common/masterData.php";
 
 /** All facilities of the master: [id => ['name' => ..., 'active' => bool]], in display order. */
 function confFacilityMaster(): array
@@ -16,14 +18,9 @@ function confFacilityMaster(): array
 
     if ($master === null) {
         $master = [];
-        $rows = multiRec("
-            SELECT ID, FACILITY_NAME, STATUS
-            FROM EPT_CONF_ROOM_FACILITIES
-            ORDER BY SORT_ORDER, UPPER(FACILITY_NAME)
-        ");
-        foreach ($rows ?: [] as $row) {
+        foreach (masterDataRows(MASTER_CONF_ROOM_FACILITY, true) as $row) {
             $master[(int)$row['ID']] = [
-                'name'   => trim(html_entity_decode((string)($row['FACILITY_NAME'] ?? ''), ENT_QUOTES, 'UTF-8')),
+                'name'   => trim(html_entity_decode((string)($row['DISPLAY_VALUE'] ?? ''), ENT_QUOTES, 'UTF-8')),
                 'active' => ($row['STATUS'] ?? '') === 'A',
             ];
         }

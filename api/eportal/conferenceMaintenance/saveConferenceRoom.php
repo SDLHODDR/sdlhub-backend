@@ -81,7 +81,7 @@ try {
 
     $roomCapacity = $input["roomCapacity"] ?? null;
 
-    // IDs of EPT_CONF_ROOM_FACILITIES, e.g. [1, 3, 4]
+    // IDs of the facilities in EPT_MASTER_DATA, e.g. [122, 123]
     $roomFacility = $input["roomFacilityIds"] ?? [];
 
     $teleExt = trim(
@@ -126,16 +126,8 @@ try {
        VALIDATE LOCATION
     ============================================================ */
 
-    $allowedLocations = [
-        "5th Floor",
-        "6th Floor"
-    ];
-
-    if (!in_array(
-        $roomLocation,
-        $allowedLocations,
-        true
-    )) {
+    // Allowed: the active locations of the master table (EPT_MASTER_DATA).
+    if (!masterDataIsActiveCode(MASTER_CONF_ROOM_LOCATION, $roomLocation)) {
 
         apiResponse(
             false,
@@ -179,7 +171,7 @@ try {
        VALIDATE FACILITIES
     ============================================================ */
 
-    // Allowed: the active facilities of the master (EPT_CONF_ROOM_FACILITIES).
+    // Allowed: the active facilities of the master table (EPT_MASTER_DATA).
     $allowedFacilityIds = [];
     foreach (confFacilityMaster() as $facilityId => $facility) {
         if ($facility['active']) {

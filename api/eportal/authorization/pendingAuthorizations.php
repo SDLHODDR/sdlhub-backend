@@ -74,27 +74,34 @@ try {
 
     // Profile groups for tasks with no single assignee: task id -> "Profile A (3), Profile B (1)",
     // and the people in the small groups (up to 10 members) by name, so it is clear who can act.
+    // Only current employees (STATUS 'A') count: people who left can still be in EPT_EMP_PROFILE.
     $groups = [];
     $groupPeople = [];
     foreach (multiRec("
-        SELECT PT.TASK_ID, PT.PROFILE_ID, P.PROFILE_DESC,
-               (SELECT COUNT(*) FROM EPT_EMP_PROFILE EP WHERE EP.PROFILE_ID = PT.PROFILE_ID) AS MEMBERS
-          FROM EPT_PROFILE_TASK PT
-          JOIN EPT_PROFILES P ON P.PROFILE_ID = PT.PROFILE_ID
-         WHERE PT.STATUS = 'A'
-         ORDER BY PT.TASK_ID, P.PROFILE_DESC
+        SELECT G.TASK_ID, G.PROFILE_DESC, G.MEMBERS, G.EMP_CODE,
+               CASE WHEN G.MEMBERS <= 10 THEN INITCAP(EPT_GET_EMP_NAME(G.EMP_CODE)) END AS NAME
+          FROM (SELECT PT.TASK_ID, PT.PROFILE_ID, P.PROFILE_DESC, M.EMP_CODE,
+                       COUNT(M.EMP_CODE) OVER (PARTITION BY PT.TASK_ID, PT.PROFILE_ID) AS MEMBERS,
+                       ROW_NUMBER() OVER (PARTITION BY PT.TASK_ID, PT.PROFILE_ID ORDER BY M.EMP_CODE) AS RN
+                  FROM EPT_PROFILE_TASK PT
+                  JOIN EPT_PROFILES P ON P.PROFILE_ID = PT.PROFILE_ID
+                  LEFT JOIN (SELECT DISTINCT EP.PROFILE_ID, EP.EMP_CODE
+                               FROM EPT_EMP_PROFILE EP
+                               JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = EP.EMP_CODE
+                              WHERE E.STATUS = 'A') M ON M.PROFILE_ID = PT.PROFILE_ID
+                 WHERE PT.STATUS = 'A') G
+         WHERE G.MEMBERS <= 10 OR G.RN = 1
+         ORDER BY G.TASK_ID, G.PROFILE_DESC, G.PROFILE_ID, 5
     ") ?: [] as $g) {
-        $taskId = (int)$g['TASK_ID'];
-        $groups[$taskId][] = paText($g['PROFILE_DESC']) . ' (' . (int)$g['MEMBERS'] . ')';
-        if ((int)$g['MEMBERS'] > 0 && (int)$g['MEMBERS'] <= 10) {
-            foreach (multiRec("
-                SELECT EP.EMP_CODE, INITCAP(EPT_GET_EMP_NAME(EP.EMP_CODE)) AS NAME
-                  FROM EPT_EMP_PROFILE EP
-                 WHERE EP.PROFILE_ID = :pid
-                 ORDER BY 2
-            ", [':pid' => (string)$g['PROFILE_ID']]) ?: [] as $m) {
-                $groupPeople[$taskId][paText($m['EMP_CODE'])] = paText($m['EMP_CODE']) . ' - ' . paText($m['NAME']);
-            }
+        $taskId  = (int)$g['TASK_ID'];
+        $members = (int)$g['MEMBERS'];
+        $label   = paText($g['PROFILE_DESC']) . " ($members)";
+        if (!in_array($label, $groups[$taskId] ?? [], true)) {
+            $groups[$taskId][] = $label;
+        }
+        if ($members > 0 && $members <= 10) {
+            $code = paText($g['EMP_CODE']);
+            $groupPeople[$taskId][$code] = $code . ' - ' . paText($g['NAME']);
         }
     }
 
