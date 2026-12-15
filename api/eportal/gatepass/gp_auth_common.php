@@ -12,15 +12,6 @@
 const GP_AUTH_TASK_ID = 349;
 const GP_POST_REMARKS_TASK_ID = 21;
 
-const GP_OUT_TYPES = [
-    'OD' => 'Out For Full Day',
-    'OI' => 'In/Out Same Day',
-    'FO' => 'First Half Out',
-    'SO' => 'Second Half Out',
-    'FW' => 'Field Work',
-    'TO' => 'Tour',
-];
-
 /**
  * The authorizer's open outdoor duty tasks, by request ID: [TRAN_CODE => [user task IDs]].
  * A request can have more than one open task when it was sent for authorization twice.
@@ -86,7 +77,7 @@ function gpMailDecision(bool &$ok, array $gpass, array $requester, string $decis
     $body = 'Hi<br><br>The Following Outdoor Duty Request has been ' . $decision . '<br><br>'
         . '<b>Employee :</b> ' . $h($requester['SHORT_NAME'] ?? '') . '<br><br>'
         . '<b>Outdoor Date :</b> ' . $h($gpass['GPASS_DATE']) . '<br><br>'
-        . '<b>Out Type :</b> ' . $h(GP_OUT_TYPES[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE']) . '<br><br>'
+        . '<b>Out Type :</b> ' . $h(masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $gpass['OUT_TYPE'])) . '<br><br>'
         . '<b>Remarks :</b> ' . $h($gpass['REMARKS']) . '<br><br>'
         . '<b>Status :</b> <b>' . $decision . '</b><br><br>'
         . '<br>Regards<br>Admin';
@@ -153,4 +144,33 @@ function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string
     gpMailDecision($ok, $gpass, $requester, 'APPROVED', $empCode);
 
     return $ok;
+}
+
+/**
+ * Marks the post meeting remarks of a review task (21) as read: closes the task with the
+ * reader as AUTH_BY and mails the employee. Must run inside startQry() / endQry().
+ * $task = EPT_USER_TASKS row (ID, TRAN_CODE). Used by gp_svauth.php and gp_review_read_bulk.php.
+ */
+function gpMarkReviewRead(array $task, string $empCode): void
+{
+    $taskId = (string)$task['ID'];
+    taskUpdate('C', 'Post meeting remarks read', $taskId);
+    executeQry("UPDATE EPT_USER_TASKS SET AUTH_BY = :auth_by, AUTH_ON = SYSDATE WHERE ID = :id", '', '',
+        [':auth_by' => $empCode, ':id' => $taskId]);
+
+    $gpass = gpRequest($task['TRAN_CODE']);
+    if (!empty($gpass['ID'])) {
+        $h = fn($v) => htmlspecialchars(html_entity_decode((string)$v, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
+        $reader = ucwords(strtolower(getEmpInfoByCode($empCode)));
+        queueEportalMail(
+            'Post Meeting Remarks read - Outdoor Duty dated ' . $gpass['GPASS_DATE'],
+            'Hi ' . $h(ucwords(strtolower(getEmpInfoByCode($gpass['EMP_CODE'])))) . ',<br><br>'
+                . $h($reader) . ' has read your Post Meeting Remarks for the outdoor duty dated <b>' . $h($gpass['GPASS_DATE']) . '</b>.<br><br>'
+                . 'You can now close the task from the Outdoor Duty page.<br><br>Regards<br>Admin',
+            gpOfficeEmail($gpass['EMP_CODE']),
+            null,
+            'Outdoor Duty',
+            $empCode
+        );
+    }
 }

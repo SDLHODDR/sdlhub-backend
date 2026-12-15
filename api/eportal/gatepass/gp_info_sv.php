@@ -47,7 +47,7 @@ try {
             "id"             => $gp['ID'],
             "employee_name"  => getEmpInfoByCode($gp['EMP_CODE']),
             "gpass_date"     => $gp['GPASS_DATE'],
-            "out_type"       => $outTypeMap[$gp['OUT_TYPE']] ?? $gp['OUT_TYPE'],
+            "out_type"       => masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $gp['OUT_TYPE']),
             "status"         => $gp['STATUS'],
             "status_text"    => $statusMap[$gp['STATUS']] ?? $gp['STATUS'],
             "status_color"   => $statusColorMap[$gp['STATUS']] ?? 'secondary',
@@ -105,14 +105,7 @@ try {
                 "name" => "OUT_TYPE",
                 "id" => "OUT_TYPE",
                 "value" => $res['OUT_TYPE'] ?? "",
-                "options" => [
-                    'OI'=> 'In/Out same day',
-                    'OD'=>'Out for full day',
-                    'FO'=> 'First Half Out',
-                    'SO'=>'Second Half Out',
-                    'FW' => 'Field Work',
-                    'TO' => 'Tour'
-                ],
+                "options" => masterDataCodeOptions(MASTER_OUTDOOR_DUTY_TYPE, (string)($res['OUT_TYPE'] ?? '')),
                 "is_readonly" => false
             ],
             [

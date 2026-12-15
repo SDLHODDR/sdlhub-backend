@@ -12,6 +12,7 @@
 
 require_once "tb_head.php";
 require_once "tb_auth_common.php";
+require_once __DIR__ . "/../common/taskAuthAccess.php";
 
 const TB_BULK_MAX = 50;
 
@@ -42,6 +43,10 @@ try {
     $skipped = [];
     foreach ($taskIds as $taskId) {
         $userTask = tbOpenAuthTask($taskId, (string)$empCode);
+        if (empty($userTask['ID'])) {
+            // Admin (Pending Authorizations): a task pending with anyone else.
+            $userTask = taskAuthCanAct($taskId, '346', (string)$empCode);
+        }
         if (empty($userTask['ID'])) {
             $skipped[] = ['id' => $taskId, 'reason' => 'No longer pending with you'];
             continue;

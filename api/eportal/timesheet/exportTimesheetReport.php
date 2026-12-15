@@ -42,7 +42,7 @@ try {
             tsHtmlText(tsCleanHtml($r['TASK_DESC'] ?? '')),
             tsHtmlText(tsCleanHtml($r['REMARKS'] ?? '')),
             tsTimeText($r['TIME_MINUTES']),
-            TS_TASK_STATUS[$r['TASK_STATUS']] ?? $r['TASK_STATUS'],
+            masterDataLabel(MASTER_TASK_STATUS, $r['TASK_STATUS']),
             // Submitted time only for submitted days (a reopened Draft keeps its old time).
             $r['DAY_STATUS'] === 'S' ? ($r['SUBMITTED_ON'] ?? '') : '',
         ];

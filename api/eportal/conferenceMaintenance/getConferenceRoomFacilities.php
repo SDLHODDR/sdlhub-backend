@@ -1,6 +1,6 @@
 <?php
 /*
- * Active conference room facilities (EPT_CONF_ROOM_FACILITIES), in display order.
+ * Active conference room facilities (EPT_MASTER_DATA, category CONF_ROOM_FACILITY), in display order.
  * Used by Conference Room Maintenance for the "Room Facilities" checkboxes.
  * GET; response data: [{ id, name }]
  */
@@ -15,6 +15,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../common/masterData.php";
 
 header("Content-Type: application/json");
 
@@ -31,16 +32,9 @@ try {
     // Only reads the session: release its lock so the page's other requests are not held up.
     session_write_close();
 
-    $rows = multiRec("
-        SELECT ID, FACILITY_NAME
-        FROM EPT_CONF_ROOM_FACILITIES
-        WHERE STATUS = 'A'
-        ORDER BY SORT_ORDER, UPPER(FACILITY_NAME)
-    ");
-
     $facilities = [];
-    foreach ($rows ?: [] as $row) {
-        $name = trim(html_entity_decode((string)($row["FACILITY_NAME"] ?? ""), ENT_QUOTES, 'UTF-8'));
+    foreach (masterDataRows(MASTER_CONF_ROOM_FACILITY) as $row) {
+        $name = trim(html_entity_decode((string)($row["DISPLAY_VALUE"] ?? ""), ENT_QUOTES, 'UTF-8'));
         if ($name !== "") {
             $facilities[] = [
                 "id"   => (int)$row["ID"],

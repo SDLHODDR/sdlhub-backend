@@ -17,6 +17,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../common/masterData.php";
 
 header("Content-Type: application/json; charset=utf-8");
 
@@ -54,7 +55,7 @@ try {
         SELECT C.ID,
                C.ROOM_ID,
                R.ROOM_LABEL,
-               R.ROOM_LOCATION,
+               " . masterDataLabelSql(MASTER_CONF_ROOM_LOCATION, 'R.ROOM_LOCATION') . " AS ROOM_LOCATION,
                TO_CHAR(C.START_TIME, 'HH24:MI') START_TIME,
                TO_CHAR(C.END_TIME, 'HH24:MI') END_TIME,
                C.NOOF_ATTD,

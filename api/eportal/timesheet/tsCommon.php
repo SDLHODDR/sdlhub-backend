@@ -2,7 +2,7 @@
 /*
  * Shared start-up and helpers for the Daily Timesheet APIs.
  * Tables: EPT_TIMESHEET (one row per employee per day), EPT_TIMESHEET_TASK
- * (tasks of that day), EPT_TS_CATEGORY (task categories).
+ * (tasks of that day), EPT_MASTER_DATA (projects and task categories).
  * See database/eportal/timesheet.sql.
  *
  * Every write uses bind variables, so text such as "Client's review" is
@@ -10,6 +10,7 @@
  */
 
 require_once __DIR__ . "/../common/moduleHead.php";   // session, CSRF, $data, $empCode
+require_once __DIR__ . "/../common/masterData.php";   // EPT_MASTER_DATA: projects, task categories
 require_once __DIR__ . "/../../config/path.php";       // DOCUMENT_ROOT, documentRootPath()
 
 /* Limits: the column sizes in timesheet.sql (characters). */
@@ -48,11 +49,9 @@ const TS_DAY_STATUS = [
     'R' => 'Rejected',
 ];
 
-const TS_TASK_STATUS = [
-    'C' => 'Completed',
-    'P' => 'In Progress',
-    'H' => 'On Hold',
-];
+/* Task statuses are in the master table (MASTER_TASK_STATUS). This one means the task is done:
+   tasks with any other status are carried forward. */
+const TS_TASK_COMPLETED = 'C';
 
 /* Formatted text (description, remarks) is stored as cleaned HTML, at most this many bytes (column size). */
 const TS_HTML_MAX_BYTES = 4000;
@@ -271,14 +270,6 @@ function tsHtmlText($html)
     return trim($text);
 }
 
-/* Active projects for the task form: [{ value, label }]. */
-function tsProjectOptions()
-{
-    return array_map(fn($p) => ['value' => (int)$p['ID'], 'label' => $p['PROJ_DESC']], multiRec(
-        "SELECT ID, PROJ_DESC FROM EPT_TS_PROJECT WHERE STATUS = 'A' ORDER BY SEQ, PROJ_DESC"
-    ));
-}
-
 /* Task documents: stored under DOCUMENT_ROOT/uploads/timesheet, served by viewTimesheetDocument.php. */
 const TS_DOC_DIR = "uploads/timesheet";
 const TS_DOC_MAX_BYTES = 2 * 1024 * 1024;   // PHP upload_max_filesize on this server is 2M
@@ -417,13 +408,11 @@ function tsReopenDay($tsId, $empCode)
 }
 
 /* ---------------------------------------------------------------
-   Carry forward: In Progress / On Hold tasks move on to the next
-   working day until they are marked Completed.
+   Carry forward: tasks that are not Completed (In Progress, On Hold, ...)
+   move on to the next working day until they are marked Completed.
    Column EPT_TIMESHEET_TASK.CARRIED_FROM = the task it was copied from;
    CARRY_STOPPED = 'Y' when its carried copy was deleted (not carried again).
 --------------------------------------------------------------- */
-
-const TS_CARRY_STATUSES = ['P', 'H'];
 
 /* Holidays and weekly offs (EPT_BCS_HOLIDAYS types H / O) of the employee's holiday group. */
 const TS_OFF_DAY_SQL = "EXISTS (SELECT 1 FROM EPT_BCS_HOLIDAYS BH
@@ -442,7 +431,7 @@ function tsIsWorkingDay($empCode, $dateYmd)
 
 /*
  * Copies the employee's unfinished tasks into the timesheet of $dateYmd (today):
- * every In Progress / On Hold task logged since their last working day with a
+ * every task not Completed, logged since their last working day with a
  * timesheet (so weekend / holiday work is included) that hasn't been carried yet.
  * Nothing is carried into a holiday or weekly off. Description, project,
  * category, status and reporting manager are copied; remarks and documents are not.
@@ -472,7 +461,7 @@ function tsCarryForward($empCode, $dateYmd)
                  WHERE H.EMP_CODE = :EMP_CODE
                    AND H.TS_DATE >= TO_DATE(:LAST_DAY, 'YYYY-MM-DD')
                    AND H.TS_DATE <  TO_DATE(:TS_DATE, 'YYYY-MM-DD')
-                   AND T.TASK_STATUS IN ('" . implode("', '", TS_CARRY_STATUSES) . "')
+                   AND T.TASK_STATUS <> '" . TS_TASK_COMPLETED . "'
                    AND NVL(T.CARRY_STOPPED, 'N') <> 'Y'
                    AND NOT EXISTS (SELECT 1 FROM EPT_TIMESHEET_TASK C WHERE C.CARRIED_FROM = T.ID)";
     $sourceBinds = [':EMP_CODE' => $empCode, ':LAST_DAY' => $lastDay, ':TS_DATE' => $dateYmd];
@@ -683,15 +672,15 @@ function tsReportRows($managerCode, $from, $to, $empCode = '')
                 TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS EMP_NAME,
                 H.STATUS AS DAY_STATUS,
                 TO_CHAR(H.SUBMITTED_ON, 'DD-Mon-YYYY HH24:MI') AS SUBMITTED_ON,
-                T.ID, C.CAT_DESC, P.PROJ_DESC, T.TASK_TITLE, T.TASK_DESC, T.TASK_STATUS, T.REMARKS,
+                T.ID, C.DISPLAY_VALUE AS CAT_DESC, P.DISPLAY_VALUE AS PROJ_DESC, T.TASK_TITLE, T.TASK_DESC, T.TASK_STATUS, T.REMARKS,
                 T.DOC_NAME, T.REPORT_TO, T.TIME_MINUTES,
                 TRIM(M.EMP_FNAME || ' ' || M.EMP_LNAME) AS REPORT_TO_NAME
            FROM EPT_TIMESHEET_TASK T
            JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
-           JOIN EPT_TS_CATEGORY C ON C.ID = T.CATEGORY_ID
+           JOIN EPT_MASTER_DATA C ON C.ID = T.CATEGORY_ID
            LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = H.EMP_CODE
            LEFT JOIN EPT_BCS_EMPLOYEE M ON M.EMP_CODE = T.REPORT_TO
-           LEFT JOIN EPT_TS_PROJECT P ON P.ID = T.PROJECT_ID
+           LEFT JOIN EPT_MASTER_DATA P ON P.ID = T.PROJECT_ID
           WHERE H.TS_DATE BETWEEN TO_DATE(:D_FROM, 'YYYY-MM-DD') AND TO_DATE(:D_TO, 'YYYY-MM-DD')
             AND (H.EMP_CODE = :MANAGER OR (T.REPORT_TO = :MANAGER AND H.STATUS IN ('S', 'A', 'R')))
             AND (:EMP_FILTER IS NULL OR H.EMP_CODE = :EMP_FILTER)
