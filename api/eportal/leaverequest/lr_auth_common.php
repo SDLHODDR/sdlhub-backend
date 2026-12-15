@@ -8,8 +8,9 @@
  * TRAN_CODE is the request ID.
  *
  * Checks use the data there is (no notice-period or minimum-staffing rules exist):
- *   balance   - BAL_DAYS of the request's leave type, less the employee's other pending
- *               requests of that type, must cover the request (LWP has no balance);
+ *   balance   - BAL_DAYS of the request's leave type, less the employee's pending requests
+ *               of that type ahead of it (earlier first day), must cover the request
+ *               (LWP has no balance);
  *   retro     - applied on or after the first leave day;
  *   coverage  - a teammate (same REPORT_TO) is on approved leave on any of the dates.
  * Notice given (working days) and teammates' pending requests are shown, not flagged.
@@ -150,14 +151,26 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
                 ORDER BY EFF_DATE DESC
             ) WHERE ROWNUM = 1
         ", [':p_emp' => $empCode, ':p_type' => $type, ':p_fr' => $req['FR_ISO']]);
-        $otherPending = (float)(singRec("
-            SELECT NVL(SUM(TOTAL_DAYS), 0) D FROM EPT_BCS_EMP_LEAVES_TEMP
+        // The employee's other pending requests of this type: all of them (shown), and those
+        // ahead of this one (earlier first day, or same day and applied first). Only those
+        // ahead are reserved, so an employee's requests are covered in date order; counting
+        // all of them flagged every request once together they exceeded the balance, and
+        // none of that employee's requests could be approved in bulk.
+        $pendingRow = singRec("
+            SELECT NVL(SUM(TOTAL_DAYS), 0) D,
+                   NVL(SUM(CASE WHEN LVE_DATE_FR < TO_DATE(:p_fr, 'YYYY-MM-DD')
+                                  OR (LVE_DATE_FR = TO_DATE(:p_fr2, 'YYYY-MM-DD') AND ID < :p_id2)
+                                THEN TOTAL_DAYS ELSE 0 END), 0) E
+            FROM EPT_BCS_EMP_LEAVES_TEMP
             WHERE EMP_CODE = :p_emp AND TRIM(LVE_CODE) = :p_type AND STATUS = 'T' AND ID <> :p_id
-        ", [':p_emp' => $empCode, ':p_type' => $type, ':p_id' => $req['ID']])['D'] ?? 0);
+        ", [':p_emp' => $empCode, ':p_type' => $type, ':p_id' => $req['ID'], ':p_id2' => $req['ID'],
+            ':p_fr' => $req['FR_ISO'], ':p_fr2' => $req['FR_ISO']]);
+        $otherPending = (float)($pendingRow['D'] ?? 0);
+        $earlierPending = (float)($pendingRow['E'] ?? 0);
 
         $checkBalance = !in_array($type, LR_NO_BALANCE_TYPES, true);
         $balance = $balanceRow ? (float)$balanceRow['BAL_DAYS'] : null;
-        $availableNow = $balance === null ? null : $balance - $otherPending;
+        $availableNow = $balance === null ? null : $balance - $earlierPending;
 
         // Teammates (same manager) on approved leave / with a pending request on the dates.
         $team = [];
@@ -228,6 +241,7 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
                 'available' => $availableNow,
                 'afterApproval' => $availableNow === null ? null : $availableNow - $days,
                 'otherPending' => $otherPending,
+                'earlierPending' => $earlierPending,
             ],
             'team' => [
                 'size' => $teamSize,
