@@ -1,8 +1,7 @@
 <?php
 /*
- * Saves one part of a customer (old customer_sv.php). Every save sets the customer pending
- * ('T') and raises its "customer" task, as before (a further change while it is pending
- * refreshes the same open task).
+ * Saves one part of a customer (old customer_sv.php). A save sets the customer New ('N')
+ * and raises no task; sendVendorAuth.php sends the whole customer for authorization.
  *
  * Request: POST { section, code, row }
  *   basic    row = Basic Info fields (+ EMP_CODE); code '' creates the customer
@@ -59,7 +58,7 @@ try {
     if ($section !== 'basic' && $code === '') {
         apiResponse(false, "Please save the customer's basic info first.", null, 400);
     }
-    $name = eppCustCanChange($empCode, $code);
+    eppCustCanChange($empCode, $code);
     $by = mb_substr($empCode, 0, 10);
     $options = eppCustOptions();
     $errors = [];
@@ -115,7 +114,7 @@ try {
             eppCustExec(
                 "INSERT INTO BCS_CUSTOMER (CUST_CODE, SH_NAME, GROUP_CODE, CUST_CODE_BIL, CURR_CODE, STATUS, CHG_DATE, CHG_USER, CHG_ON, CHG_BY, "
                     . implode(', ', array_keys($sets)) . ")
-                 VALUES (:p_cust_code, :p_cust_name, :p_cust_code, :p_cust_code, :p_curr_code, 'T', SYSDATE, :p_chg_by, SYSDATE, :p_chg_by, "
+                 VALUES (:p_cust_code, :p_cust_name, :p_cust_code, :p_cust_code, :p_curr_code, 'N', SYSDATE, :p_chg_by, SYSDATE, :p_chg_by, "
                     . implode(', ', $sets) . ")",
                 $binds
             );
@@ -129,7 +128,6 @@ try {
                 $binds
             );
         }
-        $name = $values['CUST_NAME'];
 
         // Concern HO manager: one row, or none when cleared.
         $empBinds = [':p_cust_code' => $code];
@@ -361,10 +359,10 @@ try {
         }
     }
 
-    eppCustPending($code, $name, $empCode);
+    eppCustChanged($code, $empCode);
     oci_commit($sql___func___con);
 
-    apiResponse(true, "Saved. The customer is sent for authorization.", [
+    apiResponse(true, "Saved. Send the customer for authorization when it is complete.", [
         'customer'  => eppCustGet($code),
         'customers' => $section === 'basic' ? eppCustList() : null,
     ]);

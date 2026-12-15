@@ -3,8 +3,8 @@
  * EPP > System > Vendor Master > Sales Person (old sales_person.php, "Sales Person Maintenance").
  *
  * BCS_SALES_PERS (key SALES_PERS, status column ACTIVE) and its sites (BCS_SITE_SALES_PERS).
- * One form, no tabs. Maker-checker as before: every save sets it pending ('T') and raises (or
- * refreshes) the "salesperson" task; authorizing sets it Active again. When the salesperson
+ * One form, no tabs. Maker-checker: a save sets it New ('N'); Send For Authorization sends it
+ * ('T', the "salesperson" task); authorizing sets it Active (vendorCommon.php). When the salesperson
  * task type isn't set up in BCS_TASK_MASTER, the save keeps the record Active instead (no one
  * could authorize it).
  *

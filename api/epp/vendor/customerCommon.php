@@ -7,8 +7,8 @@
  * links (BCS_SO_PO_SO) and HO manager (BCS_CUST_EMP). IDs of the child tables come from
  * their triggers.
  *
- * Maker-checker, as before: every change sets the customer pending ('T') and raises (or
- * refreshes) the "customer" task (common/eppTaskFlow.php); authorizing sets it Active again.
+ * Maker-checker: a change on any tab sets the customer New ('N'); Send For Authorization sends the
+ * whole customer once ('T', the "customer" task); authorizing sets it Active (vendorCommon.php).
  *
  * Access: users with the Customer screen (customer.php) may view and change; users whose
  * profiles hold the customer task may view (to authorize). Text is saved in capitals
@@ -246,10 +246,10 @@ function eppCustRequire(string $code): string
     return trim((string)$row[0]['CUST_NAME']);
 }
 
-/** A change was made: the customer goes pending and its task is raised (as before). */
-function eppCustPending(string $code, string $name, string $empCode): void
+/** A change was made: the customer is not sent ('N') until Send For Authorization. */
+function eppCustChanged(string $code, string $empCode): void
 {
-    eppVndPending('BCS_CUSTOMER', 'CUST_CODE', EPP_CUST_TASK, $code, $name, $empCode);
+    eppVndChanged(EPP_CUST_TASK, $code, $empCode);
 }
 
 /** eppVndValue() with the size of $table.$col. */
@@ -272,7 +272,7 @@ function eppCustOpenTask(string $code): string
 /**
  * Changes are allowed: the user has the screen and the customer (when given) exists.
  * A pending customer can still be changed (the old page locked it until authorized, which
- * blocked adding addresses / sites to a new customer); each change refreshes its open task.
+ * blocked adding addresses / sites to a new customer); the change withdraws its request.
  * Returns the customer's name ('' for a new one).
  */
 function eppCustCanChange(string $empCode, string $code): string

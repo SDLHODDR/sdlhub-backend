@@ -1,8 +1,7 @@
 <?php
 /*
- * Saves one part of a supplier (old supplier_sv.php). Every save sets the supplier pending
- * ('T') and raises its "supplier" task, as before (a further change while it is pending
- * refreshes the same open task).
+ * Saves one part of a supplier (old supplier_sv.php). A save sets the supplier New ('N')
+ * and raises no task; sendVendorAuth.php sends the whole supplier for authorization.
  *
  * Request: POST { section, code, row }
  *   basic  row = Basic Info fields; code '' creates the supplier (code from
@@ -35,7 +34,9 @@ try {
         apiResponse(false, "Please save the supplier's basic info first.", null, 400);
     }
     eppSuppAccess($empCode, true);
-    $name = $code === '' ? '' : eppSuppRequire($code);
+    if ($code !== '') {
+        eppSuppRequire($code);
+    }
     $by = mb_substr($empCode, 0, 10);
     $sizes = eppSuppSizes();
     $options = eppSuppOptions();
@@ -77,7 +78,7 @@ try {
             eppTaskExec(
                 "INSERT INTO BCS_SUPPLIER (SUPP_CODE, SH_NAME, SUPP_CODE_PAY, SITE_CODE, CURR_CODE, STATUS, CHG_ON, CHG_BY, "
                     . implode(', ', array_keys($sets)) . ")
-                 VALUES (:p_supp_code, :p_supp_name, :p_supp_code, :p_site, :p_curr_code, 'T', SYSDATE, :p_chg_by, "
+                 VALUES (:p_supp_code, :p_supp_name, :p_supp_code, :p_site, :p_curr_code, 'N', SYSDATE, :p_chg_by, "
                     . implode(', ', $sets) . ")",
                 $binds
             );
@@ -89,7 +90,6 @@ try {
                 $binds
             );
         }
-        $name = $values['SUPP_NAME'];
     } elseif ($section === 'site') {
         $editing = mb_strtoupper(trim((string)($row['id'] ?? '')));
         $existing = $editing === '' ? null : (multiRec(
@@ -170,10 +170,10 @@ try {
         }
     }
 
-    eppVndPending('BCS_SUPPLIER', 'SUPP_CODE', EPP_SUPP_TASK, $code, $name, $empCode);
+    eppVndChanged(EPP_SUPP_TASK, $code, $empCode);
     oci_commit($sql___func___con);
 
-    apiResponse(true, "Saved. The supplier is sent for authorization.", [
+    apiResponse(true, "Saved. Send the supplier for authorization when it is complete.", [
         'supplier'  => eppSuppGet($code),
         'suppliers' => $section === 'basic' ? eppSuppList() : null,
     ]);

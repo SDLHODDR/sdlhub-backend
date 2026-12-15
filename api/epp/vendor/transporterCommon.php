@@ -3,8 +3,8 @@
  * EPP > System > Vendor Master > Transporter (old transporter.php, "Transporter Maintenance").
  *
  * BCS_TRANSPORTER (key TRAN_CODE, type 'T') and the sites it serves (BCS_SITE_TRANSPORTER).
- * One form, no tabs. Maker-checker as before: every save sets it pending ('T') and raises (or
- * refreshes) the "transporter" task; authorizing sets it Active again.
+ * One form, no tabs. Maker-checker: a save sets it New ('N'); Send For Authorization sends it
+ * ('T', the "transporter" task); authorizing sets it Active (vendorCommon.php).
  *
  * Access: users with the Transporter screen (transporter.php) may view and change; users whose
  * profiles hold the transporter task may view (to authorize).

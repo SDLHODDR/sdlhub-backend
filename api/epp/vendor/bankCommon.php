@@ -3,8 +3,12 @@
  * EPP > System > Vendor Master > Bank (old bank.php).
  *
  * BCS_BANK (key BANK_CODE, entered when adding) and the sites that use it (BCS_BANK_SITES).
- * One form, no tabs. Maker-checker as before: every save sets it pending ('T') and raises (or
- * refreshes) the "bank" task; authorizing sets it Active again.
+ * One form, no tabs. Maker-checker: a save sets it New ('N'); Send For Authorization sends it
+ * ('T', the "bank" task); authorizing sets it Active (vendorCommon.php).
+ *
+ * Site is one site. Banks set up with several sites before show one of them and keep the rest
+ * (otherSites). The Payable, Receivable, Over Draft and Carry Forward accounts are no longer on
+ * the form; their saved values stay in BCS_BANK.
  *
  * Access: users with the Bank screen (bank.php) may view and change; users whose profiles
  * hold the bank task may view (to authorize).
@@ -20,10 +24,6 @@ const EPP_BANK_TYPES = ['SB' => 'SB', 'CA' => 'CA', 'TL' => 'TL', 'CC' => 'CC', 
 const EPP_BANK_ACCOUNTS = [
     'ACCT_CODE_BAL' => ['CCTR_CODE_BAL', 'cctrBal', 'Balance', true],
     'ACCT_CODE_BC' => ['CCTR_CODE_BC', 'cctrBc', 'Bank Charges', true],
-    'ACCT_CODE_CF_AP' => ['CCTR_CODE_CF_AP', 'cctrCfAp', 'Payable', true],
-    'ACCT_CODE_CF_AR' => ['CCTR_CODE_CF_AR', 'cctrCfAr', 'Receivable', true],
-    'ACCT_CODE_OD' => ['CCTR_CODE_OD', 'cctrOd', 'Over Draft', false],
-    'ACCT_CODE_CF' => ['CCTR_CODE_CF', 'cctrCf', 'Carry Forward', false],
 ];
 
 /** Form fields of BCS_BANK (BANK_CODE aside): name => [label, type, required]. */
@@ -69,6 +69,15 @@ function eppBankCompany(): string
     return trim((string)($row[0]['FIN_ENTITY'] ?? ''));
 }
 
+/** The login company's sites as options. */
+function eppBankSiteOptions(): array
+{
+    return eppVndOpts(multiRec(
+        "SELECT SITE_CODE AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' AND FIN_ENTITY = :p_fin ORDER BY SITE_CODE",
+        [':p_fin' => eppBankCompany()]
+    ));
+}
+
 /** The select lists of the page. */
 function eppBankOptions(): array
 {
@@ -77,10 +86,7 @@ function eppBankOptions(): array
         'states'    => eppVndOpts(multiRec("SELECT STATE_CODE AS V, DESCR AS D FROM BCS_STATE WHERE STATUS = 'A' ORDER BY STATE_CODE")),
         'accounts'  => eppVndOpts(multiRec("SELECT ACCT_CODE AS V, DESCR AS D FROM BCS_ACCOUNTS WHERE STATUS = 'A' ORDER BY ACCT_CODE")),
         'groups'    => eppVndOpts(multiRec("SELECT BANK_CODE AS V, BANK_NAME AS D FROM BCS_BANK WHERE STATUS = 'A' ORDER BY BANK_CODE")),
-        'sites'     => eppVndOpts(multiRec(
-            "SELECT SITE_CODE AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' AND FIN_ENTITY = :p_fin ORDER BY SITE_CODE",
-            [':p_fin' => eppBankCompany()]
-        )),
+        'sites'     => eppBankSiteOptions(),
     ];
 }
 
@@ -103,7 +109,14 @@ function eppBankSites(string $code): array
     ) ?: []);
 }
 
-/** One bank; null when not found. basic.SITE_CODE is the list of its sites. */
+/** The site shown on the form: the bank's first site of the login company, else its first site ('' when none). */
+function eppBankMainSite(array $sites): string
+{
+    $own = $sites ? array_intersect($sites, array_column(eppBankSiteOptions(), 'value')) : [];
+    return (string)(reset($own) ?: ($sites[0] ?? ''));
+}
+
+/** One bank; null when not found. basic.SITE_CODE is the site on the form, otherSites the rest. */
 function eppBankGet(string $code): ?array
 {
     $fields = eppBankFields();
@@ -122,7 +135,8 @@ function eppBankGet(string $code): ?array
     foreach (array_keys($fields) as $c) {
         $basic[$c] = trim((string)($r[$c] ?? ''));
     }
-    $basic['SITE_CODE'] = eppBankSites($bankCode);
+    $sites = eppBankSites($bankCode);
+    $basic['SITE_CODE'] = eppBankMainSite($sites);
 
     $bank = [
         'code'      => $bankCode,
@@ -131,6 +145,7 @@ function eppBankGet(string $code): ?array
         'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
         'changedBy' => trim((string)($r['CHG_BY'] ?? '')),
         'openTask'  => eppVndOpenTask(EPP_BANK_TASK, $bankCode),
+        'otherSites' => array_values(array_diff($sites, [$basic['SITE_CODE']])),
         'basic'     => $basic,
     ];
     foreach (EPP_BANK_ACCOUNTS as $acct => [, $listKey]) {

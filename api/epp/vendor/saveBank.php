@@ -1,16 +1,17 @@
 <?php
 /*
- * Saves a bank (old bank_sv.php): the form and its sites. Sets it pending ('T') and raises its
- * "bank" task, as before (a further change while pending refreshes the same open task).
+ * Saves a bank (old bank_sv.php): the form and its site. Sets it New ('N') and raises no
+ * task; sendVendorAuth.php sends it for authorization.
  *
- * Request: POST { code ('' = new), row: form fields + BANK_CODE (new only) + SITE_CODE: [sites] }
+ * Request: POST { code ('' = new), row: form fields + BANK_CODE (new only) + SITE_CODE }
  *   new: BANK_CODE as entered (unique); login site, its company and currency; country IND (as before)
- *   Site (required): the login company's sites are offered and changed; the bank's sites of
- *         other companies are kept.
+ *   Site (required): one of the login company's sites; it takes the place of the site shown
+ *         before, the bank's other sites (set up when it could have several) are kept.
  * Response: { bank (reloaded), banks (picker list) }
  *
  * Not carried over from the old page: an update no longer resets the country / currency or
- * blanks the credit balance (not on the form), and other companies' sites aren't dropped.
+ * blanks the columns that aren't on the form (credit balance; A/c Payable, Receivable, Over
+ * Draft and Carry Forward with their cost centres), and other companies' sites aren't dropped.
  */
 
 require_once __DIR__ . "/bankCommon.php";
@@ -59,25 +60,10 @@ try {
         eppVndInList($errors, $cctr, $fields[$cctr][0], $values[$cctr], eppVndCctrs((string)$values[$acct]), $old($cctr));
     }
 
-    // Sites: the login company's; at least one (the bank's other sites count too).
-    $companySites = array_column($options['sites'], 'value');
-    $had = $current ? $current['basic']['SITE_CODE'] : [];
-    $picked = [];
-    foreach (is_array($row['SITE_CODE'] ?? null) ? $row['SITE_CODE'] : [] as $site) {
-        $site = mb_strtoupper(trim((string)$site));
-        if ($site === '') {
-            continue;
-        }
-        if (!in_array($site, $companySites, true)) {
-            $errors['SITE_CODE'] = "Site {$site} isn't a site of your company.";
-            break;
-        }
-        $picked[$site] = true;
-    }
-    $otherSites = array_diff($had, $companySites);
-    if (!isset($errors['SITE_CODE']) && !$picked && !$otherSites) {
-        $errors['SITE_CODE'] = "Please select the site.";
-    }
+    // Site: one of the login company's (or the one the bank already has).
+    $oldSite = (string)($currentBasic['SITE_CODE'] ?? '');
+    $site = eppVndValue($errors, 'SITE_CODE', 'Site', is_array($row['SITE_CODE'] ?? null) ? null : ($row['SITE_CODE'] ?? null), null, 'select', true);
+    eppVndInList($errors, 'SITE_CODE', 'Site', $site, $options['sites'], $oldSite ?: null);
     eppVndStopOnErrors($errors);
 
     $by = mb_substr($empCode, 0, 10);
@@ -94,7 +80,7 @@ try {
         eppTaskExec(
             "INSERT INTO BCS_BANK (BANK_CODE, SITE_CODE, FIN_ENTITY, CURR_CODE, COUNT_CODE, STATUS, CHG_ON, CHG_BY, "
                 . implode(', ', array_keys($sets)) . ")
-             VALUES (:p_code, :p_site, :p_fin, :p_curr_code, 'IND', 'T', SYSDATE, :p_chg_by, " . implode(', ', $sets) . ")",
+             VALUES (:p_code, :p_site, :p_fin, :p_curr_code, 'IND', 'N', SYSDATE, :p_chg_by, " . implode(', ', $sets) . ")",
             $binds
         );
     } else {
@@ -105,22 +91,22 @@ try {
         );
     }
 
-    // Sites: replace this company's sites of the bank with the ticked ones.
-    $hadSet = array_flip($had);
-    foreach ($companySites as $site) {
-        $want = isset($picked[$site]);
-        $b = [':p_site' => $site, ':p_code' => $code];
-        if ($want && !isset($hadSet[$site])) {
-            eppTaskExec("INSERT INTO BCS_BANK_SITES (SITE_CODE, BANK_CODE) VALUES (:p_site, :p_code)", $b);
-        } elseif (!$want && isset($hadSet[$site])) {
+    // The picked site takes the place of the one shown; the bank's other sites stay.
+    if ($site !== $oldSite) {
+        if ($oldSite !== '') {
+            $b = [':p_site' => $oldSite, ':p_code' => $code];
             eppTaskExec("DELETE FROM BCS_BANK_SITES WHERE SITE_CODE = :p_site AND BANK_CODE = :p_code", $b);
+        }
+        if (!in_array($site, $current['otherSites'] ?? [], true)) {
+            $b = [':p_site' => $site, ':p_code' => $code];
+            eppTaskExec("INSERT INTO BCS_BANK_SITES (SITE_CODE, BANK_CODE) VALUES (:p_site, :p_code)", $b);
         }
     }
 
-    eppVndPending('BCS_BANK', 'BANK_CODE', EPP_BANK_TASK, $code, (string)$values['BANK_NAME'], $empCode);
+    eppVndChanged(EPP_BANK_TASK, $code, $empCode);
     oci_commit($sql___func___con);
 
-    apiResponse(true, "Saved. The bank is sent for authorization.", [
+    apiResponse(true, "Saved. Send the bank for authorization.", [
         'bank'  => eppBankGet($code),
         'banks' => eppBankList(),
     ]);

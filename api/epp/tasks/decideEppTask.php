@@ -4,8 +4,8 @@
  * Request:  POST { id, decision: "C" (authorize) | "X" (reject), remarks }   (remarks required to reject)
  * Response: the task, reloaded (as getEppTask.php)
  *
- * Authorizing sets the record Active again (from pending); rejecting leaves it pending for
- * the maker to correct and save again (which reopens the task).
+ * Authorizing sets the record Active again (from pending); rejecting leaves it pending (vendor
+ * masters: back to New) for the maker to correct and send again (which reopens the task).
  */
 
 require_once __DIR__ . "/../common/eppHead.php";
@@ -104,6 +104,26 @@ try {
         require_once __DIR__ . "/../stores/stockTrfCommon.php";
         eppStfCheckDecide($loaded['tranCode']);
     }
+    // Consumption Return: only while pending, from the return's company.
+    if ($loaded && $loaded['group'] === 'co_isret_conf') {
+        require_once __DIR__ . "/../stores/consReturnCommon.php";
+        eppCrtCheckDecide($loaded['tranCode']);
+    }
+    // Material Gatepass (P-Ret): only while pending, from the gatepass's company.
+    if ($loaded && $loaded['group'] === 'mat_gpass') {
+        require_once __DIR__ . "/../stores/matGpassCommon.php";
+        eppMgpCheckDecide($loaded['tranCode']);
+    }
+    // Dis-Integration: only while pending, from its company.
+    if ($loaded && $loaded['group'] === 'dis_int_rcp') {
+        require_once __DIR__ . "/../stores/disIntCommon.php";
+        eppDinCheckDecide($loaded['tranCode']);
+    }
+    // BOM: only while pending, from its company.
+    if ($loaded && $loaded['group'] === 'bom') {
+        require_once __DIR__ . "/../production/bomCommon.php";
+        eppBomCheckDecide($loaded['tranCode']);
+    }
     // Allocation Order: issued from its own page (Confirm Issue / Close Order); here only Reject, before anything is issued.
     if ($loaded && $loaded['group'] === 'item_issue') {
         require_once __DIR__ . "/../stores/allocOrderCommon.php";
@@ -179,6 +199,22 @@ try {
     // Stock Transfer - Site: authorizing moves the stock to the site to and posts the accounts; rejecting releases it.
     if ($loaded && $loaded['group'] === 'stock_transfer') {
         eppStfDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Consumption Return: authorizing posts the accounts and receives the stock; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'co_isret_conf') {
+        eppCrtDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Material Gatepass (P-Ret): authorizing issues the rejected stock and marks it sent back; rejecting releases it.
+    if ($loaded && $loaded['group'] === 'mat_gpass') {
+        eppMgpDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Dis-Integration: authorizing issues the lots used and receives the new lot; rejecting releases them.
+    if ($loaded && $loaded['group'] === 'dis_int_rcp') {
+        eppDinDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // BOM: authorizing confirms it for production; rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'bom') {
+        eppBomDecided($loaded['tranCode'], $decision, $empCode);
     }
     // Allocation Order: rejecting drops its allocations and sets it back to New.
     if ($loaded && $loaded['group'] === 'item_issue') {

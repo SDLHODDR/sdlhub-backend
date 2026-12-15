@@ -5,8 +5,8 @@
  * BCS_SUPPLIER (key SUPP_CODE) with its sites (BCS_SITE_SUPPLIER, one row per site) and the
  * items it supplies per site (BCS_SUPP_SITE_ITEM, with an Approved flag).
  *
- * Maker-checker, as before: every change sets the supplier pending ('T') and raises (or
- * refreshes) the "supplier" task; authorizing sets it Active again.
+ * Maker-checker: a change on any tab sets the supplier New ('N'); Send For Authorization sends the
+ * whole supplier once ('T', the "supplier" task); authorizing sets it Active (vendorCommon.php).
  *
  * Access: users with the Supplier screen (supplier.php) may view and change; users whose
  * profiles hold the supplier task may view (to authorize).

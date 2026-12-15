@@ -6,7 +6,10 @@
  *                    is opened again, or created, for the checkers to authorize.
  *   eppTaskLoad()    a task as the approval screen shows it, with whether this user may decide.
  *   eppTaskDecide()  authorize (task C, the record back to A) or reject (task X, with remarks;
- *                    the record stays pending until the maker saves it again).
+ *                    the record stays pending until the maker saves it again, or goes back
+ *                    to the 'reject' status when EPP_TASK_RECORDS names one).
+ *   eppTaskWithdraw() the record was changed while awaiting authorization: its open tasks are
+ *                    closed (X), so what wasn't sent can't be authorized.
  *
  * Every change of a task is also written to BCS_USER_TASKS_LOG, as before. Task types come
  * from BCS_TASK_MASTER (TASK_GRP, EXPIRY_DAYS, PROG_URL); who may authorize from
@@ -14,7 +17,7 @@
  * by these screens).
  *
  * EPP_TASK_RECORDS: the record each task group approves (table, key column, status column:
- * STATUS unless 'status' names another).
+ * STATUS unless 'status' names another; 'reject': the status a rejected record goes back to).
  * The old EPP's authorize step on reject also set the record Active: not any more.
  *
  * Callers run inside their own transaction (statements here don't commit).
@@ -27,7 +30,7 @@ const EPP_TASK_TAX_ENV_CODES = "SELECT S.TAX_CODE FROM BCS_TAX_ENV_SEQ S WHERE S
            WHERE B.TAX_BASE IN (SELECT S2.TAX_CODE FROM BCS_TAX_ENV_SEQ S2 WHERE S2.TAX_ENV = :p_code)";
 
 const EPP_TASK_RECORDS = [
-    'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer'],
+    'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer', 'reject' => 'N'],
     // A site's item (item/siteItemCommon.php): one row per site, so the task's site is part of the key.
     'site_items' => ['table' => 'BCS_SITE_ITEMS', 'key' => 'ITEM_CODE', 'siteKey' => 'SITE_CODE', 'label' => 'Site Item'],
     // One request for a whole tax environment (tax/taxSetupCommon.php): authorizing it also
@@ -42,10 +45,10 @@ const EPP_TASK_RECORDS = [
             "UPDATE BCS_TAX_SET_RATE SET STATUS = 'A' WHERE STATUS = 'T' AND TAX_SET IN (" . EPP_TASK_TAX_ENV_CODES . ")",
         ],
     ],
-    'supplier' => ['table' => 'BCS_SUPPLIER', 'key' => 'SUPP_CODE', 'label' => 'Supplier'],
-    'transporter' => ['table' => 'BCS_TRANSPORTER', 'key' => 'TRAN_CODE', 'label' => 'Transporter'],
-    'bank' => ['table' => 'BCS_BANK', 'key' => 'BANK_CODE', 'label' => 'Bank'],
-    'salesperson' => ['table' => 'BCS_SALES_PERS', 'key' => 'SALES_PERS', 'label' => 'Sales Person', 'status' => 'ACTIVE'],
+    'supplier' => ['table' => 'BCS_SUPPLIER', 'key' => 'SUPP_CODE', 'label' => 'Supplier', 'reject' => 'N'],
+    'transporter' => ['table' => 'BCS_TRANSPORTER', 'key' => 'TRAN_CODE', 'label' => 'Transporter', 'reject' => 'N'],
+    'bank' => ['table' => 'BCS_BANK', 'key' => 'BANK_CODE', 'label' => 'Bank', 'reject' => 'N'],
+    'salesperson' => ['table' => 'BCS_SALES_PERS', 'key' => 'SALES_PERS', 'label' => 'Sales Person', 'status' => 'ACTIVE', 'reject' => 'N'],
 ];
 
 /** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
@@ -153,6 +156,33 @@ function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string 
     return $id;
 }
 
+/**
+ * Closes the record's open tasks of a type (status X, any site) with a remark, as a re-opened
+ * purchase order does. Sending the record again re-opens the task. Doesn't commit.
+ */
+function eppTaskWithdraw(string $group, string $tranCode, string $remarks, string $empCode): void
+{
+    $master = eppTaskMaster($group);
+    if (!$master) {
+        return;
+    }
+    $by = mb_substr(mb_strtoupper($empCode), 0, 10);
+    foreach (multiRec(
+        "SELECT TO_CHAR(ID) AS ID, SITE_CODE FROM BCS_USER_TASKS WHERE TASK_ID = :p_tid AND TRAN_CODE = :p_code AND STATUS = 'O'",
+        [':p_tid' => $master['ID'], ':p_code' => mb_strtoupper(trim($tranCode))]
+    ) ?: [] as $t) {
+        $binds = [':p_rem' => $remarks, ':p_by' => $by, ':p_id' => (string)$t['ID']];
+        $closed = eppTaskExec(
+            "UPDATE BCS_USER_TASKS SET STATUS = 'X', REMARKS = :p_rem, AUTH_BY = :p_by, AUTH_ON = SYSDATE
+              WHERE ID = TO_NUMBER(:p_id) AND STATUS = 'O'",
+            $binds
+        );
+        if ($closed) {
+            eppTaskLog((string)$t['ID'], (string)$master['ID'], mb_strtoupper(trim($tranCode)), trim((string)($t['SITE_CODE'] ?? '')), 'X', $remarks, $empCode);
+        }
+    }
+}
+
 /** Whether the user's profiles hold the task type (may authorize it). */
 function eppTaskHasProfile(string $taskTypeId, string $empCode): bool
 {
@@ -217,8 +247,9 @@ function eppTaskLoad(string $taskId, string $empCode): ?array
 
 /**
  * Authorize ('C') or reject ('X') an open task; authorizing also sets the record Active
- * (from pending 'T'). Returns the reloaded task. Stops with a 4xx response when the task
- * can't be decided by this user. Doesn't commit.
+ * (from pending 'T'), rejecting sets it to its 'reject' status when it has one. Returns the
+ * reloaded task. Stops with a 4xx response when the task can't be decided by this user.
+ * Doesn't commit.
  */
 function eppTaskDecide(string $taskId, string $decision, string $remarks, string $empCode): array
 {
@@ -255,20 +286,21 @@ function eppTaskDecide(string $taskId, string $decision, string $remarks, string
     eppTaskLog($taskId, $task['taskTypeId'], $task['tranCode'], eppTaskSite(), $decision, $binds[':p_rem'], $empCode);
 
     $record = EPP_TASK_RECORDS[$task['group']] ?? null;
-    if ($decision === 'C' && $record) {
+    if ($record && ($decision === 'C' || !empty($record['reject']))) {
         $rb = [':p_code' => $task['tranCode']];
         $siteSql = '';
         if (!empty($record['siteKey'])) {
             $rb[':p_site'] = $task['site'];
             $siteSql = " AND {$record['siteKey']} = :p_site";
         }
-        eppTaskExec("UPDATE {$record['table']} SET STATUS = 'A' WHERE {$record['key']} = :p_code{$siteSql} AND STATUS = 'T'", $rb);
-        foreach ($record['also'] ?? [] as $sql) {
+        // One update: the record's own status column and, for a site's item, its site.
+        $st = $record['status'] ?? 'STATUS';
+        $to = $decision === 'C' ? 'A' : $record['reject'];
+        eppTaskExec("UPDATE {$record['table']} SET {$st} = '{$to}' WHERE {$record['key']} = :p_code{$siteSql} AND {$st} = 'T'", $rb);
+        foreach ($decision === 'C' ? ($record['also'] ?? []) : [] as $sql) {
             $ab = [':p_code' => $task['tranCode']];
             eppTaskExec($sql, $ab);
         }
-        $st = $record['status'] ?? 'STATUS';
-        eppTaskExec("UPDATE {$record['table']} SET {$st} = 'A' WHERE {$record['key']} = :p_code AND {$st} = 'T'", $rb);
     }
 
     return $task;

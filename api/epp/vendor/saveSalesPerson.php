@@ -1,9 +1,9 @@
 <?php
 /*
- * Saves a sales person (old sales_person_sv.php): the form and its sites. Sets it pending
- * (ACTIVE 'T') and raises its "salesperson" task, as before (a further change while pending
- * refreshes the same open task). If that task type isn't set up, the sales person stays
- * Active (otherwise nobody could ever authorize it).
+ * Saves a sales person (old sales_person_sv.php): the form and its sites. Sets it New
+ * (ACTIVE 'N') and raises no task; sendVendorAuth.php sends it for authorization. If the
+ * "salesperson" task type isn't set up, the sales person stays Active (otherwise nobody could
+ * ever authorize it).
  *
  * Request: POST { code ('' = new), row: form fields + SITE_CODE: [site codes] }
  *   new: code = the row's ID padded to 8 digits (as before), type 'A', login site currency
@@ -69,7 +69,7 @@ try {
     $binds = [];
     $sets = eppVndSetList($values, [], $binds);
     $binds[':p_chg_by'] = mb_substr($empCode, 0, 10);
-    $binds[':p_active'] = $withTask ? 'T' : 'A';
+    $binds[':p_active'] = $withTask ? 'N' : 'A';
     if ($code === '') {
         // As before: inserted as 'SDL', then the code is the new row's ID padded to 8 digits.
         $login = eppVndLoginSite('sales person');
@@ -111,11 +111,11 @@ try {
     }
 
     if ($withTask) {
-        eppVndPending('BCS_SALES_PERS', 'SALES_PERS', EPP_SP_TASK, $code, (string)$values['SP_NAME'], $empCode, 'ACTIVE');
+        eppVndChanged(EPP_SP_TASK, $code, $empCode);
     }
     oci_commit($sql___func___con);
 
-    apiResponse(true, $withTask ? "Saved. The sales person is sent for authorization." : "Saved.", [
+    apiResponse(true, $withTask ? "Saved. Send the sales person for authorization." : "Saved.", [
         'salesPerson'  => eppSpGet($code),
         'salesPersons' => eppSpList(),
     ]);

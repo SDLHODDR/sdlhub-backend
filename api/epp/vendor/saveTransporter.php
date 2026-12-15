@@ -1,8 +1,7 @@
 <?php
 /*
- * Saves a transporter (old transporter_sv.php): the form and its sites. Sets it pending ('T')
- * and raises its "transporter" task, as before (a further change while pending refreshes the
- * same open task).
+ * Saves a transporter (old transporter_sv.php): the form and its sites. Sets it New ('N')
+ * and raises no task; sendVendorAuth.php sends it for authorization.
  *
  * Request: POST { code ('' = new), row: form fields + SITE_CODE: [site codes] }
  *   new: code 'TR' || BCS_TRANSPORTER_SEQ, type 'T', its own group / payee, login site currency
@@ -80,7 +79,7 @@ try {
         eppTaskExec(
             "INSERT INTO BCS_TRANSPORTER (TRAN_CODE, TRANSPORTER_TYPE, GROUP_CODE, TRAN_CODE_PAY, SH_NAME, CURR_CODE, STATUS, CHG_ON, CHG_BY, "
                 . implode(', ', array_keys($sets)) . ")
-             VALUES (:p_code, 'T', :p_code, :p_code, :p_tran_name, :p_curr_code, 'T', SYSDATE, :p_chg_by, "
+             VALUES (:p_code, 'T', :p_code, :p_code, :p_tran_name, :p_curr_code, 'N', SYSDATE, :p_chg_by, "
                 . implode(', ', $sets) . ")",
             $binds
         );
@@ -106,10 +105,10 @@ try {
         }
     }
 
-    eppVndPending('BCS_TRANSPORTER', 'TRAN_CODE', EPP_TRAN_TASK, $code, $values['TRAN_NAME'], $empCode);
+    eppVndChanged(EPP_TRAN_TASK, $code, $empCode);
     oci_commit($sql___func___con);
 
-    apiResponse(true, "Saved. The transporter is sent for authorization.", [
+    apiResponse(true, "Saved. Send the transporter for authorization.", [
         'transporter'  => eppTranGet($code),
         'transporters' => eppTranList(),
     ]);

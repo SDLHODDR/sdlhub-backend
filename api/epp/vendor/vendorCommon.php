@@ -1,8 +1,10 @@
 <?php
 /*
  * Shared by the EPP > System > Vendor Master screens (Customer, Supplier, ...): screen
- * access, column sizes, select lists, value checks and the maker-checker step (every change
- * sets the record pending 'T' and raises / refreshes its task, common/eppTaskFlow.php).
+ * access, column sizes, select lists, value checks and the maker-checker steps:
+ *   a change (any tab)          status N; an open request is withdrawn      eppVndChanged()
+ *   Send For Authorization      status T; one task for the whole record     eppVndSend()
+ *   authorized / rejected       status A / back to N                        common/eppTaskFlow.php
  */
 
 require_once __DIR__ . "/../common/eppHead.php";
@@ -223,15 +225,50 @@ function eppVndOpenTask(string $taskGroup, string $code): string
     return (string)($rows[0]['ID'] ?? '');
 }
 
-/**
- * A change was saved: the record goes pending ('T') and its task is raised (or refreshed),
- * as the old screens did. $table / $keyCol / $statusCol are fixed names from the callers.
- */
-function eppVndPending(string $table, string $keyCol, string $taskGroup, string $code, string $name, string $empCode, string $statusCol = 'STATUS'): void
+/** [table, key column, status column] of a vendor record, by its task group. */
+function eppVndRecord(string $taskGroup): array
 {
+    $r = EPP_TASK_RECORDS[$taskGroup];
+    return [$r['table'], $r['key'], $r['status'] ?? 'STATUS'];
+}
+
+/**
+ * A change was saved (any tab): the record is New / not sent ('N') until it is sent for
+ * authorization, and a request still open is withdrawn (it was for the record before this
+ * change). No task is raised here. Doesn't commit.
+ */
+function eppVndChanged(string $taskGroup, string $code, string $empCode): void
+{
+    [$table, $key, $status] = eppVndRecord($taskGroup);
     $binds = [':p_code' => $code, ':p_chg_by' => mb_substr($empCode, 0, 10)];
-    eppTaskExec("UPDATE {$table} SET {$statusCol} = 'T', CHG_ON = SYSDATE, CHG_BY = :p_chg_by WHERE {$keyCol} = :p_code", $binds);
-    eppTaskRaise($taskGroup, $code, "{$code} - {$name}", $empCode);
+    eppTaskExec("UPDATE {$table} SET {$status} = 'N', CHG_ON = SYSDATE, CHG_BY = :p_chg_by WHERE {$key} = :p_code", $binds);
+    eppTaskWithdraw($taskGroup, $code, 'CHANGED AFTER SENDING, SEND AGAIN', $empCode);
+}
+
+/**
+ * Sends the whole record for authorization: pending ('T') and its one task raised (or opened
+ * again). Stops with a 4xx / 500 response when there is nothing to send. Doesn't commit.
+ */
+function eppVndSend(string $taskGroup, string $code, string $name, string $empCode): void
+{
+    global $sql___func___con;
+    [$table, $key, $status] = eppVndRecord($taskGroup);
+    $noun = strtolower(EPP_TASK_RECORDS[$taskGroup]['label']);
+
+    // Locks the record: two sends (or a send and a save) go one after the other.
+    $binds = [':p_code' => $code];
+    if (eppTaskExec("UPDATE {$table} SET {$status} = 'T' WHERE {$key} = :p_code AND NVL({$status}, 'N') <> 'A'", $binds) === 0) {
+        oci_rollback($sql___func___con);
+        apiResponse(false, "This {$noun} has no changes to authorize.", null, 409);
+    }
+    if (eppVndOpenTask($taskGroup, $code) !== '') {
+        oci_rollback($sql___func___con);
+        apiResponse(false, "This {$noun} is already sent for authorization.", null, 409);
+    }
+    if (eppTaskRaise($taskGroup, $code, "{$code} - {$name}", $empCode) === null) {
+        oci_rollback($sql___func___con);
+        apiResponse(false, "The {$noun} authorization task isn't set up. Please contact IT.", null, 500);
+    }
 }
 
 /** The login site with its document prefix and company currency (new records need them). */

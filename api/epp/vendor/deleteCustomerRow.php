@@ -1,7 +1,7 @@
 <?php
 /*
  * Deletes an address, division email or SO-PO-SO row of a customer (site rows are never
- * deleted, as before). Like a save, it sets the customer pending and raises its task.
+ * deleted, as before). Like a save, it sets the customer New ('N'), to be sent for authorization.
  * The billing address can't be deleted (mark another address as billing first).
  * Request: POST { section: address | email | link, code, id }
  * Response: { customer (reloaded) }
@@ -26,7 +26,7 @@ try {
     if (!isset(EPP_CUST_DELETABLE[$section]) || $code === '' || $id === '') {
         apiResponse(false, "Invalid request.", null, 400);
     }
-    $name = eppCustCanChange($empCode, $code);
+    eppCustCanChange($empCode, $code);
     [$table, $owner] = EPP_CUST_DELETABLE[$section];
 
     if ($section === 'address') {
@@ -40,9 +40,9 @@ try {
         apiResponse(false, "This row no longer exists. Please reload.", null, 404);
     }
 
-    eppCustPending($code, $name, $empCode);
+    eppCustChanged($code, $empCode);
     oci_commit($sql___func___con);
-    apiResponse(true, "Deleted. The customer is sent for authorization.", ['customer' => eppCustGet($code)]);
+    apiResponse(true, "Deleted. Send the customer for authorization when it is complete.", ['customer' => eppCustGet($code)]);
 } catch (Throwable $e) {
     if (isset($sql___func___con)) {
         oci_rollback($sql___func___con);
