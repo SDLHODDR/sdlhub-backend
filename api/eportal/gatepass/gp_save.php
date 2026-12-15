@@ -9,6 +9,89 @@ require_once "gp_head.php";
  * Every value is sent as a bind variable, so quotes in remarks are stored as typed.
  */
 
+// Cancellation remarks, in bytes: with the text before them they must fit in
+// EPT_USER_TASKS.REMARKS (500). Same limit in OutdoorDutyCancelModal.jsx.
+const GP_CANCEL_REMARKS_MAX = 400;
+
+// Post meeting remarks attachments. Same limits in OutdoorDutyModal.jsx. The paths are saved
+// in EPT_EMPLOYEE_GPASS.POST_REMARKS_DOC (500 bytes) separated by "|": 5 paths of at most
+// 86 characters fit (see gpStoreDocs).
+const GP_DOC_MAX_FILES = 5;
+const GP_DOC_MAX_BYTES = 1024 * 1024;
+const GP_DOC_TYPES = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'mp4', 'mov', 'avi', 'mkv'];
+
+/** The uploaded files (one or several) as [name, tmp_name, ext]; answers with an error when one is not allowed. */
+function gpUploadedDocs(): array
+{
+    $up = $_FILES['POST_REMARKS_DOC'] ?? null;
+    if (!$up) {
+        return [];
+    }
+    $docs = [];
+    foreach ((array)$up['name'] as $i => $name) {
+        $error = ((array)$up['error'])[$i];
+        if ($error === UPLOAD_ERR_NO_FILE) {
+            continue;
+        }
+        $name = (string)$name;
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!in_array($ext, GP_DOC_TYPES, true)) {
+            apiResponse(false, "$name: this file type is not allowed.", null, 400);
+        }
+        if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || ((array)$up['size'])[$i] > GP_DOC_MAX_BYTES) {
+            apiResponse(false, "$name: the file is larger than 1 MB.", null, 400);
+        }
+        if ($error !== UPLOAD_ERR_OK) {
+            apiResponse(false, "$name: the file could not be uploaded. Please try again.", null, 400);
+        }
+        $docs[] = ['name' => $name, 'tmp_name' => ((array)$up['tmp_name'])[$i], 'ext' => $ext];
+    }
+    if (count($docs) > GP_DOC_MAX_FILES) {
+        apiResponse(false, "At most " . GP_DOC_MAX_FILES . " files can be attached.", null, 400);
+    }
+    return $docs;
+}
+
+/**
+ * Stores the files and returns their web-relative paths. Saved as
+ * gatepass_<random>_<original name, safe characters, at most 40>.<ext>, so a file can
+ * neither overwrite another nor leave the folder, and is still recognisable.
+ */
+function gpStoreDocs(array $docs): array
+{
+    $uploadDir = hrmsDocPath(GATEPASS_DOCS_DIR) . '/';
+    if ($docs && !is_dir($uploadDir)) {
+        mkdir($uploadDir, 0755, true);
+    }
+    $paths = [];
+    foreach ($docs as $doc) {
+        $base = preg_replace('/[^A-Za-z0-9]+/', '_', pathinfo($doc['name'], PATHINFO_FILENAME));
+        $base = trim(substr($base, 0, 40), '_') ?: 'file';
+        $file = 'gatepass_' . bin2hex(random_bytes(8)) . '_' . $base . '.' . $doc['ext'];
+        if (!move_uploaded_file($doc['tmp_name'], $uploadDir . $file)) {
+            gpDeleteDocs($paths);
+            apiResponse(false, "Unable to store uploaded document.", null, 500);
+        }
+        $paths[] = GATEPASS_DOCS_DIR . '/' . $file;
+    }
+    return $paths;
+}
+
+/** Link to an attachment for the mail: viewAttachment.php beside this file (asks to log in first). */
+function gpDocUrl(string $requestId, int $index): string
+{
+    $server = preg_replace('#^(https?://[^/]+).*$#', '$1', PUBLIC_URL);
+    return $server . dirname($_SERVER['SCRIPT_NAME']) . '/viewAttachment.php?id=' . $requestId . '&n=' . $index;
+}
+
+/** Removes files just stored by gpStoreDocs() when the request could not be saved. */
+function gpDeleteDocs(array $paths): void
+{
+    foreach ($paths as $path) {
+        @unlink(hrmsDocPath($path));
+    }
+}
+
 $data = json_decode(file_get_contents("php://input"), true);
 if (empty($data)) {
     $data = $_POST;          // multipart request (post remarks with a document)
@@ -144,6 +227,8 @@ else if ($isEdit) {
         apiResponse(false, "Invalid request.", null, 400);
     }
 
+    $docs = gpUploadedDocs(); // checked before anything is saved
+
     startQry();
 
     $set   = ["OUT_TYPE = :out_type", "REMARKS = :remarks"];
@@ -154,25 +239,10 @@ else if ($isEdit) {
     ];
 
     $postRemarks = (string)($data['POST_REMARKS'] ?? '');
-    $docPath = '';
+    $docPaths = [];
 
     if ($postRemarks !== '') {
-        if (!empty($_FILES['POST_REMARKS_DOC']['name'])) {
-            // Safe, collision-free file name instead of the client's name (path traversal / overwrite).
-            $ext = strtolower(pathinfo($_FILES['POST_REMARKS_DOC']['name'], PATHINFO_EXTENSION));
-            $safeExt = preg_replace('/[^a-z0-9]/', '', $ext);
-            $generatedName = 'gatepass_' . bin2hex(random_bytes(8)) . ($safeExt ? '.' . $safeExt : '');
-
-            $uploadDir = hrmsDocPath(GATEPASS_DOCS_DIR) . '/';
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
-            if (!move_uploaded_file($_FILES['POST_REMARKS_DOC']['tmp_name'], $uploadDir . $generatedName)) {
-                apiResponse(false, "Unable to store uploaded document.", null, 500);
-            }
-            // Web-relative path saved to the DB / returned to the frontend
-            $docPath = GATEPASS_DOCS_DIR . '/' . $generatedName;
-        }
+        $docPaths = gpStoreDocs($docs);
 
         $set[] = "POST_REMARKS = :post_remarks";
         $set[] = "CHG_BY = :chg_by";
@@ -180,9 +250,9 @@ else if ($isEdit) {
         $binds[':post_remarks'] = $postRemarks;
         $binds[':chg_by'] = (string)$empCode;
 
-        if ($docPath !== '') {
+        if ($docPaths) {
             $set[] = "POST_REMARKS_DOC = :doc_path";
-            $binds[':doc_path'] = $docPath;
+            $binds[':doc_path'] = implode('|', $docPaths);
         }
     }
 
@@ -201,8 +271,13 @@ else if ($isEdit) {
         }
 
         $extra = ['Post OD Remarks' => $postRemarks];
-        if ($docPath !== '') {
-            $extra['Post OD Document'] = '<a href="' . htmlspecialchars(EPORTAL_LEGACY_URL . $docPath, ENT_QUOTES, 'UTF-8') . '">Click Here</a>';
+        if ($docPaths) {
+            $links = [];
+            foreach (array_keys($docPaths) as $i) {
+                $links[] = '<a href="' . htmlspecialchars(gpDocUrl($requestId, $i), ENT_QUOTES, 'UTF-8') . '">'
+                    . (count($docPaths) > 1 ? 'File ' . ($i + 1) : 'Click Here') . '</a>';
+            }
+            $extra['Post OD Document'] = implode(' &nbsp; ', $links);
         }
         gpMailManager(
             $gpass,
@@ -217,6 +292,7 @@ else if ($isEdit) {
     }
 
     if (!endQry()) {
+        gpDeleteDocs($docPaths);
         apiResponse(false, "Unable to update Outdoor Duty.", null, 500);
     }
     apiResponse(true, "Gatepass updated successfully");
@@ -232,6 +308,8 @@ else if (!empty($data['closeTicket'])) {
      * An approved request cannot be cancelled: the reason goes in the post remarks.
      * The manager's pending approval task (349) is withdrawn and the HOD gets an
      * information notification (EPT_NOTIFICATION), read and closed from the header bell.
+     * Cancelling a request already sent for authorization needs remarks (CANCEL_REMARKS):
+     * they go in that notification and are kept on the withdrawn task.
      * A cancelled request (X) no longer blocks the date, so a new one can be raised.
      */
     $gpass = gpRequest($requestId);
@@ -248,6 +326,14 @@ else if (!empty($data['closeTicket'])) {
     }
     if (!in_array($status, ['N', 'T', 'R'], true)) {
         apiResponse(false, "This Outdoor Duty request cannot be cancelled.", null, 409);
+    }
+
+    $cancelRemarks = trim((string)($data['CANCEL_REMARKS'] ?? ''));
+    if ($status === 'T' && $cancelRemarks === '') {
+        apiResponse(false, "Please enter the cancellation remarks.", null, 422);
+    }
+    if (strlen($cancelRemarks) > GP_CANCEL_REMARKS_MAX) {
+        apiResponse(false, "Cancellation remarks can be at most " . GP_CANCEL_REMARKS_MAX . " characters.", null, 422);
     }
 
     // Who has it pending: the assignee of the open approval task, else the manager.
@@ -278,8 +364,11 @@ else if (!empty($data['closeTicket'])) {
     // post remarks (22) or review (21) task to close.
     executeQry("
         UPDATE EPT_USER_TASKS
-           SET STATUS = 'C', AUTH_ON = SYSDATE, CHG_ON = SYSDATE, REMARKS = 'Withdrawn: cancelled by the employee'
-         WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O'", '', '', [':id' => $requestId]);
+           SET STATUS = 'C', AUTH_ON = SYSDATE, CHG_ON = SYSDATE, REMARKS = :remarks
+         WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O'", '', '', [
+        ':remarks' => 'Withdrawn: cancelled by the employee' . ($cancelRemarks !== '' ? '. Remarks: ' . $cancelRemarks : ''),
+        ':id'      => $requestId,
+    ]);
 
     // Intimation to the HOD: only when it was pending with them.
     if ($pendingWith !== '' && $pendingWith !== $me) {
@@ -287,9 +376,10 @@ else if (!empty($data['closeTicket'])) {
         $plain = fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $descr = 'Outdoor Duty cancelled: ' . ucwords(strtolower($plain(getEmpInfoByCode($gpass['EMP_CODE']))))
             . ' (' . $plain($gpass['EMP_CODE']) . ') has cancelled the Outdoor Duty request dated ' . $plain($gpass['GPASS_DATE'])
-            . ' (' . masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE'])) . ') that was pending your authorization.';
+            . ' (' . masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE'])) . ') that was pending your authorization.'
+            . ' Cancellation remarks: ' . $cancelRemarks;
         if ($plain($gpass['REMARKS']) !== '') {
-            $descr .= ' Remarks: ' . $plain($gpass['REMARKS']);
+            $descr .= ' | Original request remarks: ' . $plain($gpass['REMARKS']);
         }
         executeQry("
             INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)

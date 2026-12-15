@@ -50,6 +50,19 @@ try {
     */
 
     $date = trim($_GET["date"] ?? "");
+
+    // Outdoor Duty review popup: the punches of the employee of that request on the duty
+    // date, for those who may see the request. Otherwise always the user's own punches.
+    $outdoorDutyId = trim((string)($_GET["od_id"] ?? ""));
+    if ($outdoorDutyId !== "") {
+        require_once __DIR__ . "/../gatepass/gp_access.php";
+        $outdoorDuty = gpViewableRequest($outdoorDutyId, (string)$empCode);
+        if (!$outdoorDuty) {
+            apiResponse(false, "Outdoor duty request not found.", null, 404);
+        }
+        $empCode = $outdoorDuty["EMP_CODE"];
+        $date = $outdoorDuty["DUTY_DATE"];
+    }
     if ($date === "") {
         $date = date("d-M-Y"); // today when no date is sent (dashboard first load)
     }

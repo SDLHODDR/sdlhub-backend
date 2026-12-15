@@ -64,7 +64,7 @@ try {
                OR (T.TASK_ID = 22
                    AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS G
                                WHERE TO_CHAR(G.ID) = T.TRAN_CODE AND G.STATUS = 'A'
-                                 AND (G.POST_REMARKS IS NULL
+                                 AND ((G.POST_REMARKS IS NULL AND G.GPASS_DATE < TRUNC(SYSDATE) + 1)
                                       OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS R WHERE R.TASK_ID = 21
                                                         AND R.TRAN_CODE = T.TRAN_CODE AND R.STATUS = 'O')
                                           AND EXISTS (SELECT 1 FROM EPT_USER_TASKS R WHERE R.TASK_ID = 21

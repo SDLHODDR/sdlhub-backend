@@ -10,9 +10,9 @@ if (!ctype_digit($taskId)) {
     apiResponse(false, "Invalid task.", null, 400);
 }
 
-// Outdoor (349) also lists the gate pass tasks (21).
-$whereCdn = ($taskId === "349" && trim((string)($data['user_task_id'] ?? '')) === '')
-    ? " t.TASK_ID IN (:task_id, 21, 22)" : " t.TASK_ID = :task_id";
+// Each task has its own page and menu entry, so only the requested task is listed
+// (Outdoor Duty: 349 request, 22 post remarks, 21 review of post remarks).
+$whereCdn = " t.TASK_ID = :task_id";
 
 $base_query = "
             SELECT distinct * 
@@ -37,7 +37,7 @@ $base_query = "
                         WHERE eut.TASK_ID = 22 AND eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
                           AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
                                    WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
-                                     AND (g.POST_REMARKS IS NULL
+                                     AND ((g.POST_REMARKS IS NULL AND g.GPASS_DATE < TRUNC(SYSDATE) + 1)
                                           OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
                                                             AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
                                               AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21

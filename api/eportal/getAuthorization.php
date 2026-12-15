@@ -43,7 +43,7 @@ try {
             --   21 Review Outdoor Duty Post Remarks (manager).
             -- 21 is counted only once the employee has submitted the post remarks.
             -- Also the employee's post meeting remarks task (22), counted while the employee
-            -- has something to do: remarks to submit (approved request), or the task to close
+            -- has something to do: remarks to submit (approved request, from the duty date), or the task to close
             -- (approver has read the remarks).
             SELECT eut.ID, eut.TASK_ID
             FROM EPT_USER_TASKS eut
@@ -56,7 +56,7 @@ try {
                    OR (eut.TASK_ID = 22
                        AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
                                    WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
-                                     AND (g.POST_REMARKS IS NULL
+                                     AND ((g.POST_REMARKS IS NULL AND g.GPASS_DATE < TRUNC(SYSDATE) + 1)
                                           OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
                                                             AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
                                               AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
