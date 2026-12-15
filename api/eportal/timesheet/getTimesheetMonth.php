@@ -22,7 +22,7 @@ try {
     $rows = multiRec(
         "SELECT TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DAY,
                 COUNT(*) AS TOTAL,
-                SUM(CASE WHEN T.TASK_STATUS = 'C' THEN 1 ELSE 0 END) AS COMPLETED
+                SUM(CASE WHEN T.TASK_STATUS = '" . TS_TASK_COMPLETED . "' THEN 1 ELSE 0 END) AS COMPLETED
            FROM EPT_TIMESHEET H
            JOIN EPT_TIMESHEET_TASK T ON T.TS_ID = H.ID
           WHERE H.EMP_CODE = :EMP_CODE

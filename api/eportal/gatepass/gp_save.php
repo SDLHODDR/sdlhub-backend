@@ -54,7 +54,7 @@ if ($isSave) {
     $newType   = trim((string)($data['OUT_TYPE'] ?? ''));
     $remarks   = (string)($data['REMARKS'] ?? '');
 
-    if ($gpEmpCode === '' || $gpDate === '' || !isset($decodeOT[$newType])) {
+    if ($gpEmpCode === '' || $gpDate === '' || !masterDataIsActiveCode(MASTER_OUTDOOR_DUTY_TYPE, $newType)) {
         apiResponse(false, "Please fill in the employee, date and out type.", null, 400);
     }
 
@@ -287,7 +287,7 @@ else if (!empty($data['closeTicket'])) {
         $plain = fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $descr = 'Outdoor Duty cancelled: ' . ucwords(strtolower($plain(getEmpInfoByCode($gpass['EMP_CODE']))))
             . ' (' . $plain($gpass['EMP_CODE']) . ') has cancelled the Outdoor Duty request dated ' . $plain($gpass['GPASS_DATE'])
-            . ' (' . ($decodeOT[$gpass['OUT_TYPE']] ?? $plain($gpass['OUT_TYPE'])) . ') that was pending your authorization.';
+            . ' (' . masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE'])) . ') that was pending your authorization.';
         if ($plain($gpass['REMARKS']) !== '') {
             $descr .= ' Remarks: ' . $plain($gpass['REMARKS']);
         }

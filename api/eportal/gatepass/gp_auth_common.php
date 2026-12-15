@@ -12,15 +12,6 @@
 const GP_AUTH_TASK_ID = 349;
 const GP_POST_REMARKS_TASK_ID = 21;
 
-const GP_OUT_TYPES = [
-    'OD' => 'Out For Full Day',
-    'OI' => 'In/Out Same Day',
-    'FO' => 'First Half Out',
-    'SO' => 'Second Half Out',
-    'FW' => 'Field Work',
-    'TO' => 'Tour',
-];
-
 /**
  * The authorizer's open outdoor duty tasks, by request ID: [TRAN_CODE => [user task IDs]].
  * A request can have more than one open task when it was sent for authorization twice.
@@ -86,7 +77,7 @@ function gpMailDecision(bool &$ok, array $gpass, array $requester, string $decis
     $body = 'Hi<br><br>The Following Outdoor Duty Request has been ' . $decision . '<br><br>'
         . '<b>Employee :</b> ' . $h($requester['SHORT_NAME'] ?? '') . '<br><br>'
         . '<b>Outdoor Date :</b> ' . $h($gpass['GPASS_DATE']) . '<br><br>'
-        . '<b>Out Type :</b> ' . $h(GP_OUT_TYPES[$gpass['OUT_TYPE']] ?? $gpass['OUT_TYPE']) . '<br><br>'
+        . '<b>Out Type :</b> ' . $h(masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $gpass['OUT_TYPE'])) . '<br><br>'
         . '<b>Remarks :</b> ' . $h($gpass['REMARKS']) . '<br><br>'
         . '<b>Status :</b> <b>' . $decision . '</b><br><br>'
         . '<br>Regards<br>Admin';

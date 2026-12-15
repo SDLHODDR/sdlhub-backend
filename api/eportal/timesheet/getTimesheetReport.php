@@ -31,7 +31,7 @@ try {
             "remarks"        => tsCleanHtml($r['REMARKS'] ?? ""),
             "taskStatus"     => $r['TASK_STATUS'],
             "timeText"       => tsTimeText($r['TIME_MINUTES']),
-            "taskStatusText" => TS_TASK_STATUS[$r['TASK_STATUS']] ?? $r['TASK_STATUS'],
+            "taskStatusText" => masterDataLabel(MASTER_TASK_STATUS, $r['TASK_STATUS']),
             "dayStatus"      => $r['DAY_STATUS'],
             "dayStatusText"  => TS_DAY_STATUS[$r['DAY_STATUS']] ?? $r['DAY_STATUS'],
             "submittedOn"    => $r['SUBMITTED_ON'] ?? "",

@@ -44,7 +44,7 @@ try {
     elseif (strlen($description) > TS_HTML_MAX_BYTES) $errors['description'] = "Description has too much formatting. Please shorten it.";
     if (mb_strlen(tsHtmlText($remarks)) > TS_REMARKS_MAX) $errors['remarks'] = "Remarks must not exceed " . TS_REMARKS_MAX . " characters.";
     elseif (strlen($remarks) > TS_HTML_MAX_BYTES) $errors['remarks'] = "Remarks have too much formatting. Please shorten them.";
-    if (!isset(TS_TASK_STATUS[$taskStatus])) $errors['taskStatus'] = "Please select the task status.";
+    if (!masterDataIsActiveCode(MASTER_TASK_STATUS, $taskStatus)) $errors['taskStatus'] = "Please select the task status.";
     if ($reportTo === '') $errors['reportTo'] = "Please select the reporting manager.";
     if ($timeMinutes <= 0) $errors['timeTaken'] = "Please enter the time taken.";
     elseif ($timeMinutes > TS_TIME_MAX_MINUTES) $errors['timeTaken'] = "Time taken can't be more than 24 hours.";
@@ -58,15 +58,11 @@ try {
         apiResponse(false, $lockReason, null, 400);
     }
 
-    $category = multiRec(
-        "SELECT ID FROM EPT_TS_CATEGORY WHERE ID = :ID AND STATUS = 'A'",
-        [':ID' => $categoryId]
-    );
-    if (!$category) {
+    if (!masterDataIsActive(MASTER_TIMESHEET_CATEGORY, $categoryId)) {
         apiResponse(false, "Please select a valid category.", null, 400, ['categoryId' => "Please select a valid category."]);
     }
 
-    if (!multiRec("SELECT ID FROM EPT_TS_PROJECT WHERE ID = :ID AND STATUS = 'A'", [':ID' => $projectId])) {
+    if (!masterDataIsActive(MASTER_PROJECT, $projectId)) {
         apiResponse(false, "Please select a valid project.", null, 400, ['projectId' => "Please select a valid project."]);
     }
 

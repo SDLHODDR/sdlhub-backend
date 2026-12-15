@@ -24,13 +24,20 @@ if (empty($_SESSION['emp_code'])) {
 }
 $empCode = (string)$_SESSION['emp_code'];
 
+// These APIs only read the session: release its lock, so the page's other requests do not
+// wait for this one's database work ($_SESSION stays readable).
+session_write_close();
+
 $data = json_decode(file_get_contents("php://input"), true);
 if (!is_array($data)) {
     $data = $_POST;
 }
 
-/** Stops with 403 unless one of the user's profiles has the submenu with this route. */
-function mastersRequireMenu($routes, string $empCode): void
+/**
+ * [SQL condition, binds]: one of the user's profiles has the submenu with this route.
+ * For a query that loads the page's data and checks the access in the same round trip.
+ */
+function mastersMenuCondition($routes, string $empCode): array
 {
     // A page can be stored under its new route or, in the live DB, under the old
     // ePortal page name (getMenu.php maps e.g. emp_profile.php to
@@ -42,16 +49,23 @@ function mastersRequireMenu($routes, string $empCode): void
         $names[] = ':route' . $i;
         $binds[':route' . $i] = $r;
     }
-    $ok = $names ? singRec("
-        SELECT 1 AS Y FROM DUAL
-         WHERE EXISTS (
+    if (!$names) {
+        return ["1 = 0", []];
+    }
+    return ["EXISTS (
             SELECT 1
               FROM EPT_SUBMENU S
               JOIN EPT_PROFILE_MENU P ON P.SUB_MENU_ID = S.ID
               JOIN EPT_EMP_PROFILE EP ON EP.PROFILE_ID = P.PROFILE_ID
              WHERE LOWER(TRIM(S.PROG_URL)) IN (" . implode(', ', $names) . ")
-               AND S.STATUS = 'A' AND EP.EMP_CODE = :emp_code)
-    ", $binds) : [];
+               AND S.STATUS = 'A' AND EP.EMP_CODE = :emp_code)", $binds];
+}
+
+/** Stops with 403 unless one of the user's profiles has the submenu with this route. */
+function mastersRequireMenu($routes, string $empCode): void
+{
+    [$condition, $binds] = mastersMenuCondition($routes, $empCode);
+    $ok = singRec("SELECT 1 AS Y FROM DUAL WHERE $condition", $binds);
     if (empty($ok['Y'])) {
         header('Content-Type: application/json');
         apiResponse(false, "You do not have access to this page.", null, 403);
