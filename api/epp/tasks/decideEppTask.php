@@ -110,6 +110,12 @@ try {
         eppAloCheckDecide($loaded['tranCode'], $decision);
     }
 
+    // Payroll Voucher Reversal: authorizing needs the voucher still unpaid.
+    if ($loaded && $loaded['group'] === 'misc_voucher_rev') {
+        require_once __DIR__ . "/../payrollRev/payrollRevCommon.php";
+        eppPvrCheckDecide($loaded['tranCode'], $decision);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
@@ -183,6 +189,10 @@ try {
     // Allocation Order: rejecting drops its allocations and sets it back to New.
     if ($loaded && $loaded['group'] === 'item_issue') {
         eppAloDecided($loaded['tranCode'], $decision);
+    }
+    // Payroll Voucher Reversal: authorizing reverses the voucher (and queues balance_correction); both mark the request.
+    if ($loaded && $loaded['group'] === 'misc_voucher_rev') {
+        eppPvrDecided($loaded['tranCode'], $loaded['id'], $decision, $remarks, $empCode);
     }
     oci_commit($sql___func___con);
 

@@ -9,6 +9,8 @@
 
 require_once __DIR__ . "/../../config/path.php"; // DOCUMENT_ROOT, documentRootPath()
 
+// Folders of the old EPP whose files open from EPP_OLD_ROOT (uploads, insurance documents, Form 16).
+const EPP_UPLOAD_OLD_DIRS = ['assets/tran_doc/', 'assets/insurance_doc/', 'reports/tcpdf/temp_file/form16/'];
 const EPP_UPLOAD_MAX_BYTES = 2 * 1024 * 1024; // PHP upload_max_filesize on this server is 2M
 const EPP_UPLOAD_IMAGES = [
     'jpg'  => ['image/jpeg'],
@@ -105,8 +107,10 @@ function eppUploadFullPath(string $path): string
     if (strpos($path, 'uploads/epp/') === 0) {
         return documentRootPath($path);
     }
-    if (strpos($path, 'assets/tran_doc/') === 0 && !empty($_ENV['EPP_OLD_ROOT'])) {
-        return rtrim($_ENV['EPP_OLD_ROOT'], '/') . '/' . $path;
+    foreach (EPP_UPLOAD_OLD_DIRS as $dir) {
+        if (strpos($path, $dir) === 0 && !empty($_ENV['EPP_OLD_ROOT'])) {
+            return rtrim($_ENV['EPP_OLD_ROOT'], '/') . '/' . $path;
+        }
     }
     return '';
 }
