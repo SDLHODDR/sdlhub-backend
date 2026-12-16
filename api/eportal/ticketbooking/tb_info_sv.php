@@ -15,7 +15,7 @@ try {
             GET RECORD (EDIT MODE)
         ----------------------------------*/
         if (!empty($data['id'])) {
-            $res = singRec("
+            $res = plainRec(singRec("
                 SELECT 
                     ID, SITE_CODE, TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME, 
                     TRVL_MODE,
@@ -25,7 +25,7 @@ try {
                     REMARKS, STATUS, TRVL_TKT_ID 
                 FROM EPT_BCS_TRVLTKT_REQUEST 
                 WHERE ID = :id
-            ", [':id' => (string)$data['id']]);
+            ", [':id' => (string)$data['id']]));
         }
 
         // Step 1: Manager logic (reuse)
@@ -387,7 +387,7 @@ try {
                 "disabled" => "No",
                 "PleaseSelect" => "No",
                 "isRequired" => "No",
-                "options" => masterDataCodeOptions(MASTER_TRAVEL_CLASS, html_entity_decode((string)($res['TRVL_CLASS'] ?? ''), ENT_QUOTES, 'UTF-8'))
+                "options" => masterDataCodeOptions(MASTER_TRAVEL_CLASS, (string)($res['TRVL_CLASS'] ?? ''))
             ]
         ];
 

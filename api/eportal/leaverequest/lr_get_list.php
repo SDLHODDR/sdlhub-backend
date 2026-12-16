@@ -96,6 +96,30 @@ try {
 
 
     /* ============================================================
+       REJECTION REASONS, by request ID: the remark saved on the authorizer's
+       leave task (109). The log keeps it as typed; the task row is the fallback.
+    ============================================================ */
+
+    $rejectReasons = [];
+
+    foreach (multiRec("
+        SELECT K.TRAN_CODE, NVL(L.REMARKS, K.REMARKS) AS REASON
+        FROM EPT_BCS_EMP_LEAVES_TEMP T
+        INNER JOIN EPT_USER_TASKS K ON K.TASK_ID = 109 AND K.TRAN_CODE = TO_CHAR(T.ID)
+        LEFT JOIN EPT_USER_TASKS_LOG L ON L.USER_TASKID = K.ID AND L.STATUS = 'C'
+        WHERE T.EMP_CODE = :emp_code
+          AND T.STATUS = 'R'
+          AND T.LVE_DATE_FR >= TO_DATE(:from_date, 'DD-MM-YYYY')
+          AND T.LVE_DATE_FR < TO_DATE(:to_date, 'DD-MM-YYYY')
+        ORDER BY K.ID, L.ID
+    ", [':emp_code' => (string)$empCode, ':from_date' => $leaveFromDate, ':to_date' => $leaveToDate]) ?: [] as $row) {
+        if (trim((string)$row['REASON']) !== '') {
+            $rejectReasons[(string)$row['TRAN_CODE']] = trim((string)$row['REASON']);
+        }
+    }
+
+
+    /* ============================================================
        PROCESS TEMP / UNAPPROVED LEAVES
     ============================================================ */
 
@@ -191,6 +215,13 @@ try {
                 "statusColor" =>
                     $statusColorMap[$rawStatus]
                     ?? "secondary",
+
+
+                // Why it was rejected ("" for a request still in process)
+                "authremarks" =>
+                    $rawStatus === 'R'
+                        ? ($rejectReasons[(string)($tour['ID'] ?? '')] ?? '')
+                        : '',
 
 
                 "type" =>

@@ -4,7 +4,7 @@
  * (left panel = the categories, right panel = the rows of one category).
  *
  * GET                                      -> every list with its rows:
- *      [{ key, title, nameMax, coded, rows: [{ id, name, displayValue, displayOrder, status }] }]
+ *      [{ key, title, nameMax, coded, rows: [{ id, name, displayValue, displayOrder, status, nameLock }] }]
  * POST { action: 'save', category, id?, name, displayValue, displayOrder, status }  -> add (no id) or edit
  * POST { action: 'delete', category, id }  -> delete (refused while the row is in use)
  *
@@ -13,6 +13,8 @@
  *
  * coded: the records store the row's NAME (MASTER_CODE_LISTS in masterData.php), so the name
  * cannot be changed while a record uses it, and is limited to the size of that column.
+ * nameLock: 'used' (a record holds the name) or 'fixed' (the system needs it): the form shows
+ * the name read-only; '' = it can be changed. The save checks it again.
  *
  * The lists themselves are rows of the same table (CATEGORY = 'CATEGORY'), so a new one
  * needs no change here.
@@ -30,9 +32,14 @@ const MASTER_ORDER_MAX = 99999;
 function masterLists(string $empCode): array
 {
     [$access, $binds] = mastersMenuCondition('eportal/masters', $empCode);
+    // Whether a record already holds the row's name, for the lists whose name is stored.
+    $used = '';
+    foreach (MASTER_CODE_LISTS as $category => $list) {
+        $used .= " WHEN m.CATEGORY = '$category' AND EXISTS (SELECT 1 FROM {$list['table']} t WHERE t.{$list['column']} = m.NAME) THEN 'Y'";
+    }
     $all = multiRec("
-        SELECT ID, NAME, DISPLAY_VALUE, DISPLAY_ORDER, STATUS, CATEGORY
-          FROM EPT_MASTER_DATA
+        SELECT ID, NAME, DISPLAY_VALUE, DISPLAY_ORDER, STATUS, CATEGORY, CASE $used ELSE 'N' END AS IS_USED
+          FROM EPT_MASTER_DATA m
          WHERE $access
          ORDER BY DISPLAY_ORDER, UPPER(DISPLAY_VALUE)
     ", $binds) ?: [];
@@ -48,6 +55,8 @@ function masterLists(string $empCode): array
             'displayValue' => $r['DISPLAY_VALUE'],
             'displayOrder' => (int)$r['DISPLAY_ORDER'],
             'status'       => $r['STATUS'],
+            'nameLock'     => in_array($r['NAME'], MASTER_CODE_LISTS[$r['CATEGORY']]['fixed'] ?? [], true)
+                ? 'fixed' : ($r['IS_USED'] === 'Y' ? 'used' : ''),
         ];
     }
 

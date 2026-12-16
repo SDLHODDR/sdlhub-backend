@@ -10,9 +10,9 @@ if (!ctype_digit($taskId)) {
     apiResponse(false, "Invalid task.", null, 400);
 }
 
-// Outdoor (349) also lists the gate pass tasks (21).
-$whereCdn = ($taskId === "349" && trim((string)($data['user_task_id'] ?? '')) === '')
-    ? " t.TASK_ID IN (:task_id, 21, 22)" : " t.TASK_ID = :task_id";
+// Each task has its own page and menu entry, so only the requested task is listed
+// (Outdoor Duty: 349 request, 22 post remarks, 21 review of post remarks).
+$whereCdn = " t.TASK_ID = :task_id";
 
 $base_query = "
             SELECT distinct * 
@@ -37,7 +37,7 @@ $base_query = "
                         WHERE eut.TASK_ID = 22 AND eut.emp_code_for = :emp_code AND eut.STATUS = 'O'
                           AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
                                    WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
-                                     AND (g.POST_REMARKS IS NULL
+                                     AND ((g.POST_REMARKS IS NULL AND g.GPASS_DATE < TRUNC(SYSDATE) + 1)
                                           OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
                                                             AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
                                               AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
@@ -87,7 +87,7 @@ foreach($myTasksData as $res)
 
         //346 → Ticket Booking
         if ($taskId == 346) {
-             $details = singRec("
+             $details = plainRec(singRec("
                 SELECT REQ_DATE, ID, SITE_CODE, " . masterDataLabelSql(MASTER_TRAVEL_CLASS, 'TRVL_CLASS') . " AS TRVL_CLASS, TRVL_EMP, EMP_CODE, PERSON_NAME,
                     " . masterDataLabelSql(MASTER_TRAVEL_MODE, 'TRVL_MODE') . " AS TRVL_MODE,
                     TRVL_DATE, TRVL_FROM_LOC, TRVL_TO_LOC, TRVL_FT_NAME, TRVL_FT_NO, EVENT_ID, 
@@ -96,30 +96,26 @@ foreach($myTasksData as $res)
                     REMARKS, STATUS, TRVL_TKT_ID
                 FROM EPT_BCS_TRVLTKT_REQUEST
                     WHERE ID = :tran_code
-            ", $tranCode);
+            ", $tranCode));
         }
 
         //349 → Outdoor
         else if ($taskId == 349 || $taskId == 22 || $taskId == 21 ) {
-            $details = singRec("
+            $details = plainRec(singRec("
                 SELECT G.*, " . masterDataLabelSql(MASTER_OUTDOOR_DUTY_TYPE, 'G.OUT_TYPE') . " AS OUT_TYPE_TEXT
                     FROM EPT_EMPLOYEE_GPASS G
                         WHERE G.ID = :tran_code
-            ", $tranCode);
-            // singRec() HTML-escapes values; the post meeting remarks are formatted HTML
-            // that the authorization popup cleans and shows formatted.
-            if (!empty($details['POST_REMARKS'])) {
-                $details['POST_REMARKS'] = html_entity_decode($details['POST_REMARKS'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            }
+            ", $tranCode));
+            // POST_REMARKS is formatted HTML: the authorization popup cleans it before showing it.
         }
 
         // //109 → Leave
         else if ($taskId == 109) {
-            $details = singRec("
+            $details = plainRec(singRec("
                 SELECT * 
                     FROM EPT_BCS_EMP_LEAVES_TEMP
                         WHERE ID = :tran_code
-            ", $tranCode);
+            ", $tranCode));
         }
 
         //357 -> Conference Room
@@ -129,7 +125,7 @@ foreach($myTasksData as $res)
             // (the booking row only stores BOOK_BY_EMP and DIVSN_ID).
             // Any booking status: the task can still be open for a booking that is already
             // confirmed (old ePortal's Confirm button does not close it) or cancelled.
-            $details = singRec( 
+            $details = plainRec(singRec( 
                 "select C.*,
                         INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
                         D.DIVSN_DESC,
@@ -142,7 +138,7 @@ foreach($myTasksData as $res)
                     left join EPT_HR_EMPLOYEE_INFO E on E.EMP_CODE = C.BOOK_BY_EMP
                     left join EPT_HR_DIVISIONS D on D.DIVSN_ID = C.DIVSN_ID
                     where C.id = :tran_code
-            ", $tranCode);
+            ", $tranCode));
             
         }
     }

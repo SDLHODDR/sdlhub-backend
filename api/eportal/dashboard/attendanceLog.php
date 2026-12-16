@@ -50,6 +50,19 @@ try {
     */
 
     $date = trim($_GET["date"] ?? "");
+
+    // Outdoor Duty review popup: the punches of the employee of that request on the duty
+    // date, for those who may see the request. Otherwise always the user's own punches.
+    $outdoorDutyId = trim((string)($_GET["od_id"] ?? ""));
+    if ($outdoorDutyId !== "") {
+        require_once __DIR__ . "/../gatepass/gp_access.php";
+        $outdoorDuty = gpViewableRequest($outdoorDutyId, (string)$empCode);
+        if (!$outdoorDuty) {
+            apiResponse(false, "Outdoor duty request not found.", null, 404);
+        }
+        $empCode = $outdoorDuty["EMP_CODE"];
+        $date = $outdoorDuty["DUTY_DATE"];
+    }
     if ($date === "") {
         $date = date("d-M-Y"); // today when no date is sent (dashboard first load)
     }
@@ -152,7 +165,7 @@ try {
     $locationSummary = [];
 
     /*
-     * On Desk (Off Desk / Terrace now come from the EPP procedure, see below):
+     * On Desk (Off Desk / Terrace: getTerraceOffDeskSeconds(), see below):
      * same rule as the old ePortal and the
      * "Last 10 days" widget (EPT_BCS_ATTD_DAILY). The time between two punches
      * belongs to the machine of the punch that ends it:
@@ -285,8 +298,8 @@ try {
     */
 
     /*
-     * Off Desk / Terrace come from the EPP procedure get_terace_offdesk_time
-     * (same figures as the old ePortal); On Desk stays worked out from the punches.
+     * Off Desk / Terrace: the same figures as Daily Attendance Info and Last 10 Days
+     * (getTerraceOffDeskSeconds()); On Desk is worked out from the punches above.
      */
     $deskSummary = null;
     if ($worksite !== "SDLPN") {

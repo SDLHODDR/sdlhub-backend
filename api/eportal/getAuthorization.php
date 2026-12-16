@@ -5,23 +5,9 @@ require_once "gatepass/gp_head.php";
 header("Content-Type: application/json; charset=UTF-8");
 
 try {
-    // 1. Session / Short In-Memory Cache (Optional: Returns instant count if fetched within 30 seconds)
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    
-    $cacheKey = "AUTH_TASK_COUNT_" . ($empCode ?? '');
-    if (!empty($_SESSION[$cacheKey]) && (time() - ($_SESSION[$cacheKey]['time'] ?? 0) < 30)) {
-        session_write_close();
-        header("Cache-Control: private, max-age=15");
-        apiResponse(
-            true,
-            "Authorization data fetched from cache.",
-            $_SESSION[$cacheKey]['data']
-        );
-        exit;
-    }
-    session_write_close();
+    // Always the current count: the header asks again right after a task is authorized or
+    // rejected, so a saved copy (session or browser) would show the old number.
+    header("Cache-Control: no-store");
 
     /*
     |--------------------------------------------------------------------------
@@ -43,7 +29,7 @@ try {
             --   21 Review Outdoor Duty Post Remarks (manager).
             -- 21 is counted only once the employee has submitted the post remarks.
             -- Also the employee's post meeting remarks task (22), counted while the employee
-            -- has something to do: remarks to submit (approved request), or the task to close
+            -- has something to do: remarks to submit (approved request, from the duty date), or the task to close
             -- (approver has read the remarks).
             SELECT eut.ID, eut.TASK_ID
             FROM EPT_USER_TASKS eut
@@ -56,7 +42,7 @@ try {
                    OR (eut.TASK_ID = 22
                        AND EXISTS (SELECT 1 FROM EPT_EMPLOYEE_GPASS g
                                    WHERE TO_CHAR(g.ID) = eut.TRAN_CODE AND g.STATUS = 'A'
-                                     AND (g.POST_REMARKS IS NULL
+                                     AND ((g.POST_REMARKS IS NULL AND g.GPASS_DATE < TRUNC(SYSDATE) + 1)
                                           OR (NOT EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
                                                             AND r.TRAN_CODE = eut.TRAN_CODE AND r.STATUS = 'O')
                                               AND EXISTS (SELECT 1 FROM EPT_USER_TASKS r WHERE r.TASK_ID = 21
@@ -129,18 +115,6 @@ try {
         "taskscnt" => $authTasksData,
         "SUBTOTAL" => $overAllCnt
     ];
-
-    // Store in session cache
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    $_SESSION[$cacheKey] = [
-        'time' => time(),
-        'data' => $responseData
-    ];
-    session_write_close();
-
-    header("Cache-Control: private, max-age=15");
 
     if (!empty($authTasksData)) {
         apiResponse(true, "Authorization data fetched successfully.", $responseData);

@@ -63,7 +63,7 @@ if($data['getLrdata']==true)
 
         $lve_from_to = singRec("select * from EPT_bcs_leave_balance where emp_code = :emp_code and status='A' and lve_code!='LWP' AND to_date(:start_date,'YYYY-MM-DD') BETWEEN EFF_DATE AND UPTO_DATE", $empDateBind);
 
-        $leave_res = singRec("select EPT_GET_EMP_NAME(emp_code) emp_name , belt.*  from EPT_bcs_emp_leaves_temp belt where id = :id", [':id' => (string)$idd]);
+        $leave_res = plainRec(singRec("select EPT_GET_EMP_NAME(emp_code) emp_name , belt.*  from EPT_bcs_emp_leaves_temp belt where id = :id", [':id' => (string)$idd]));
 
         $leave_bal_array  = array();
         foreach ($totalBalLeaves as $temp) {
