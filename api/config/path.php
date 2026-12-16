@@ -87,3 +87,22 @@ function documentRootPath($relativePath)
 {
     return DOCUMENT_ROOT . "/" . ltrim((string)$relativePath, "/");
 }
+
+/**
+ * Web address of an employee's profile photo (sdlhub-public/profiles/<emp code>.jpg, where
+ * common/profile/uploadProfileImage.php saves it), or null when there is none. ?v= makes
+ * the browser load a changed photo.
+ */
+function profileImageUrl($empCode)
+{
+    $empCode = trim((string)$empCode);
+    if (!preg_match('/^[A-Za-z0-9._-]+$/', $empCode)) {
+        return null;
+    }
+
+    $file = PUBLIC_PATH . "/profiles/" . $empCode . ".jpg";
+
+    return is_file($file)
+        ? rtrim($_ENV["PROFILES_URL"], "/") . "/" . $empCode . ".jpg?v=" . filemtime($file)
+        : null;
+}

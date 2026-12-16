@@ -8,6 +8,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../../config/path.php"; // profileImageUrl()
 require_once __DIR__ . "/birthdayRules.php";
 
 header("Content-Type: application/json");
@@ -169,9 +170,7 @@ try {
             "message" => $row["MESSAGE"] !== null && $row["MESSAGE"] !== ""
                 ? html_entity_decode($row["MESSAGE"], ENT_QUOTES, "UTF-8")
                 : null,
-            "profile_image" => getProfileUrl(
-                $row["EMP_CODE"]
-            )
+            "profile_image" => profileImageUrl($row["EMP_CODE"])
         ];
     }
 
@@ -203,29 +202,4 @@ try {
     if ($sql___func___con) {
         oci_close($sql___func___con);
     }
-}
-
-/*
-|--------------------------------------------------------------------------
-| PROFILE IMAGE
-|--------------------------------------------------------------------------
-*/
-
-function getProfileUrl($empCode)
-{
-    $publicPath = realpath(
-        __DIR__ . "/../../../../public"
-    );
-
-    if (!$publicPath) {
-        return null;
-    }
-
-    $relativePath = "/assets/img/profiles/{$empCode}.jpg";
-
-    $absolutePath = $publicPath . $relativePath;
-
-    return file_exists($absolutePath)
-        ? $relativePath
-        : null;
 }
