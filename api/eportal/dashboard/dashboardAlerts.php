@@ -8,6 +8,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../itreturn/itrCommon.php"; // itrEditWindowError()
 
 header("Content-Type: application/json");
 
@@ -67,29 +68,34 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | CURRENT FINANCIAL YEAR
-    |--------------------------------------------------------------------------
-    */
-
-    $year = date("Y");
-    $month = date("m");
-
-    $fy = ($month >= 4)
-        ? $year . "-" . substr($year + 1, -2)
-        : ($year - 1) . "-" . substr($year, -2);
-
-    /*
-    |--------------------------------------------------------------------------
     | IT DECLARATION CHECK
     |--------------------------------------------------------------------------
+    | Reminded only while it can still be filled in: inside the dates of EPT_SYS_PARAM
+    | IT_RETURN_EDIT_DATES, the same window as the IT Return page. The financial year is the
+    | accounting period's code ("26-27"), as saveRegime.php stores it.
     */
 
-    $isDeclared = singRec("
-        SELECT EMP_ID
-        FROM EPT_BCS_ITAX_EMP_REGIME
-        WHERE EMP_ID = :emp_id
-        AND FY = :fy
-    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]);
+    $remindDeclaration = false;
+
+    if (itrEditWindowError() === "") {
+        $period = singRec("
+            SELECT CODE
+            FROM EPT_BCS_ACCT_PERIOD
+            WHERE SYSDATE BETWEEN FR_DATE AND TO_DATE
+        ");
+        $fy = trim((string)($period["CODE"] ?? ""));
+
+        if ($fy !== "") {
+            $declared = singRec("
+                SELECT EMP_ID
+                FROM EPT_BCS_ITAX_EMP_REGIME
+                WHERE EMP_ID = :emp_id
+                AND FY = :fy
+            ", [':emp_id' => (string)$empId, ':fy' => $fy]);
+
+            $remindDeclaration = empty($declared);
+        }
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -99,7 +105,7 @@ try {
 
     $alerts = [];
 
-    if (empty($isDeclared)) {
+    if ($remindDeclaration) {
 
         $alerts[] = [
             "type" => "danger",
