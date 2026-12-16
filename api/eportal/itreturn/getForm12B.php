@@ -65,7 +65,7 @@ try {
        FETCH FORM 12B DATA
     ===================================================== */
 
-    $form12B = singRec("
+    $form12B = plainRec(singRec("
         SELECT
             ID,
             NAME_PREVEMP,
@@ -83,7 +83,7 @@ try {
             REMARKS
         FROM EPT_BCS_ITAX_12B
         WHERE EMP_ID = :emp_id
-    ", [':emp_id' => $empId]);
+    ", [':emp_id' => $empId]));
 
     /* =====================================================
        SUCCESS RESPONSE

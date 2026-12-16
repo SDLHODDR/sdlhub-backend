@@ -94,8 +94,38 @@ function gpMailDecision(bool &$ok, array $gpass, array $requester, string $decis
 }
 
 /**
+ * Header bell notification to the employee that the outdoor duty was approved or rejected,
+ * with the approver's remarks.
+ * The popup shows it in parts (parseOutdoorDutyDecision() in the frontend's notificationText.js):
+ * keep the wording here and there the same.
+ */
+function gpNotifyDecision(bool &$ok, array $gpass, bool $approved, string $approverCode, ?string $remarks): void
+{
+    $word = $approved ? 'approved' : 'rejected';
+    // Plain text: singRec() HTML-escapes the values, undo that here.
+    $plain = static fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $time = strtotime($plain($gpass['GPASS_DATE']));
+    $remarks = trim((string)$remarks);
+
+    $descr = 'Outdoor Duty ' . $word . ': ' . $plain(getEmpInfoByCode($approverCode)) . ' has ' . $word
+        . ' your Outdoor Duty request dated ' . ($time ? date('d-M-Y', $time) : $plain($gpass['GPASS_DATE']))
+        . ' (' . $plain(masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE']))) . ').'
+        // Next step for the employee, unless the remarks were already submitted.
+        . ($approved && trim((string)($gpass['POST_REMARKS'] ?? '')) === '' ? ' Please submit your Post Meeting Remarks.' : '')
+        . ($remarks !== '' ? ($approved ? ' Remarks: ' : ' Reason for rejection: ') . $remarks : '');
+
+    gpExec($ok, "
+        INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
+        VALUES (NULL, :emp_code, SYSDATE, :attn_type, :descr, NULL)", '', [
+        ':attn_type' => $approved ? 'OD_APPROVE' : 'OD_REJECT', // the column holds 10 characters
+        ':emp_code'  => trim((string)$gpass['EMP_CODE']),
+        ':descr'     => mb_strcut($descr, 0, 4000, 'UTF-8'),
+    ]);
+}
+
+/**
  * Rejects an outdoor duty request ($gpass: its EPT_EMPLOYEE_GPASS row): closes the task,
- * marks the request R and queues the mail. Runs inside the caller's startQry()/endQry().
+ * marks the request R, queues the mail and tells the employee in the header notifications. Runs inside the caller's startQry()/endQry().
  * Returns true when every step succeeded.
  */
 function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string $empCode): bool
@@ -110,6 +140,7 @@ function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string 
         [':auth_by' => $empCode, ':id' => (string)$gpass['ID']]);
 
     gpMailDecision($ok, $gpass, $requester, 'REJECTED', $empCode);
+    gpNotifyDecision($ok, $gpass, false, $empCode, $remarks);
 
     return $ok;
 }
@@ -117,7 +148,7 @@ function gpRejectRequest(array $gpass, string $taskId, ?string $remarks, string 
 /**
  * Approves an outdoor duty request ($gpass: its EPT_EMPLOYEE_GPASS row): closes the task,
  * marks the request A with a new gatepass number, opens the authorizer's post remarks
- * review task (21) and queues the mail. Runs inside the caller's startQry()/endQry().
+ * review task (21), queues the mail and tells the employee in the header notifications. Runs inside the caller's startQry()/endQry().
  * Returns true when every step succeeded.
  */
 function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string $empCode): bool
@@ -142,6 +173,7 @@ function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string
     if ($qry_____result == 1) $ok = false;
 
     gpMailDecision($ok, $gpass, $requester, 'APPROVED', $empCode);
+    gpNotifyDecision($ok, $gpass, true, $empCode, $remarks);
 
     return $ok;
 }

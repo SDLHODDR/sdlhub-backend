@@ -95,6 +95,19 @@ function singRec($sqlVal, $binds = [], $echo = '')
 }
 
 /**
+ * A singRec() row as plain text. singRec() HTML-escapes every value ("&" becomes "&amp;"):
+ * right for HTML pages, wrong for JSON (React escapes by itself), for values saved again
+ * and for mail text that is escaped when the mail is built. Use plainRec(singRec(...)) there.
+ */
+function plainRec(array $row): array
+{
+    return array_map(
+        static fn($v) => is_string($v) ? html_entity_decode($v, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $v,
+        $row
+    );
+}
+
+/**
  * EPP database connection for singRecEPP() / multiRecEPP(). config/db.php names it
  * db_epplive() (as the rest of the code uses); older copies named it db_eppprod().
  */
@@ -1180,47 +1193,30 @@ function executeSelectQry($sqlVal)
 }
 
 /**
- * Terrace and Off Desk time of one employee on one day, in seconds, from the
- * EPP procedure get_terace_offdesk_time (synonym EPP_GET_TERACE_OFFDESK_TIME):
- *   terrace = machine 13 "out" punches, offDesk = all other "out" punches.
+ * Terrace and Off Desk time of one employee on one day, in seconds, from the punches
+ * (EPT_BCS_ATTD_DAILY). TIME_DIFF_SEC is the time since the previous punch, so it belongs
+ * to the punch that ends it:
+ *   terrace = "out" punches of machine 13 (Terrace Out), offDesk = all "in" punches
+ *   (the time away before coming back in through a door).
+ * Not the EPP procedure get_terace_offdesk_time: it returns nothing for every employee
+ * (it reads the shift's half day start, "13:00", into a number and hides the error), and
+ * its off desk adds the "out" punches, which is the time at the desk.
  * $date is a string in $format (Oracle date format), e.g. '11-DEC-2026', 'DD-MON-YYYY'.
- * Returns ['terrace' => int, 'offDesk' => int]; zeros when the call fails.
+ * Returns ['terrace' => int, 'offDesk' => int]; zeros when there are no punches.
  */
 function getTerraceOffDeskSeconds($empCode, $date, $format = 'DD-MON-YYYY')
 {
-    global $sql___func___con;
+    $row = singRec("
+        SELECT SUM(CASE WHEN MACHINE_NO = 13 AND IO_FLAG = 'O' THEN TIME_DIFF_SEC ELSE 0 END) TERRACE,
+               SUM(CASE WHEN IO_FLAG = 'I' THEN TIME_DIFF_SEC ELSE 0 END) OFF_DESK
+          FROM EPT_BCS_ATTD_DAILY
+         WHERE EMP_CODE = :emp_code AND ASON_DATE = TO_DATE(:ason_date, :date_fmt)",
+        [':emp_code' => (string)$empCode, ':ason_date' => (string)$date, ':date_fmt' => (string)$format]);
 
-    $result = ['terrace' => 0, 'offDesk' => 0];
-    $sqlVal = "BEGIN EPP_GET_TERACE_OFFDESK_TIME(:emp_code, TO_DATE(:ason_date, :date_fmt), :trc_time, :off_desk); END;";
-
-    $stmt = oci_parse($sql___func___con, $sqlVal);
-    if (!$stmt) {
-        logOracleError(oci_error($sql___func___con), $sqlVal);
-        return $result;
-    }
-
-    $empCode = (string)$empCode;
-    $date    = (string)$date;
-    $format  = (string)$format;
-    $trcTime = null;
-    $offDesk = null;
-
-    oci_bind_by_name($stmt, ':emp_code', $empCode);
-    oci_bind_by_name($stmt, ':ason_date', $date);
-    oci_bind_by_name($stmt, ':date_fmt', $format);
-    oci_bind_by_name($stmt, ':trc_time', $trcTime, 40);
-    oci_bind_by_name($stmt, ':off_desk', $offDesk, 40);
-
-    if (!oci_execute($stmt, OCI_DEFAULT)) {
-        logOracleError(oci_error($stmt), $sqlVal);
-        oci_free_statement($stmt);
-        return $result;
-    }
-    oci_free_statement($stmt);
-
-    $result['terrace'] = max(0, (int)round((float)($trcTime ?? 0)));
-    $result['offDesk'] = max(0, (int)round((float)($offDesk ?? 0)));
-    return $result;
+    return [
+        'terrace' => max(0, (int)($row['TERRACE'] ?? 0)),
+        'offDesk' => max(0, (int)($row['OFF_DESK'] ?? 0)),
+    ];
 }
 
 /** Seconds as "HH:MM" (hours may pass 24). */

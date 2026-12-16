@@ -453,12 +453,12 @@ try {
        11. GET INSERTED RECORD
        ========================================================= */
 
-    $get_temp_leave = singRec(
+    $get_temp_leave = plainRec(singRec(
         "SELECT *
          FROM EPT_BCS_EMP_LEAVES_TEMP
          WHERE ID = :id",
         [':id' => (string)$insert_id]
-    );
+    ));
 
 
     if (empty($get_temp_leave)) {

@@ -5,7 +5,7 @@ require_once __DIR__ . "/../common/moduleHead.php";
 /* One ticket request, or [] when the id is unknown. */
 function tbRequest($id): array
 {
-    return singRec("SELECT * FROM EPT_BCS_TRVLTKT_REQUEST WHERE ID = :id", [':id' => (string)$id]);
+    return plainRec(singRec("SELECT * FROM EPT_BCS_TRVLTKT_REQUEST WHERE ID = :id", [':id' => (string)$id]));
 }
 
 /*

@@ -84,7 +84,7 @@ try {
     |--------------------------------------------------------------------------
     */
 
-    $row = singRec("
+    $row = plainRec(singRec("
         SELECT
             REMARKS,
             EPT_GET_EMP_NAME(ACTIONED_BY) AS ACCT_NAME
@@ -99,7 +99,7 @@ try {
             ORDER BY ID DESC
         )
         WHERE ROWNUM = 1
-    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]);
+    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]));
 
     /*
     |--------------------------------------------------------------------------

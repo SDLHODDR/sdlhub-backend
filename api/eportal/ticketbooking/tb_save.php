@@ -25,7 +25,7 @@ function tbFormBinds(array $data): array
     $empCodeTravel = $isEmployee ? trim((string)($data['EMP_CODE'] ?? '')) : '';
 
     if ($isEmployee) {
-        $pn = singRec("SELECT EPT_GET_EMP_NAME(:emp_code) PN FROM DUAL", [':emp_code' => $empCodeTravel]);
+        $pn = plainRec(singRec("SELECT EPT_GET_EMP_NAME(:emp_code) PN FROM DUAL", [':emp_code' => $empCodeTravel]));
         $personName = (string)($pn['PN'] ?? '');
     } else {
         $personName = (string)($data['PERSON_NAME'] ?? '');
@@ -200,16 +200,16 @@ else if (!empty($data['closeTicket'])) {
     startQry();
     executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'X' WHERE ID = :id", '', '', [':id' => $ticketId]);
 
-    $tickdets = singRec("
+    $tickdets = plainRec(singRec("
         SELECT a.*, " . masterDataLabelSql(MASTER_TRAVEL_MODE, 'a.TRVL_MODE') . " TRVLMODE,
                TO_CHAR(a.TTNT_DEPR_TIME, 'hh24:mi') TTNT_DEPR_TIME, TO_CHAR(a.TTNT_ARVL_TIME, 'hh24:mi') TTNT_ARVL_TIME,
                ddmonyyyy(a.TRVL_DATE) DT
           FROM EPT_BCS_TRVLTKT_REQUEST a
-         WHERE a.ID = :id", [':id' => $ticketId]);
+         WHERE a.ID = :id", [':id' => $ticketId]));
 
     if (($tickdets['TRVL_TKT_ID'] ?? '') != '') {
         // Ticket already issued: the travel desk gets a cancellation task (347).
-        $t2 = singRec("SELECT * FROM EPT_BCS_USER_TASKS WHERE TASK_ID = '347' AND TRAN_CODE = :id", [':id' => $ticketId]);
+        $t2 = plainRec(singRec("SELECT * FROM EPT_BCS_USER_TASKS WHERE TASK_ID = '347' AND TRAN_CODE = :id", [':id' => $ticketId]));
         executeQry("
             INSERT INTO EPT_BCS_USER_TASKS (ID, TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, AUTH_BY, AUTH_ON, REMARKS,
                 TRAN_CODE, REF_TASK_ID, TASK_TYPE, UDF_1, TRAN_DESC, SITE_CODE, EMP_CODE_FOR, CHG_ON, UDF_2, TASK_GRP_DESC, IP_ADDR)

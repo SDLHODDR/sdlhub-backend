@@ -66,13 +66,6 @@ try {
     if($data['getGpdata']==true)
     {
         $res = gpRequest(trim((string)($data['id'] ?? "")));
-        // singRec() HTML-escapes values; the form needs the real text (and the post
-        // remarks HTML for the editor), React escapes it when showing it.
-        foreach (['REMARKS', 'POST_REMARKS'] as $k) {
-            if (isset($res[$k])) {
-                $res[$k] = html_entity_decode((string)$res[$k], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            }
-        }
         $empCodeFromRow = $res['EMP_CODE'] ?? $empCode ?? null;
         $returnArr = [];
 
@@ -165,7 +158,7 @@ try {
             } else if($data['out_type']=='OI')
             {
 
-                // Off Desk + Terrace from the EPP procedure (seconds).
+                // Off Desk + Terrace from the punches (seconds).
                 $trcOff = getTerraceOffDeskSeconds(
                     $attdBinds[':emp_code'],
                     $attdBinds[':gpass_date'],
