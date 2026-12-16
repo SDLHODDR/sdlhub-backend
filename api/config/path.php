@@ -88,21 +88,44 @@ function documentRootPath($relativePath)
     return DOCUMENT_ROOT . "/" . ltrim((string)$relativePath, "/");
 }
 
-/**
- * Web address of an employee's profile photo (sdlhub-public/profiles/<emp code>.jpg, where
- * common/profile/uploadProfileImage.php saves it), or null when there is none. ?v= makes
- * the browser load a changed photo.
- */
-function profileImageUrl($empCode)
+/*
+|--------------------------------------------------------------------------
+| PROFILE PHOTOS (sdlhub-public/profiles/<emp code>.<ext>)
+|--------------------------------------------------------------------------
+| Saved by common/profile/uploadProfileImage.php, or copied from the old ePortal,
+| which kept them as jpg, jpeg or png.
+*/
+
+const PROFILE_PHOTO_TYPES = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
+/** All photo files of an employee, newest first. */
+function profilePhotoFiles($empCode)
 {
     $empCode = trim((string)$empCode);
     if (!preg_match('/^[A-Za-z0-9._-]+$/', $empCode)) {
-        return null;
+        return [];
     }
 
-    $file = PUBLIC_PATH . "/profiles/" . $empCode . ".jpg";
+    $files = array_filter(
+        glob(PUBLIC_PATH . "/profiles/" . $empCode . ".*") ?: [],
+        fn($file) => pathinfo($file, PATHINFO_FILENAME) === $empCode
+            && in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), PROFILE_PHOTO_TYPES, true)
+            && is_file($file)
+    );
+    usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
 
-    return is_file($file)
-        ? rtrim($_ENV["PROFILES_URL"], "/") . "/" . $empCode . ".jpg?v=" . filemtime($file)
+    return $files;
+}
+
+/**
+ * Web address of an employee's profile photo (the newest one), or null when there is none.
+ * ?v= makes the browser load a changed photo.
+ */
+function profileImageUrl($empCode)
+{
+    $file = profilePhotoFiles($empCode)[0] ?? null;
+
+    return $file !== null
+        ? rtrim($_ENV["PROFILES_URL"], "/") . "/" . basename($file) . "?v=" . filemtime($file)
         : null;
 }

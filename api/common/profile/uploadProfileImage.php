@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . "/../../config/session.php";
-require_once __DIR__ . "/../../config/env.php";
+require_once __DIR__ . "/../../config/path.php"; // also loads env.php; profilePhotoFiles()
 require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/utils.php";
 
@@ -39,8 +39,15 @@ try {
     }
 
     // Must really be an image (it is saved in a public folder), not just named like one.
+    // The real type decides the extension, whatever the uploaded file was called.
     $info = @getimagesize($upload['tmp_name']);
-    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
+    $extension = [
+        IMAGETYPE_JPEG => 'jpg',
+        IMAGETYPE_PNG  => 'png',
+        IMAGETYPE_GIF  => 'gif',
+        IMAGETYPE_WEBP => 'webp',
+    ][$info[2] ?? 0] ?? null;
+    if ($extension === null) {
         apiResponse(false, "Please choose a JPG, PNG, GIF or WebP image.", null, 400);
     }
 
@@ -66,7 +73,7 @@ try {
        SAVE IMAGE
     =========================================== */
 
-    $fileName = $empCode . ".jpg";
+    $fileName = trim($empCode) . "." . $extension;
     $filePath = $uploadDir . $fileName;
 
     // An older photo owned by another user (e.g. copied in by a deploy) cannot be overwritten in place.
@@ -83,6 +90,15 @@ try {
         apiResponse(false, "Failed to upload profile image.", null, 500);
     }
     @chmod($filePath, 0664);
+
+    // One photo per employee: remove the earlier one when it had another extension
+    // (if that fails, the new photo is still the one shown: the newest wins).
+    clearstatcache();
+    foreach (profilePhotoFiles($empCode) as $oldFile) {
+        if (basename($oldFile) !== $fileName && !@unlink($oldFile)) {
+            error_log("uploadProfileImage: cannot delete the earlier photo {$oldFile}");
+        }
+    }
 
     /* ===========================================
        BUILD IMAGE URL
