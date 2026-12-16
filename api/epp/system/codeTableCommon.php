@@ -11,6 +11,7 @@
  *                                                 BCS_DISTORDER_TYPE, key ID (automatic)
  *   finent     Companies (old finent.php, "Company Maintenance")  BCS_FINENT, key FIN_ENTITY
  *   site       Sites (old site.php, "Site Maintenance")           BCS_SITE,   key SITE_CODE
+ *   location   Production > Masters > Location (old location.php) BCS_LOCATION, key LOC_CODE
  *
  * Field options beyond type / required: section (heading the field sits under), wide (a
  * double-width box), keepCase (saved as typed, not in capitals), format (pin: digits only;
@@ -193,6 +194,24 @@ const EPP_CT_CONFIG = [
             // FAX is no longer on the form (kept as it is on save).
         ],
     ],
+    'location' => [
+        'title'     => 'Location',
+        'proc'      => 'edit_location.php',
+        'table'     => 'BCS_LOCATION',
+        'key'       => 'LOC_CODE',
+        'keyLabel'  => 'Location Code',
+        'newStatus' => 'A',
+        'chgName'   => true,
+        // Set once when adding (as the old master_data.php did). The old location.php blanked these and the site on
+        // every save (they aren't on the form) and set the status back to A: all are kept now.
+        'insertFromCode' => ['SH_DESCR'],
+        'insertFixed'    => ['LOC_TYPE' => 'N', 'ONE_ITEM' => 'N', 'CAPACITY' => '999999999', 'LOC_GROUP' => 'X', 'TEMP' => 'N'],
+        'fields'    => [
+            ['col' => 'DESCR',    'label' => 'Description',      'type' => 'text',   'required' => true],
+            ['col' => 'INV_STAT', 'label' => 'Inventory Status', 'type' => 'select', 'required' => true, 'options' => 'invStat'],
+            ['col' => 'USABLE',   'label' => 'Usable',           'type' => 'select', 'required' => true, 'options' => 'yesNo'],
+        ],
+    ],
 ];
 
 /** The kind the request names; 400 when unknown, 403 without the screen. Returns its config. */
@@ -205,6 +224,7 @@ function eppCtKind($kind, string $empCode): array
     $cfg = EPP_CT_CONFIG[$kind] + [
         'kind' => $kind, 'autoKey' => false, 'listCols' => null,
         'chgOn' => 'CHG_ON', 'chgBy' => 'CHG_BY', 'newStatus' => 'A', 'insertFromCode' => [], 'insertSysdate' => [],
+        'insertFixed' => [], 'chgName' => false,
     ];
 
     // The screen's menu proc (or any of them, when more than one name is possible).
@@ -273,6 +293,7 @@ function eppCtWithColumns(array $cfg): array
     }
     $cfg['fields'] = $fields;
     $cfg['insertFromCode'] = array_values(array_filter($cfg['insertFromCode'], fn($c) => isset($cols[$c])));
+    $cfg['insertFixed'] = array_intersect_key($cfg['insertFixed'], $cols);
     $cfg['insertSysdate'] = array_values(array_filter($cfg['insertSysdate'], fn($c) => isset($cols[$c])));
 
     // List label: the configured columns that exist (else the key and DESCR).
@@ -355,6 +376,9 @@ function eppCtOptions(array $cfg): array
             case 'location':
                 $rows = multiRec("SELECT LOC_CODE AS V, SH_DESCR AS D FROM BCS_LOCATION WHERE STATUS = 'A' ORDER BY LOC_CODE");
                 break;
+            case 'invStat':
+                $rows = multiRec("SELECT INV_STAT AS V, DESCR AS D FROM BCS_INVSTAT ORDER BY INV_STAT");
+                break;
             case 'tranSeq':
                 // Transaction types: the references set up in BCS_TRAN_SEQ (listed once each).
                 $rows = multiRec(
@@ -421,12 +445,21 @@ function eppCtValues(array $cfg, array $r): array
     return $values;
 }
 
-/** Every record with its values, in the picker's order (the table view): [{code, values, changedOn, changedBy}]. */
+/** Who changed a record: the user code, or the name when the config asks for it (chgName). */
+function eppCtChgBy(array $cfg): string
+{
+    return $cfg['chgName'] ? "NVL(GET_EMP_NAME({$cfg['chgBy']}), {$cfg['chgBy']})" : $cfg['chgBy'];
+}
+
+/** Every record with its values, in the picker's order (the table view): [{code, values, changedOn, changedBy, changedKey}]. */
 function eppCtRows(array $cfg): array
 {
     $cols = array_column($cfg['fields'], 'col');
     $first = $cfg['listCols'][0];
-    $extra = $cfg['hasChg'] ? ", TO_CHAR({$cfg['chgOn']}, 'DD-Mon-YYYY') AS CHG_ON_TXT, {$cfg['chgBy']} AS CHG_BY_TXT" : "";
+    $extra = $cfg['hasChg']
+        ? ", TO_CHAR({$cfg['chgOn']}, 'DD-Mon-YYYY') AS CHG_ON_TXT, " . eppCtChgBy($cfg) . " AS CHG_BY_TXT,
+             TO_CHAR({$cfg['chgOn']}, 'YYYYMMDDHH24MISS') AS CHG_KEY"
+        : "";
     $rows = multiRec(
         "SELECT {$cfg['key']} AS CODE" . ($cols ? ", " . implode(', ', $cols) : "") . "{$extra}
            FROM {$cfg['table']} ORDER BY {$first}, {$cfg['key']}"
@@ -436,6 +469,7 @@ function eppCtRows(array $cfg): array
         'values'    => eppCtValues($cfg, $r),
         'changedOn' => (string)($r['CHG_ON_TXT'] ?? ''),
         'changedBy' => trim((string)($r['CHG_BY_TXT'] ?? '')),
+        'changedKey' => (string)($r['CHG_KEY'] ?? ''), // sorts by last change
     ], $rows ?: []);
 }
 
@@ -443,7 +477,7 @@ function eppCtRows(array $cfg): array
 function eppCtGet(array $cfg, string $code): ?array
 {
     $cols = array_column($cfg['fields'], 'col');
-    $extra = ($cfg['hasChg'] ? ", TO_CHAR({$cfg['chgOn']}, 'DD-Mon-YYYY') AS CHG_ON_TXT, {$cfg['chgBy']} AS CHG_BY_TXT" : "")
+    $extra = ($cfg['hasChg'] ? ", TO_CHAR({$cfg['chgOn']}, 'DD-Mon-YYYY') AS CHG_ON_TXT, " . eppCtChgBy($cfg) . " AS CHG_BY_TXT" : "")
         . ($cfg['hasStatus'] ? ", STATUS" : "");
     $where = $cfg['autoKey'] ? "TO_CHAR({$cfg['key']}) = :p_code" : "{$cfg['key']} = :p_code";
     $rows = multiRec(

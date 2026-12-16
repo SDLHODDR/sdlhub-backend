@@ -1,7 +1,7 @@
 <?php
 /*
  * Code table screens (State, Station, Country, Currency, Transaction Reference, Dist Order A/c Inst): the form setup, select options and the records.
- * Request:  GET ?kind=state|station|country|currency|tranref|distorder|finent|site
+ * Request:  GET ?kind=state|station|country|currency|tranref|distorder|finent|site|location
  * Response: { config: {kind, title, keyLabel, keyMax, fields: [{name, label, type, required, max, options}]},
  *             options: {name: [{value, label}]}, list: [{code, label}] }
  */

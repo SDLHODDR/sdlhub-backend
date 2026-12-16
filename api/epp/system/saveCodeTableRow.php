@@ -151,6 +151,11 @@ try {
                 $vals[] = ':p_code';
             }
         }
+        foreach (array_keys($cfg['insertFixed']) as $n => $col) {
+            $cols[] = $col;
+            $vals[] = ":p_f{$n}";
+            $binds[":p_f{$n}"] = $cfg['insertFixed'][$col];
+        }
         foreach ($cfg['insertSysdate'] as $col) {
             if (!isset($set[$col])) {
                 $cols[] = $col;

@@ -1,7 +1,7 @@
 <?php
 /*
  * Code table screens: every record with its values, for the table view.
- * Request:  GET ?kind=state|station|country|currency|tranref|distorder|finent|site
+ * Request:  GET ?kind=state|station|country|currency|tranref|distorder|finent|site|location
  * Response: [{ code, values: {FIELD: value}, changedOn, changedBy }]
  */
 
