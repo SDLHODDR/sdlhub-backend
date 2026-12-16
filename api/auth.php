@@ -10,6 +10,7 @@ require_once 'config/session.php';
 require_once 'config/env.php';
 require_once 'config/utils.php';
 require_once 'config/captcha.php';
+require_once 'config/eppAccess.php';
 
 header('Content-Type: application/json');
 
@@ -178,6 +179,10 @@ try {
 
     session_regenerate_id(true);
 
+    // This session is now the user's only valid one (see config/session.php).
+    setActiveSession((string)$user['EMP_CODE'], session_id());
+    unset($_SESSION['ended_reason']);
+
     // EPP year / site are chosen once per login: a new login asks again.
     unset($_SESSION['epp_context']);
 
@@ -209,6 +214,9 @@ try {
 
     $user['profile_image'] = $profileImage;
     $_SESSION['profile_image'] = $profileImage;
+
+    // Whether the EPP portal is offered to this user (config/eppAccess.php).
+    $user['epp_access'] = eppAccessAllowed((string)$user['EMP_CODE']);
 
     /* ===========================================
        CSRF TOKEN

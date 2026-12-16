@@ -46,3 +46,10 @@ tpl_contact_otp =
 ; email but returned to the browser. Must be 0 (or left out) on every real server.
 [otp]
 debug = 0
+
+; EPP portal, while it is being developed (api/config/eppAccess.php).
+; mode: off = nobody, testers = only the employee codes below, all = everybody.
+; Without this section nobody can open EPP. A change counts at once, no deploy needed.
+[epp_access]
+mode = testers
+testers = "00001,00002"

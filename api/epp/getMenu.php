@@ -6,6 +6,7 @@ require_once __DIR__ . "/../config/session.php";
 require_once __DIR__ . "/../cors.php"; 
 require_once __DIR__ . "/../config/db.php"; 
 require_once __DIR__ . "/../config/validateCsrf.php"; 
+require_once __DIR__ . "/../config/eppAccess.php";
 
 $con = db_epplive();
 require_once __DIR__ . "/../config/functions.php"; 
@@ -21,6 +22,16 @@ if (!isset($_SESSION['emp_code'])) {
 }
 
 $empCode = trim($_SESSION['emp_code']);
+
+// EPP is still being developed: only the testers named in the server config get in.
+if (!eppAccessAllowed($empCode)) {
+    http_response_code(403);
+    echo json_encode([
+        "status" => false,
+        "message" => "The EPP portal is not open for your login yet."
+    ]);
+    exit;
+}
 
 $sql = "SELECT
     d.id           module_id,
