@@ -2,6 +2,7 @@
 /*
  * Authorizes or rejects an EPP task (the old screens' Authorize / Reject buttons).
  * Request:  POST { id, decision: "C" (authorize) | "X" (reject), remarks }   (remarks required to reject)
+ *           extra: what a screen also asks for when authorizing (Work Order: release date, alternates chosen; Work Order Issue: confirm date)
  * Response: the task, reloaded (as getEppTask.php)
  *
  * Authorizing sets the record Active again (from pending); rejecting leaves it pending (vendor
@@ -124,6 +125,24 @@ try {
         require_once __DIR__ . "/../production/bomCommon.php";
         eppBomCheckDecide($loaded['tranCode']);
     }
+    // Work Order: only while pending, from its company; authorizing needs the release date (and takes the alternates chosen).
+    if ($loaded && $loaded['group'] === 'pnd_wo') {
+        require_once __DIR__ . "/../production/workOrderCommon.php";
+        $woChecked = eppWoCheckDecide($loaded['tranCode'], $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+    // Work Order Issue: "iss_wo" closes by itself once the operation is issued; "mat_wo" only while pending, with the confirm date.
+    if ($loaded && $loaded['group'] === 'iss_wo') {
+        apiResponse(false, "Please issue the materials from the Work Order Issue page; this task closes once they are issued.", null, 400);
+    }
+    if ($loaded && $loaded['group'] === 'mat_wo') {
+        require_once __DIR__ . "/../production/woIssueCommon.php";
+        $wiChecked = eppWiCheckDecide($loaded['tranCode'], $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+    // WO Issue Return: only while pending, from its company.
+    if ($loaded && $loaded['group'] === 'mat_wo_ret') {
+        require_once __DIR__ . "/../production/woIssueReturnCommon.php";
+        $wrChecked = eppWrCheckDecide($loaded['tranCode'], $decision);
+    }
     // Allocation Order: issued from its own page (Confirm Issue / Close Order); here only Reject, before anything is issued.
     if ($loaded && $loaded['group'] === 'item_issue') {
         require_once __DIR__ . "/../stores/allocOrderCommon.php";
@@ -221,6 +240,18 @@ try {
     // BOM: authorizing confirms it for production; rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'bom') {
         eppBomDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Work Order: authorizing releases it (issue tasks per operation, WIP stock, BMR and QC tasks); rejecting closes it.
+    if ($loaded && $loaded['group'] === 'pnd_wo') {
+        eppWoDecided($loaded['tranCode'], $decision, $remarks, $loaded, $woChecked, $empCode);
+    }
+    // Work Order Issue: authorizing posts and issues the stock, then the tasks that follow; rejecting releases it, back to New.
+    if ($loaded && $loaded['group'] === 'mat_wo') {
+        eppWiDecided($loaded['tranCode'], $decision, $loaded, $wiChecked, $empCode);
+    }
+    // WO Issue Return: authorizing posts it and receives the stock; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'mat_wo_ret') {
+        eppWrDecided($loaded['tranCode'], $decision, $wrChecked, $empCode);
     }
     // Allocation Order: rejecting drops its allocations and sets it back to New.
     if ($loaded && $loaded['group'] === 'item_issue') {

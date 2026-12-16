@@ -68,6 +68,11 @@ const EPP_CHG_SCREENS = [
     // Production masters
     'bom'         => [['bom', 'edit_bom'], ['BCS_BOM', 'BCS_BOMDET', 'BCS_BOM_ALT', 'BCS_BOM_BY', 'BCS_BOM_TIMESPAN', 'BCS_BOM_INTRM_TEST', 'BCS_BOM_PROCESS_MAP'], 'bom'],
     'bom_std'     => [['bom_std', 'edit_bom_std'], ['BCS_BOM_STD', 'BCS_BOMDET_STD', 'BCS_BOM_ALT_STD', 'BCS_BOM_BY_STD', 'BCS_BOM_TIMESPAN_STD', 'BCS_BOM_INTRM_TEST_STD']],
+    'edit_location' => [['edit_location'], ['BCS_LOCATION']],
+    'bmr_machine' => [['bmr_machine_edit'], ['BCS_BMR_MACHINES']],
+    'bmr_proc_map' => [['bmr_machine_process_edit'], ['BCS_BMR_PROC_MACH_MAP']],
+    'bmr_template' => [['bmr_template_edit'], ['BCS_BMR_TEMPLATE']],
+    'npd'         => [['npd'], ['BCS_NPD_SETUP', 'BCS_NPD_STAGES', 'BCS_NPD_ACTVT', 'BCS_NPD_ACTVT_TRAN', 'BCS_NPD_ACTVT_TRAN_DOC', 'BCS_NPD_ACTVT_TRAN_CMNT']],
     // Employee, users
     'employee'    => [['employee'], ['BCS_EMPLOYEE'], 'employee'],
     'users'       => [['users'], ['BCS_USERS', 'BCS_USER_RIGHTS', 'BCS_USER_SITE', 'BCS_USER_FY_ACCESS', 'BCS_USER_ATTD_ACCESS', 'BCS_USER_DEPT_ACCESS', 'BCS_USER_PAYROLL_ACCESS']],
