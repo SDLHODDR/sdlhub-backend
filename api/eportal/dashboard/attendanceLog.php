@@ -155,6 +155,26 @@ try {
         return sprintf("%02dh %02dm", $hours, $minutes);
     }
 
+    /**
+     * The place the time between two punches was spent in, or null when it was spent away
+     * from all of them (that time is Off Desk). It belongs to the punch that ends it, as in
+     * the On Desk / Terrace figures:
+     *   ... -> "Terrace Out"                  Terrace
+     *   "Terrace Out" -> "5th Floor In"       null (it used to be added to Terrace)
+     * A machine without In / Out in its name (Panvel, Office, Recp) ends the time of the
+     * place the employee was in before.
+     */
+    function punchPlace($previousLocation, $currentLocation)
+    {
+        $suffix = '/\s(In|Out)$/i';
+
+        if (preg_match($suffix, $currentLocation, $m)) {
+            return strcasecmp($m[1], 'Out') === 0 ? preg_replace($suffix, '', $currentLocation) : null;
+        }
+
+        return preg_match('/\sOut$/i', $previousLocation) ? null : preg_replace($suffix, '', $previousLocation);
+    }
+
         /*
     |--------------------------------------------------------------------------
     | PROCESS ATTENDANCE
@@ -178,6 +198,8 @@ try {
     $DESK_ON  = [5, 6, 11];
     $DESK_OFF = [4, 7, 8, 12];
     $DESK_TER = [13];
+    $TERRACE_MACHINES = [12, 13];  // Terrace In / Out
+    $terraceName = null;           // as the machine master calls it, when punched there today
     $deskSec  = ['on' => 0, 'off' => 0, 'terrace' => 0];
 
     $previousTime = null;
@@ -190,6 +212,10 @@ try {
 
         $currentTime = strtotime($row["TIME"]);
         $currentLocation = trim($row["LOCATION"]);
+
+        if (in_array((int)($row["MACHINE_NO"] ?? 0), $TERRACE_MACHINES, true)) {
+            $terraceName = preg_replace('/\s(In|Out)$/i', '', $currentLocation);
+        }
 
         /*
         |--------------------------------------------------------------------------
@@ -214,17 +240,10 @@ try {
                 $seconds = 0;
             }
 
-            $baseLocation = preg_replace(
-                '/\s(In|Out)$/i',
-                '',
-                $previousLocation
-            );
-
-            if (!isset($locationSummary[$baseLocation])) {
-                $locationSummary[$baseLocation] = 0;
+            $place = punchPlace($previousLocation, $currentLocation);
+            if ($place !== null) {
+                $locationSummary[$place] = ($locationSummary[$place] ?? 0) + $seconds;
             }
-
-            $locationSummary[$baseLocation] += $seconds;
 
             $machineNo = (int)($row["MACHINE_NO"] ?? 0);
             if (in_array($machineNo, $DESK_ON, true)) {
@@ -263,6 +282,25 @@ try {
     }
 
     /*
+     * Off Desk / Terrace: the same figures as Daily Attendance Info and Last 10 Days
+     * (getTerraceOffDeskSeconds()); On Desk is worked out from the punches above.
+     */
+    $deskSummary = null;
+    if ($worksite !== "SDLPN") {
+        $trcOff = getTerraceOffDeskSeconds($empCode, $date, 'DD-MON-YYYY');
+        $deskSummary = [
+            "onDesk"  => formatDuration($deskSec['on']),
+            "offDesk" => formatDuration($trcOff['offDesk']),
+            "terrace" => formatDuration($trcOff['terrace']),
+        ];
+
+        // The Terrace line too: the processed punches allow for a missed one, these don't.
+        if ($terraceName !== null && $trcOff['terrace'] > 0) {
+            $locationSummary[$terraceName] = $trcOff['terrace'];
+        }
+    }
+
+    /*
     |--------------------------------------------------------------------------
     | LOCATION SUMMARY
     |--------------------------------------------------------------------------
@@ -296,20 +334,6 @@ try {
     | RESPONSE
     |--------------------------------------------------------------------------
     */
-
-    /*
-     * Off Desk / Terrace: the same figures as Daily Attendance Info and Last 10 Days
-     * (getTerraceOffDeskSeconds()); On Desk is worked out from the punches above.
-     */
-    $deskSummary = null;
-    if ($worksite !== "SDLPN") {
-        $trcOff = getTerraceOffDeskSeconds($empCode, $date, 'DD-MON-YYYY');
-        $deskSummary = [
-            "onDesk"  => formatDuration($deskSec['on']),
-            "offDesk" => formatDuration($trcOff['offDesk']),
-            "terrace" => formatDuration($trcOff['terrace']),
-        ];
-    }
 
     apiResponse(
         true,

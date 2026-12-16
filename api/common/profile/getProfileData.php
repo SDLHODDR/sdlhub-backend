@@ -8,7 +8,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
-require_once __DIR__ . "/../../config/env.php";
+require_once __DIR__ . "/../../config/path.php"; // also loads env.php; profileImageUrl()
 require_once __DIR__ . "/../../config/profileMask.php";
 
 header('Content-Type: application/json');
@@ -116,16 +116,7 @@ try {
        PROFILE IMAGE
     ===================================================== */
 
-    $profileImage = null;
-
-    $filePath = rtrim($_ENV["PUBLIC_PATH"], "/") . "/profiles/" . $empCode . ".jpg";
-    $imageUrl = rtrim($_ENV["PROFILES_URL"], "/") . "/" . $empCode . ".jpg";
-
-    if (file_exists($filePath)) {
-        $profileImage = $imageUrl . "?v=" . filemtime($filePath);
-    }
-
-    $empInfo['PROFILE_IMAGE'] = $profileImage;
+    $empInfo['PROFILE_IMAGE'] = profileImageUrl($empCode);
 
     /* =====================================================
        FAMILY DETAILS
