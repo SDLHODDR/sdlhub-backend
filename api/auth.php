@@ -7,7 +7,7 @@
 require_once 'cors.php';
 require_once 'config/db.php';
 require_once 'config/session.php';
-require_once 'config/env.php';
+require_once 'config/path.php'; // also loads env.php; profileImageUrl()
 require_once 'config/utils.php';
 require_once 'config/captcha.php';
 
@@ -190,23 +190,7 @@ try {
        PROFILE IMAGE
     =========================================== */
 
-    $profileImage = null;
-
-    $filePath =
-        rtrim($_ENV['PUBLIC_PATH'], '/')
-        . '/profiles/'
-        . $user['EMP_CODE']
-        . '.jpg';
-
-    $imageUrl =
-        rtrim($_ENV['PROFILES_URL'], '/')
-        . '/'
-        . $user['EMP_CODE']
-        . '.jpg';
-
-    if (file_exists($filePath)) {
-        $profileImage = $imageUrl . '?v=' . filemtime($filePath);
-    }
+    $profileImage = profileImageUrl($user['EMP_CODE']);
 
     $user['profile_image'] = $profileImage;
     $_SESSION['profile_image'] = $profileImage;

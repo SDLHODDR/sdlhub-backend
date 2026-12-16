@@ -153,7 +153,8 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     $desc   = 'Absent';
 
     if (!empty($hol['HOL_TYPE'])) {
-        $status = 'H';
+        // The table holds weekly offs too: type W (SATURDAY / SUNDAY), holidays are H.
+        $status = trim($hol['HOL_TYPE']) === 'W' ? 'W' : 'H';
         $desc = $hol['DESCR'];
     }
     elseif (!empty($leave['STATUS']) && $leave['STATUS'] == 'A') {

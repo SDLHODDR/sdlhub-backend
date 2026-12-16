@@ -14,6 +14,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../../config/path.php"; // profileImageUrl()
 require_once __DIR__ . "/birthdayRules.php";
 
 header("Content-Type: application/json");
@@ -91,7 +92,7 @@ try {
             "message"       => $row["MESSAGE"] ?? "",
             "sent_on"       => $row["SENT_ON"],
             "read"          => (int)($row["IS_READ"] ?? 0) === 1,
-            "profile_image" => wishProfileUrl($row["CREATED_BY"]),
+            "profile_image" => profileImageUrl($row["CREATED_BY"]),
         ];
     }
 
@@ -114,18 +115,4 @@ try {
     if ($sql___func___con) {
         oci_close($sql___func___con);
     }
-}
-
-/* Same lookup as dashboard/birthdays.php */
-function wishProfileUrl($empCode)
-{
-    $publicPath = realpath(__DIR__ . "/../../../../public");
-
-    if (!$publicPath || !preg_match('/^[A-Za-z0-9]+$/', (string)$empCode)) {
-        return null;
-    }
-
-    $relativePath = "/assets/img/profiles/{$empCode}.jpg";
-
-    return file_exists($publicPath . $relativePath) ? $relativePath : null;
 }
