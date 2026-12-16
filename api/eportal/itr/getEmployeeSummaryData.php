@@ -107,7 +107,7 @@ function getEmployeeSummaryData(
         EMPLOYEE DETAILS
         ===================================================== */
 
-        $employee = singRec("
+        $employee = plainRec(singRec("
             SELECT
                 HEI.EMP_CODE,
                 HEI.FNAME,
@@ -128,7 +128,7 @@ function getEmployeeSummaryData(
                 ON HBI.EMP_CODE = HEI.EMP_CODE
 
             WHERE HEI.EMP_CODE = :emp_code
-        ", [':emp_code' => $empCode]);
+        ", [':emp_code' => $empCode]));
 
         if (empty($employee)) {
             return [

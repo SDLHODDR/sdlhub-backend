@@ -14,6 +14,35 @@ require_once __DIR__."/../../config/utils.php";
 require_once __DIR__."/../../config/emp_func.php";
 require_once __DIR__."/workflowEngine.php";
 require_once __DIR__."/../common/taskAuthAccess.php";
+require_once __DIR__."/../common/decisionNotification.php";
+
+/*
+ * Header bell notification that the booking was approved or rejected: to the employee it is
+ * booked for and to the one who sent the request ($senderCode), when that is someone else.
+ * Parsed by parseConferenceDecision() in the frontend's notificationText.js.
+ */
+function confNotifyDecision(string $bookingId, bool $approved, string $remarks, string $approverCode, string $senderCode): void
+{
+    $booking = plainRec(singRec("
+        SELECT C.ID, C.BOOK_BY_EMP, R.ROOM_LABEL,
+               TO_CHAR(C.START_TIME, 'YYYY-MM-DD') BOOK_DATE,
+               TO_CHAR(C.START_TIME, 'HH24:MI') FROM_TIME,
+               TO_CHAR(C.END_TIME, 'HH24:MI') TO_TIME
+          FROM EPT_CONF_ROOM_TRAN C
+          LEFT JOIN EPT_CONF_ROOMS R ON R.ID = C.ROOM_ID
+         WHERE C.ID = :id", [':id' => $bookingId]));
+    if (empty($booking['ID'])) return;
+
+    $word = $approved ? 'approved' : 'rejected';
+    $room = trim((string)($booking['ROOM_LABEL'] ?? ''));
+    $descr = 'Conference Room ' . $word . ': ' . trim(getEmpInfoByCode($approverCode)) . ' has ' . $word . ' the booking of '
+        . trim(getEmpInfoByCode($booking['BOOK_BY_EMP'])) . ' for ' . decisionDate($booking['BOOK_DATE'])
+        . ', ' . $booking['FROM_TIME'] . ' to ' . $booking['TO_TIME']
+        . ($room !== '' ? ' (' . $room . ')' : '') . '.'
+        . decisionRemarks($approved, $remarks);
+
+    notifyDecision([$booking['BOOK_BY_EMP'], $senderCode], $approverCode, $approved ? 'CB_APPROVE' : 'CB_REJECT', $descr);
+}
 
 /* ================= SESSION ================= */
 
@@ -36,7 +65,7 @@ if($data['authForm']==true)
     $userTaskId = trim((string)($data['TASK_ID'] ?? ''));
     $bookingId  = trim((string)($data['ID'] ?? ''));
     if (!in_array(($data['flag'] ?? ''), ['A', 'R'], true) || !ctype_digit($bookingId)
-        || empty(taskAuthCanAct($userTaskId, '357', (string)$empCode, $bookingId))) {
+        || empty($userTask = taskAuthCanAct($userTaskId, '357', (string)$empCode, $bookingId))) {
         echo json_encode(["status" => false, "message" => "This booking request is not pending with you."]);
         exit;
     }
@@ -87,7 +116,12 @@ if($data['authForm']==true)
              WHERE ID = :id
         ", '', '', [':room_id' => (string)$roomId, ':id' => (string)$id]);
 
-        endQry('Task Rejected');
+        confNotifyDecision($bookingId, false, $authRem, (string)$empCode, (string)($userTask['CREATED_BY'] ?? ''));
+
+        if (!endQry('Task Rejected')) {
+            echo json_encode(["status" => false, "message" => "Unable to save the decision. Please try again."]);
+            exit;
+        }
         
         echo json_encode([
             "status" => true,
@@ -107,7 +141,12 @@ if($data['authForm']==true)
              WHERE ID = :id
         ", '', '', [':room_id' => (string)$roomId, ':id' => (string)$id]);
 
-        endQry('Confirm');
+        confNotifyDecision($bookingId, true, $authRem, (string)$empCode, (string)($userTask['CREATED_BY'] ?? ''));
+
+        if (!endQry('Confirm')) {
+            echo json_encode(["status" => false, "message" => "Unable to save the decision. Please try again."]);
+            exit;
+        }
 
         echo json_encode([
             "status" => true,

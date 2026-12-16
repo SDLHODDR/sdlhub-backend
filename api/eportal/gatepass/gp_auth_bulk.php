@@ -55,7 +55,7 @@ try {
             $skipped[] = ['id' => $id, 'name' => '', 'reason' => 'No longer pending with you'];
             continue;
         }
-        $gpass = singRec("SELECT * FROM EPT_EMPLOYEE_GPASS WHERE ID = :p_id", [':p_id' => $id]);
+        $gpass = plainRec(singRec("SELECT * FROM EPT_EMPLOYEE_GPASS WHERE ID = :p_id", [':p_id' => $id]));
         if (empty($gpass['ID'])) {
             $skipped[] = ['id' => $id, 'name' => '', 'reason' => 'Request not found'];
             continue;

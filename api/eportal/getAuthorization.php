@@ -5,23 +5,9 @@ require_once "gatepass/gp_head.php";
 header("Content-Type: application/json; charset=UTF-8");
 
 try {
-    // 1. Session / Short In-Memory Cache (Optional: Returns instant count if fetched within 30 seconds)
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    
-    $cacheKey = "AUTH_TASK_COUNT_" . ($empCode ?? '');
-    if (!empty($_SESSION[$cacheKey]) && (time() - ($_SESSION[$cacheKey]['time'] ?? 0) < 30)) {
-        session_write_close();
-        header("Cache-Control: private, max-age=15");
-        apiResponse(
-            true,
-            "Authorization data fetched from cache.",
-            $_SESSION[$cacheKey]['data']
-        );
-        exit;
-    }
-    session_write_close();
+    // Always the current count: the header asks again right after a task is authorized or
+    // rejected, so a saved copy (session or browser) would show the old number.
+    header("Cache-Control: no-store");
 
     /*
     |--------------------------------------------------------------------------
@@ -129,18 +115,6 @@ try {
         "taskscnt" => $authTasksData,
         "SUBTOTAL" => $overAllCnt
     ];
-
-    // Store in session cache
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    $_SESSION[$cacheKey] = [
-        'time' => time(),
-        'data' => $responseData
-    ];
-    session_write_close();
-
-    header("Cache-Control: private, max-age=15");
 
     if (!empty($authTasksData)) {
         apiResponse(true, "Authorization data fetched successfully.", $responseData);

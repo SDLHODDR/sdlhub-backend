@@ -12,12 +12,16 @@
  *               requests of that type, must cover the request (LWP has no balance);
  *   retro     - applied on or after the first leave day;
  *   coverage  - a teammate (same REPORT_TO) is on approved leave on any of the dates.
+ * Each is returned with blocksBulk: balance always stops a bulk approval, retro stops it
+ * except for sick leave (normally applied for afterwards), coverage is only a warning.
  * Notice given (working days) and teammates' pending requests are shown, not flagged.
  */
 
 const LR_LEAVE_TASK_ID = 109;
 // Leave types with no balance to check.
 const LR_NO_BALANCE_TYPES = ['LWP'];
+// Leave types that may be applied for on or after the leave date and still approved in bulk.
+const LR_LATE_OK_TYPES = ['SL'];
 
 /**
  * The authorizer's open leave tasks, by request ID: [TRAN_CODE => user task ID].
@@ -192,17 +196,19 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
         if ($checkBalance && ($availableNow === null || $availableNow < $days)) {
             $exceptions[] = [
                 'type' => 'balance',
+                'blocksBulk' => true,
                 'text' => $availableNow === null
                     ? "Balance · no $type balance found"
                     : 'Balance · ' . $fmt($availableNow) . ' day' . ($availableNow == 1 ? '' : 's') . ' available, ' . $fmt($days) . ' requested',
             ];
         }
         if ($retroactive) {
-            $exceptions[] = ['type' => 'retro', 'text' => 'Applied on ' . date('d M', strtotime($req['APPLIED_ISO'])) . ', on or after the leave date'];
+            $exceptions[] = ['type' => 'retro', 'blocksBulk' => !in_array($type, LR_LATE_OK_TYPES, true), 'text' => 'Applied on ' . date('d M', strtotime($req['APPLIED_ISO'])) . ', on or after the leave date'];
         }
         if ($onLeaveCount > 0) {
             $exceptions[] = [
                 'type' => 'coverage',
+                'blocksBulk' => false,
                 'text' => 'Coverage · ' . $onLeaveCount . ' teammate' . ($onLeaveCount === 1 ? '' : 's') . ' already on leave',
             ];
         }
@@ -322,8 +328,20 @@ function lrRequesterEmail(array $leave): string
     return (string)($row['COM_EMAIL'] ?? '');
 }
 
-/* Mail to the employee that the leave was APPROVED / REJECTED (values HTML-escaped). */
-function lrMailDecision(bool &$ok, array $leave, string $decision, string $approverCode, string $chgBy): void
+/** The first check that stops a bulk approval of this lrInsights() item, or null. */
+function lrBulkBlock(array $item): ?array
+{
+    foreach ($item['exceptions'] as $exception) {
+        if (!empty($exception['blocksBulk'])) return $exception;
+    }
+    return null;
+}
+
+/*
+ * Mail to the employee that the leave was APPROVED / REJECTED (values HTML-escaped).
+ * $remarks: the authorizer's reason, shown in the rejection mail.
+ */
+function lrMailDecision(bool &$ok, array $leave, string $decision, string $approverCode, string $chgBy, ?string $remarks = null): void
 {
     global $qry_____result;
     $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
@@ -337,6 +355,8 @@ function lrMailDecision(bool &$ok, array $leave, string $decision, string $appro
         . '<b>Leave Type:</b> ' . $h($leave['LVE_CODE']) . '<br>'
         . '<b>Reason:</b> ' . $h($leave['REASON']) . '<br>'
         . ($decision === 'REJECTED' ? '<b>Status:</b> <b>REJECTED</b><br>' : '')
+        . ($decision === 'REJECTED' && trim((string)$remarks) !== ''
+            ? '<b>Reason for Rejection:</b> ' . nl2br($h(trim((string)$remarks))) . '<br>' : '')
         . '<br>Regards,<br>Admin';
 
     queueEportalMail(
@@ -352,7 +372,41 @@ function lrMailDecision(bool &$ok, array $leave, string $decision, string $appro
 }
 
 /**
- * Rejects a pending request. $leave is its EPT_BCS_EMP_LEAVES_TEMP row.
+ * Header bell notification to the employee that the leave was approved or rejected,
+ * with the approver's remarks.
+ * The popup shows it in parts (parseLeaveDecision() in the frontend's notificationText.js):
+ * keep the wording here and there the same.
+ */
+function lrNotifyDecision(bool &$ok, array $leave, bool $approved, string $approverCode, ?string $remarks): void
+{
+    $word = $approved ? 'approved' : 'rejected';
+    // Plain text: singRec() HTML-escapes the values, undo that here.
+    $plain = static fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $date = static function ($v) use ($plain) {
+        $time = strtotime($plain($v));
+        return $time ? date('d-M-Y', $time) : $plain($v);
+    };
+    $days = (float)$leave['TOTAL_DAYS'];
+
+    $descr = 'Leave ' . $word . ': ' . $plain(getEmpInfoByCode($approverCode)) . ' has ' . $word . ' your '
+        . $plain($leave['LVE_CODE']) . ' leave request from ' . $date($leave['LVE_DATE_FR']) . ' to ' . $date($leave['LVE_DATE_TO'])
+        . ' (' . $days . ' day' . ($days > 1 ? 's' : '') . ').'
+        // The leave stays 'N' (Pending from Admin) until Admin confirms it in EPP.
+        . ($approved ? ' It is now pending from Admin.' : '')
+        . (trim((string)$remarks) !== '' ? ($approved ? ' Remarks: ' : ' Reason for rejection: ') . trim((string)$remarks) : '');
+
+    lrExec($ok, "
+        INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
+        VALUES (NULL, :emp_code, SYSDATE, :attn_type, :descr, NULL)", '', [
+        ':attn_type' => $approved ? 'LV_APPROVE' : 'LV_REJECT', // the column holds 10 characters
+        ':emp_code' => trim((string)$leave['EMP_CODE']),
+        ':descr'    => mb_strcut($descr, 0, 4000, 'UTF-8'),
+    ]);
+}
+
+/**
+ * Rejects a pending request and tells the employee why (mail and header notification).
+ * $leave is its EPT_BCS_EMP_LEAVES_TEMP row.
  * Returns true when every step succeeded.
  */
 function lrRejectRequest(array $leave, string $taskId, ?string $remarks, string $empCode): bool
@@ -362,14 +416,16 @@ function lrRejectRequest(array $leave, string $taskId, ?string $remarks, string 
     taskUpdate('C', $remarks, $taskId);
     lrExec($ok, "UPDATE EPT_BCS_EMP_LEAVES_TEMP SET STATUS = 'R' WHERE ID = :id", '', [':id' => (string)$leave['ID']]);
 
-    lrMailDecision($ok, $leave, 'REJECTED', $empCode, $empCode);
+    lrMailDecision($ok, $leave, 'REJECTED', $empCode, $empCode, $remarks);
+    lrNotifyDecision($ok, $leave, false, $empCode, $remarks);
 
     return $ok;
 }
 
 /**
  * Approves a pending request: one EPT_bcs_emp_leaves row per day (stopping at a day
- * that already has leave), the balance updated, the task closed and the mail queued.
+ * that already has leave), the balance updated, the task closed, the mail queued
+ * and the employee told in the header notifications.
  * $leaveEmpCode is the request's employee (what lr_auth.php received as EMP_CODE).
  * Returns true when every step succeeded.
  * Dates are bound as the same text the old SQL put in quotes, so Oracle converts them
@@ -442,7 +498,9 @@ function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string
 
     lrExec($ok, "UPDATE EPT_BCS_EMP_LEAVES_TEMP SET STATUS = 'A' WHERE ID = :id", '', [':id' => (string)$leave['ID']]);
 
-    lrMailDecision($ok, $leave, 'APPROVED', (string)($_SESSION['emp_code'] ?? ''), (string)$leave['EMP_CODE']);
+    $approverCode = (string)($_SESSION['emp_code'] ?? '');
+    lrMailDecision($ok, $leave, 'APPROVED', $approverCode, (string)$leave['EMP_CODE']);
+    lrNotifyDecision($ok, $leave, true, $approverCode, $remarks);
 
     return $ok;
 }

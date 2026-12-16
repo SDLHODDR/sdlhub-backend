@@ -7,8 +7,9 @@
  * Each request is checked and saved on its own (its own transaction), so one that
  * fails or is skipped does not affect the others:
  *  - it must be pending with the logged-in user (as on the page);
- *  - Approve skips a request that has an exception (balance, applied late, teammate on
- *    leave); those are approved one by one from the popup. Reject needs a remark.
+ *  - Approve skips a request without enough balance or applied late (sick leave may be
+ *    late); those are approved one by one from the popup. A teammate on leave is only a
+ *    warning. Reject needs a remark, which is sent to the employee.
  *  - A request that was already decided but whose task is still open (a stale task) only
  *    has its task closed with the remark; the leave and balance are not touched.
  * Response data: { done: [ids], closed: [ids], skipped: [{ id, name, reason }] }.
@@ -48,7 +49,7 @@ try {
     foreach (taskAuthAdminOpenTasks((string)LR_LEAVE_TASK_ID, $ids, (string)$empCode) as $tran => $taskIds) {
         $openTasks[$tran] = $openTasks[$tran] ?? $taskIds[0];
     }
-    // Checks for the requests still pending (approve skips any with an exception).
+    // Checks for the requests still pending (approve skips those lrBulkBlock() stops).
     $checks = [];
     foreach (lrInsights(array_values(array_filter($ids, static fn($id) => isset($openTasks[$id])))) as $item) {
         $checks[$item['id']] = $item;
@@ -80,13 +81,14 @@ try {
             $skipped[] = ['id' => $id, 'name' => $item['name'] ?? '', 'reason' => 'No longer pending with you'];
             continue;
         }
-        if ($action === 'A' && $item['exceptions']) {
-            $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => $item['exceptions'][0]['text']];
+        $block = $action === 'A' ? lrBulkBlock($item) : null;
+        if ($block) {
+            $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => $block['text']];
             continue;
         }
 
         startQry();
-        $leave = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$id]);
+        $leave = plainRec(singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$id]));
         if (empty($leave['ID']) || $leave['STATUS'] !== 'T') {
             $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => 'No longer pending'];
             continue;

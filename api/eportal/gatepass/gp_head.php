@@ -111,7 +111,7 @@ function gpHtmlText(string $html): string
 /* One Outdoor Duty request, or [] when the id is unknown. */
 function gpRequest($id): array
 {
-    return singRec("SELECT * FROM EPT_EMPLOYEE_GPASS WHERE ID = :id", [':id' => (string)$id]);
+    return plainRec(singRec("SELECT * FROM EPT_EMPLOYEE_GPASS WHERE ID = :id", [':id' => (string)$id]));
 }
 
 /* The employee's reporting manager (organogram parent when HR has none set). */

@@ -200,7 +200,7 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         AND emp_code=:emp_code
     ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
-    /* Off Desk / Terrace: from the EPP procedure (seconds), see getTerraceOffDeskSeconds(). */
+    /* Off Desk / Terrace: from the punches (seconds), see getTerraceOffDeskSeconds(). */
     $trcOff = getTerraceOffDeskSeconds($empCode, $dateDb, 'DD-MON-YYYY');
 
     return [
