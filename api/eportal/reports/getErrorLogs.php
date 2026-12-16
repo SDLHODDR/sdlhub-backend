@@ -138,11 +138,14 @@ try {
         SQLT_INT
     );
 
+    // error_log.read fills this with the day's log and stops, without an error, when it is
+    // full: with 4000 the last query was cut and later errors were missing. 32767 is the most
+    // PL/SQL allows.
     oci_bind_by_name(
         $stmt,
         ":vval",
         $vval,
-        4000
+        32767
     );
 
     if (!oci_execute($stmt)) {
