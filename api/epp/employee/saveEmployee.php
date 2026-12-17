@@ -40,6 +40,9 @@ try {
     $values = [];
     foreach (EPP_EMP_OTHER as $col => [$label, $type, $required, $listKey]) {
         $values[$col] = eppVndValue($errors, $col, $label, $row[$col] ?? null, $sizes[$col] ?? null, $type, $required);
+        if ($type === 'text' && is_array($sizes[$col] ?? null) && $values[$col] !== null && !ctype_digit($values[$col])) {
+            $errors[$col] = "{$label} must be a number."; // a NUMBER column
+        }
         if ($listKey) {
             eppVndInList($errors, $col, $label, $values[$col], $options[$listKey], ($current['basic'][$col] ?? '') ?: null);
         }
