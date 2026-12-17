@@ -4,7 +4,8 @@
  *
  *   GET  ?profileId=N                              active employees NOT yet in the profile (for the picker)
  *   POST {action:"add",    profileId, empCodes:[]} add employees to the profile (already-linked ones are skipped)
- *   POST {action:"remove", profileId, empCode}     remove one employee from the profile
+ *   POST {action:"remove", profileId, empCode}     remove one employee from this profile only; their other
+ *                                                  profiles are kept. Nobody can remove themselves.
  *
  * Only users who can open Profile Maintenance may call it (same check as the masters).
  * EPT_EMP_PROFILE.ID is filled by trigger BI_EPT_EMP_PROFILE.
@@ -108,6 +109,10 @@ try {
         $code = trim((string)($data['empCode'] ?? ''));
         if ($code === '') {
             apiResponse(false, "Employee is required.", null, 400);
+        }
+        // An admin removing their own access by mistake could not give it back.
+        if ($code === (string)$empCode) {
+            apiResponse(false, "You can't remove yourself from a profile. Please ask another admin.", null, 400);
         }
         startQry();
         executeQry("DELETE FROM EPT_EMP_PROFILE WHERE EMP_CODE = :code AND PROFILE_ID = :pid",

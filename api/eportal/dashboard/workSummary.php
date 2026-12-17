@@ -89,6 +89,11 @@ try {
     |--------------------------------------------------------------------------
     */
 
+    // LWP = days of the month (from the joining date, in the month of joining) - paid days.
+    // A month whose attendance is not processed yet is left out: some companies (Om Pharma)
+    // get a row with only the week-offs on the 1st, and the rest of the month showed as LWP.
+    // Such a row has paid days (the week-offs) but no work days and no leave, and was last
+    // saved before the month ended. (0 paid days is a real full month of LWP: it counts.)
     $sql = "
         SELECT
             NVL(SUM(a.WORK_DAYS),0) AS WORK_DAYS,
@@ -96,12 +101,9 @@ try {
             NVL(SUM(a.HOLI_DAYS),0) AS HOLIDAY_DAYS,
             NVL(SUM(a.LVES_TAKEN),0) AS LEAVE_DAYS,
             NVL(SUM(
-                TO_NUMBER(
-                    TO_CHAR(
-                        LAST_DAY(TO_DATE(a.PRD_CODE,'YYYYMM')),
-                        'DD'
-                    )
-                ) - a.PAID_DAYS
+                LAST_DAY(TO_DATE(a.PRD_CODE,'YYYYMM'))
+                - GREATEST(TO_DATE(a.PRD_CODE,'YYYYMM'), TRUNC(b.DATE_JOIN)) + 1
+                - a.PAID_DAYS
             ),0) AS LWP_DAYS
         FROM EPT_BCS_ATTENDANCE_MON a
         JOIN EPT_BCS_EMPLOYEE b
@@ -111,6 +113,8 @@ try {
         WHERE a.EMP_CODE = :emp_code
         AND a.PRD_CODE BETWEEN :from_prd AND :to_prd
         AND b.DATE_JOIN <= c.TO_DATE
+        AND NOT (NVL(a.WORK_DAYS,0) = 0 AND NVL(a.LVES_TAKEN,0) = 0 AND NVL(a.PAID_DAYS,0) > 0
+                 AND TRUNC(a.CHG_DATE) <= LAST_DAY(TO_DATE(a.PRD_CODE,'YYYYMM')))
     ";
 
     $row = singRec($sql, [':emp_code' => (string)$empCode, ':from_prd' => (string)$fromPrd, ':to_prd' => (string)$toPrd]);

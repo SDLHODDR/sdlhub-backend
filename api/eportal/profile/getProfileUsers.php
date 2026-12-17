@@ -70,13 +70,29 @@ $sql = "
 
 $results = multiRec($sql, [':profile_id' => $profileId]);
 
+/* The other profiles of these employees: the remove popup shows that they are kept. */
+$otherProfiles = [];
+$otherRows = multiRec("
+    SELECT DISTINCT O.EMP_CODE, PR.PROFILE_DESC
+      FROM EPT_EMP_PROFILE O
+      JOIN EPT_PROFILES PR ON PR.PROFILE_ID = O.PROFILE_ID
+     WHERE O.PROFILE_ID <> :profile_id
+       AND O.EMP_CODE IN (SELECT EMP_CODE FROM EPT_EMP_PROFILE WHERE PROFILE_ID = :profile_id2)
+     ORDER BY O.EMP_CODE, PR.PROFILE_DESC
+", [':profile_id' => $profileId, ':profile_id2' => $profileId]);
+foreach ($otherRows ?: [] as $row) {
+    $otherProfiles[$row['EMP_CODE']][] = $row['PROFILE_DESC'];
+}
+
 if (!empty($results)) {
     foreach ($results as $row) {
         $users[] = [
             "empCode" => $row["EMP_CODE"] ?? "",
             "empName" => $row["EMP_NAME"] ?? "",
             "department" => $row["DEPT_NAME"] ?? "",
-            "designation" => $row["DESIG_NAME"] ?? ""
+            "designation" => $row["DESIG_NAME"] ?? "",
+            "otherProfiles" => $otherProfiles[$row["EMP_CODE"] ?? ""] ?? [],
+            "isMe" => ($row["EMP_CODE"] ?? "") === $empCode
         ];
     }
 }
