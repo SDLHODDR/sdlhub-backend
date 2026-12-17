@@ -1,0 +1,34 @@
+<?php
+/*
+ * Small HRMS master lists (id => label), read on the HRMS connection (db_hrms()):
+ * EPORTAL has no access to these tables. Employee records store only the id.
+ * Returns [] when HRMS can't be read (the error is logged).
+ */
+
+const HR_MASTER_SQL = [
+    'marital' => 'SELECT MARI_ID AS ID, MARI_DESC AS LABEL FROM HR_MARITAL ORDER BY MARI_ID',
+    'blood'   => 'SELECT BLD_ID AS ID, BLD_DESC AS LABEL FROM HR_BGROUP ORDER BY BLD_ID',
+];
+
+function hrMaster($hrmsConn, string $name): array
+{
+    $sql = HR_MASTER_SQL[$name];
+    $stmt = $hrmsConn ? oci_parse($hrmsConn, $sql) : false;
+    if (!$stmt || !oci_execute($stmt, OCI_NO_AUTO_COMMIT)) {
+        logOracleError(oci_error($stmt ?: ($hrmsConn ?: null)) ?: ['message' => 'HRMS connection failed'], $sql);
+        return [];
+    }
+
+    $list = [];
+    while ($row = oci_fetch_assoc($stmt)) {
+        $list[(string)$row['ID']] = trim((string)$row['LABEL']);
+    }
+    oci_free_statement($stmt);
+    return $list;
+}
+
+/* Marital statuses: "Married", "Unmarried" ... (stored in capitals). */
+function hrMaritalStatuses($hrmsConn): array
+{
+    return array_map(fn($label) => ucwords(strtolower($label)), hrMaster($hrmsConn, 'marital'));
+}
