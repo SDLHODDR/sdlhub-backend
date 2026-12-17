@@ -101,13 +101,14 @@ function captchaDraw(string $text)
 }
 
 /**
- * Creates a new sum ("11 + 23 =" or "45 - 12 =") in the session, keeps its answer,
+ * Creates a new sum of single digits ("4 + 3 =" or "8 - 5 =") in the session, keeps its answer,
  * and returns the sum as a PNG data URI. Drawn as a picture so bots can't read it from the page.
  */
 function captchaCreateImage(): string
 {
-    $a = random_int(10, 49);
-    $b = random_int(1, 49);
+    // One digit each, so everyone can work it out at a glance.
+    $a = random_int(1, 9);
+    $b = random_int(1, 9);
     if (random_int(0, 1) === 1) {
         if ($b > $a) [$a, $b] = [$b, $a];   // never a negative answer
         $text = "{$a} - {$b} =";

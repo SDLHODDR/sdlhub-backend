@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/employeeSync.php';
 require_once __DIR__ . '/../../config/sms.php';
 require_once __DIR__ . '/../../config/profileMask.php';
+require_once __DIR__ . '/../../config/hrMasters.php'; // marital status list
 
 /*
  * Contact change OTP (mobile, personal email, marital status).
@@ -98,6 +99,8 @@ if ($action === 'send_otp') {
     if ($per_email === '') apiResponse(false, 'Personal email is required.', null, 400);
     if (!filter_var($per_email, FILTER_VALIDATE_EMAIL)) apiResponse(false, 'Invalid personal email.', null, 400);
     if (strlen($per_email) > 50) apiResponse(false, 'Personal email can be at most 50 characters.', null, 400); // EPT_EMP_INFO_REQ.NEW_PER_EMAIL
+
+    if (!isset(hrMaritalStatuses(db_hrms())[$m_status])) apiResponse(false, 'Please select a valid marital status.', null, 400);
 
     $masterSql = '
         SELECT
