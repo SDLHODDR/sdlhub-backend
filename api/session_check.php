@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/config/session.php';
 require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/config/portalAccess.php';
 
 header("Content-Type: application/json");
 
@@ -15,6 +16,7 @@ if (isset($_SESSION['emp_code'])) {
         "emp_code" => $_SESSION['emp_code'],
         "name" => ucfirst($_SESSION['name']),
         "profile_image" => $_SESSION['profile_image'] ?? null,
+        "hrms_access" => hasHrmsPortalAccess($_SESSION['emp_code']),
         "csrf_token" => $_SESSION['csrf_token'] ?? null
     ]);
 } else {

@@ -10,6 +10,7 @@ require_once 'config/session.php';
 require_once 'config/path.php'; // also loads env.php; profileImageUrl()
 require_once 'config/utils.php';
 require_once 'config/captcha.php';
+require_once 'config/portalAccess.php';
 
 header('Content-Type: application/json');
 
@@ -213,6 +214,8 @@ try {
 
     $user['profile_image'] = $profileImage;
     $_SESSION['profile_image'] = $profileImage;
+
+    $user['hrms_access'] = hasHrmsPortalAccess($user['EMP_CODE']);
 
     /* ===========================================
        CSRF TOKEN
