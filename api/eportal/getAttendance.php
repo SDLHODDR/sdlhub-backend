@@ -154,7 +154,14 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
     if ($row['isLate']) $summary['lateDays']++;
     switch ($row['status']) {
         case 'H': $summary['holidays']++; break;
-        case 'L': $summary['leave']++; break;
+        case 'L':
+            $summary['leave'] += $row['leaveDays'];
+            // Half-day leave: the other half is present when there is a punch, else absent
+            // (today and later days are not over yet: not counted).
+            $otherHalf = 1 - $row['leaveDays'];
+            if ($row['in'] !== '-') $summary['present'] += $otherHalf;
+            elseif ($dateYmd < $todayYmd) $summary['absent'] += $otherHalf;
+            break;
         case 'W': $summary['weekoff']++; break;
         case 'P': $summary['present']++; break;
         case 'A': $summary['absent']++; break;
