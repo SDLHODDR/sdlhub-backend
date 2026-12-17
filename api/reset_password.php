@@ -16,6 +16,9 @@ header("Content-Type: application/json");
  * Forgot password, step 3: set the new password.
  * Only with the emailed OTP (checked again here); the OTP is cleared afterwards
  * so it cannot be used twice.
+ *
+ * The password is saved in SDL_USERS (SDL Hub login) and in EPPLIVE.BCS_USERS (login
+ * of the old EPP / HRMS / ePortal), see saveResetPassword().
  */
 
 if (!$login_conn) {
@@ -45,27 +48,26 @@ try {
         apiResponse(false, "Your OTP is invalid or has expired. Please request a new OTP.");
     }
 
-    $updated = otpExec($login_conn, "
-        UPDATE SDL_USERS
-        SET PASS_WD = :pass_wd,
-            RESET_OTP = NULL,
-            OTP_EXPIRES_AT = NULL,
-            LAST_PWD_CHGDATE = SYSDATE
-        WHERE EMP_CODE = :emp_code
-          AND STATUS = 'A'
-          AND RESET_OTP = :otp
-    ", [
-        ":pass_wd"  => encodel($newPassword),
-        ":emp_code" => $empCode,
-        ":otp"      => $otp,
-    ]);
+    $encoded = encodel($newPassword);
+    if (strlen($encoded) > RESET_PASS_COLUMN_SIZE) {
+        apiResponse(false, "Password is too long. Please use 18 characters or fewer.");
+    }
 
-    if (!$updated || oci_num_rows($updated) !== 1) {
-        oci_rollback($login_conn);
+    $eppConn = db_epplive();
+    if (!$eppConn) {
+        apiResponse(false, "Password reset is not available right now. Please contact IT.", null, 500);
+    }
+
+    if (!saveResetPassword($eppConn, $empCode, $otp, $encoded)) {
+        oci_rollback($eppConn);
         apiResponse(false, "Unable to update password.", null, 500);
     }
 
-    oci_commit($login_conn);
+    if (!oci_commit($eppConn)) {
+        logOracleError(oci_error($eppConn), "reset_password.php: commit");
+        oci_rollback($eppConn);
+        apiResponse(false, "Unable to update password.", null, 500);
+    }
 
     recordUserAuthLog($login_conn, $empCode, 'R');
 

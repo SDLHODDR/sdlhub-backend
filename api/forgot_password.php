@@ -42,6 +42,7 @@ try {
                     THEN 'Y' ELSE 'N' END RECENT
         FROM SDL_USERS
         WHERE EMP_CODE = :emp_code
+          AND LOGIN_CODE = EMP_CODE
           AND STATUS = 'A'
     ", [
         ":emp_code"   => $empCode,
@@ -92,6 +93,7 @@ try {
         SET RESET_OTP = :otp,
             OTP_EXPIRES_AT = SYSDATE + :valid_min / 1440
         WHERE EMP_CODE = :emp_code
+          AND LOGIN_CODE = EMP_CODE
           AND STATUS = 'A'
     ", [
         ":otp"       => $otp,
