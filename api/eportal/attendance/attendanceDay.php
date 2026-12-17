@@ -38,9 +38,31 @@ function attdShift($empCode) {
 }
 
 /**
+ * The hours the employee must attend that day, as [start, end] timestamps.
+ * A half-day leave covers half of the shift, split in its middle (09:00 - 17:00: the first
+ * half is 9 to 1, the second 1 to 5), and the other half must be attended.
+ * The same goes for the half days the system deducts for a late mark (LVE_TYPE LT, saved as
+ * first half): the leave already covers the late arrival, so it is not counted as late again.
+ */
+function attdDutyHours($dateYmd, array $shift, array $leave, $isHalfDay, $inTime) {
+    $start = strtotime($dateYmd . ' ' . $shift['START_TIME']);
+    $end   = strtotime($dateYmd . ' ' . $shift['END_TIME']);
+
+    if (!$isHalfDay) return [$start, $end];
+
+    $middle = $start + intdiv($end - $start, 2);
+    $from = trim($leave['LEAVE_STARTS']);   // B = beginning of the day, M = middle of the day
+    if ($from === '') {
+        // Older leaves do not say which half: take it from the time the person came.
+        $from = $inTime && $inTime >= $start + intdiv($end - $start, 4) ? 'B' : 'M';
+    }
+    return $from === 'B' ? [$middle, $end] : [$start, $middle];
+}
+
+/**
  * $dateYmd "YYYY-MM-DD", $todayYmd "YYYY-MM-DD" (later days are "Upcoming", not absent).
  * Returns the row; $row['status'] is P / A / L / W / H / U / I (today, in progress) and $row['isLate'] tells
- * whether the day counts as a late day.
+ * whether the day counts as a late day. $row['leaveDays'] is the part of the day on leave: 1, 0.5 (half day) or 0.
  */
 function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     $dateDb = date('d-M-Y', strtotime($dateYmd));
@@ -71,13 +93,17 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
 
     /* ===== Leave ===== */
     $leave = singRec("
-        SELECT status, lve_code 
+        SELECT status, lve_code, no_days, leave_starts,
+               TRUNC(lve_date_to) - TRUNC(lve_date_fr) + 1 AS date_days
         FROM EPT_bcs_emp_leaves 
         WHERE emp_code=:emp_code
         AND TO_DATE(:attd_date,'DD-MON-YYYY') 
             BETWEEN TRUNC(lve_date_fr) AND TRUNC(lve_date_to)
     ", [':emp_code' => $empCode, ':attd_date' => $dateDb]);
     $leave = attdNormalizeKeys($leave ?: []);
+    // A half-day leave is one date with NO_DAYS 0.5.
+    $isHalfDay = ($leave['STATUS'] ?? '') === 'A'
+        && (int)$leave['DATE_DAYS'] === 1 && (float)$leave['NO_DAYS'] === 0.5;
 
     /* ===== Tour ===== */
    $tourReg = singRec("
@@ -109,33 +135,38 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         }
     }
 
+    /* ===== Duty hours: the shift, or its other half on a half-day leave ===== */
+    $dutyStart = $dutyEnd = null;
+    if (!empty($shift['START_TIME']) && !empty($shift['END_TIME'])) {
+        $punchIn = !empty($att['IN_TIME']) ? strtotime($dateYmd . ' ' . $att['IN_TIME']) : null;
+        [$dutyStart, $dutyEnd] = attdDutyHours($dateYmd, $shift, $leave, $isHalfDay, $punchIn);
+    }
+
     /* ===== Late ===== */
     // Late only once the shift's grace (GRACE_HRS, e.g. 00:30) is used up: for a 09:00
     // shift, 09:29:59 is on time and 09:30:00 is late. The time shown is counted from the
-    // shift start. (The old ePortal meant to allow the grace too, but its check never worked.)
+    // start of the duty hours. (The old ePortal meant to allow the grace too, but its check never worked.)
     $late = null;
-    if (!empty($att['IN_TIME']) && !empty($shift['START_TIME'])) {
+    if (!empty($att['IN_TIME']) && $dutyStart) {
 
-        $shiftStart = strtotime($dateYmd . ' ' . $shift['START_TIME']);
         $inTime     = strtotime($dateYmd . ' ' . $att['IN_TIME']);   // to the second
 
         $graceSec   = attdTimeToSeconds($shift['GRACE_HRS'] ?? '');
 
-        if ($inTime > $shiftStart && $inTime >= $shiftStart + $graceSec) {
-            $late = attdSecondsToHms($inTime - $shiftStart);
+        if ($inTime > $dutyStart && $inTime >= $dutyStart + $graceSec) {
+            $late = attdSecondsToHms($inTime - $dutyStart);
             $isLate = true;
         }
     }
 
     /* ===== Early ===== */
     $early = null;
-    if (!empty($att['OUT_TIME'])) {
+    if (!empty($att['OUT_TIME']) && $dutyEnd) {
 
         $outTime = strtotime($dateYmd . ' ' . $att['OUT_TIME']);
-        $shiftEnd = strtotime($dateYmd . ' ' . $shift['END_TIME']);
 
-        if ($outTime < $shiftEnd) {
-            $early = attdSecondsToHms($shiftEnd - $outTime);
+        if ($outTime < $dutyEnd) {
+            $early = attdSecondsToHms($dutyEnd - $outTime);
         }
     }
 
@@ -180,6 +211,8 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         $desc = 'In progress';
     }
 
+    $leaveDays = $status === 'L' ? ($isHalfDay ? 0.5 : 1) : 0;
+
     /* ===== Leave / Week Off / Holiday column ===== */
     $leaveWoHol = '';
     if ($status === 'L')      $leaveWoHol = $leave['LVE_CODE'] ?? 'L';
@@ -211,6 +244,7 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         "early" => $early,
         "status" => $status,
         "leaveWoHol" => $leaveWoHol,
+        "leaveDays" => $leaveDays,
         "tour" => $tour,
         "workHr" => $workHr,
         "onDesk" => $onDesk['TM'] ?? '00:00',
