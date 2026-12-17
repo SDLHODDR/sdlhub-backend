@@ -11,6 +11,7 @@ require_once 'config/path.php'; // also loads env.php; profileImageUrl()
 require_once 'config/utils.php';
 require_once 'config/captcha.php';
 require_once 'config/eppAccess.php';
+require_once 'config/portalAccess.php';
 
 header('Content-Type: application/json');
 
@@ -220,6 +221,7 @@ try {
 
     // Whether the EPP portal is offered to this user (config/eppAccess.php).
     $user['epp_access'] = eppAccessAllowed((string)$user['EMP_CODE']);
+    $user['hrms_access'] = hasHrmsPortalAccess($user['EMP_CODE']);
 
     /* ===========================================
        CSRF TOKEN
