@@ -104,6 +104,26 @@ try {
         ];
     }
 
+    // LWP (leave without pay) has no balance, so it is not in EPT_BCS_LEAVE_BALANCE: the days
+    // come from this year's approved leaves. During probation most leaves are LWP.
+    $lwp = singRec("
+        SELECT NVL(SUM(NO_DAYS), 0) AS DAYS
+        FROM EPT_BCS_EMP_LEAVES
+        WHERE EMP_CODE = :emp_code
+        AND LVE_CODE = 'LWP'
+        AND STATUS = 'A'
+        AND LVE_DATE_FR >= TRUNC(SYSDATE, 'YYYY')
+        AND LVE_DATE_FR < ADD_MONTHS(TRUNC(SYSDATE, 'YYYY'), 12)
+    ", [':emp_code' => (string)$empCode]);
+
+    if ((float)($lwp["DAYS"] ?? 0) > 0) {
+        $result[] = [
+            "type" => "LWP",
+            "consumed" => (float)$lwp["DAYS"],
+            "balance" => null
+        ];
+    }
+
     /*
     |--------------------------------------------------------------------------
     | SUCCESS RESPONSE
