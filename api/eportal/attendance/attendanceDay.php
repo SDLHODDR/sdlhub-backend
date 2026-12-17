@@ -110,18 +110,18 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     }
 
     /* ===== Late ===== */
-    // As the old ePortal (myspace/attendance_info.php) shows it: any punch-in after
-    // the shift start is late, by (in time - shift start), and counts as a late day.
-    // The old page meant to allow GRACE_HRS, but it compares "HHMM" with "HHMMSS"
-    // ("0930" < "091238"), so in practice the grace never applies. Matched here;
-    // only a punch before the shift start is not late.
+    // Late only once the shift's grace (GRACE_HRS, e.g. 00:30) is used up: for a 09:00
+    // shift, 09:29:59 is on time and 09:30:00 is late. The time shown is counted from the
+    // shift start. (The old ePortal meant to allow the grace too, but its check never worked.)
     $late = null;
     if (!empty($att['IN_TIME']) && !empty($shift['START_TIME'])) {
 
         $shiftStart = strtotime($dateYmd . ' ' . $shift['START_TIME']);
         $inTime     = strtotime($dateYmd . ' ' . $att['IN_TIME']);   // to the second
 
-        if ($inTime > $shiftStart) {
+        $graceSec   = attdTimeToSeconds($shift['GRACE_HRS'] ?? '');
+
+        if ($inTime > $shiftStart && $inTime >= $shiftStart + $graceSec) {
             $late = attdSecondsToHms($inTime - $shiftStart);
             $isLate = true;
         }

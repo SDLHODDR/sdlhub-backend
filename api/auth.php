@@ -31,6 +31,8 @@ $username = trim($data['login_code'] ?? '');
 $password = trim($data['password'] ?? '');
 $appId = SDL_AUTH_APP_ID; // '4' = Employee Portal in SDLUSERS.SDL_APPS
 
+const LOGIN_TAKEOVER_SECONDS = 120; // time to confirm "end the other session"
+
 // Remove these after testing
 // $username = "00575";
 // $password = "Power90";
@@ -43,7 +45,17 @@ if ($username === '' || $password === '') {
    CAPTCHA (checked before the credentials)
 =========================================== */
 
-$captchaError = captchaVerify((string)($data['captcha'] ?? ''));
+// "Log out there and continue here" (see ONE SESSION PER USER below): the captcha and
+// password were correct a moment ago, so the sum is not asked again. One use only;
+// the password is still checked.
+$takeoverTicket = $_SESSION['login_takeover'] ?? null;
+unset($_SESSION['login_takeover']);
+$takeover = ($data['takeover'] ?? false) === true
+    && is_array($takeoverTicket)
+    && hash_equals((string)$takeoverTicket['emp_code'], $username)
+    && time() <= (int)$takeoverTicket['expires'];
+
+$captchaError = $takeover ? '' : captchaVerify((string)($data['captcha'] ?? ''));
 if ($captchaError !== '') {
     // Logged as 'C' so captcha failures can be told apart from wrong passwords ('N').
     recordUserAuthLog(db_login(), $username, 'C', $appId);
@@ -140,7 +152,9 @@ try {
     /* ===========================================
        ONE SESSION PER USER
        While the user's earlier session is still in use (not logged out, not idle
-       past SESSION_IDLE_TIMEOUT), a login from another browser is refused.
+       past SESSION_IDLE_TIMEOUT), a login from another browser is refused, unless
+       the user confirms (takeover) that the earlier session should be ended. That
+       way a browser or computer crash does not lock them out for the idle time.
        The same browser logging in again is allowed.
     =========================================== */
 
@@ -150,14 +164,19 @@ try {
         && !hash_equals($activeSessionId, session_id())
         && isSessionAlive($activeSessionId, (string)$user['EMP_CODE'])
     ) {
-        apiResponse(
-            false,
-            'This account is already logged in on another device or browser. '
-                . 'Log out there first, or try again after ' . (int)(SESSION_IDLE_TIMEOUT / 60)
-                . ' minutes of inactivity.',
-            null,
-            409
-        );
+        if (!$takeover) {
+            $_SESSION['login_takeover'] = [
+                'emp_code' => (string)$user['EMP_CODE'],
+                'expires'  => time() + LOGIN_TAKEOVER_SECONDS,
+            ];
+            apiResponse(
+                false,
+                'This account is already logged in on another device or browser.',
+                ['can_takeover' => true],
+                409
+            );
+        }
+        replaceSession($activeSessionId, (string)$user['EMP_CODE'], $conn);
     }
 
     /* ===========================================

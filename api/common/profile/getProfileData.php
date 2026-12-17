@@ -10,6 +10,7 @@ require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
 require_once __DIR__ . "/../../config/path.php"; // also loads env.php; profileImageUrl()
 require_once __DIR__ . "/../../config/profileMask.php";
+require_once __DIR__ . "/../../config/hrMasters.php";
 
 header('Content-Type: application/json');
 
@@ -63,8 +64,8 @@ try {
             EPT_GET_DEPT_NAME(HR_GET_DEPTCODE_ID(be.DEPT_CODE)) DEPT_NAME,
             HR_GET_DESIGN_NAME(be.DESIGNATION) DESIG_NAME,
             HR_GET_DIVISION_NAME(be.DIVISION) DIVISION_NAME,
-            HR_GET_EMP_NAME(be.REPORT_TO) REPORT_TO_NAME,
-            be.REPORT_TO,
+            HR_GET_EMP_NAME(MGR.MGR_CODE) REPORT_TO_NAME,
+            MGR.MGR_CODE REPORT_TO,
             HEI.ID,
             HEI.DOJ,
             HEI.FNAME,
@@ -86,6 +87,7 @@ try {
             HEI.PERMNT_ADDRESS,
             be.M_STATUS,
             HEI.BLOOD_GRP,
+            be.BLOOD_GRP EPP_BLOOD_GRP,
             TO_CHAR(TO_DATE(HEI.DOJ),'dd-Mon-yyyy') DOJ,
             TO_CHAR(TO_DATE(be.DATE_CONF),'dd-Mon-yyyy') DATE_CONF,
             TRUNC(MONTHS_BETWEEN(SYSDATE, HEI.DOJ)/12)||' Years '||
@@ -108,9 +110,37 @@ try {
             ON be.WORK_SHIFT = bas.SHFT_CODE
         INNER JOIN EPT_HR_EMPLOYEE_INFO HEI
             ON HEI.EMP_CODE = be.EMP_CODE
+        -- Reporting manager: from the HRMS organogram. Only when HRMS has none, the
+        -- EPP one (REPORT_TO, not kept up to date), if that person is still active.
+        LEFT JOIN (
+            SELECT E.EMP_CODE,
+                   NVL(HR_GET_EMP_MGR(E.EMP_CODE, SYSDATE),
+                       CASE WHEN M.EMP_CODE <> E.EMP_CODE THEN M.EMP_CODE END) MGR_CODE
+            FROM EPT_BCS_EMPLOYEE E
+            LEFT JOIN EPT_BCS_EMPLOYEE M
+                ON M.EMP_CODE = E.REPORT_TO
+                AND M.STATUS = 'A'
+            WHERE E.EMP_CODE = :emp_code2
+        ) MGR
+            ON MGR.EMP_CODE = be.EMP_CODE
         WHERE HEI.EMP_CODE = :emp_code
         AND NVL(HEI.STATUS,'A') <> 'd'
-    ", [':emp_code' => $empCode]);
+    ", [':emp_code' => $empCode, ':emp_code2' => $empCode]);
+
+    /* =====================================================
+       MARITAL STATUS / BLOOD GROUP NAMES
+       Stored as ids (HR_MARITAL, HR_BGROUP). EPP keeps the blood group as text
+       ("B+"); it is used when HRMS has none.
+    ===================================================== */
+
+    $hrmsConn = db_hrms();
+    $maritalStatuses = hrMaritalStatuses($hrmsConn);
+    $bloodGroups = hrMaster($hrmsConn, 'blood');
+
+    $empInfo['M_STATUS_NAME'] = $maritalStatuses[(string)($empInfo['M_STATUS'] ?? '')] ?? '';
+    $empInfo['BLOOD_GRP_NAME'] = $bloodGroups[(string)($empInfo['BLOOD_GRP'] ?? '')]
+        ?? trim((string)($empInfo['EPP_BLOOD_GRP'] ?? ''));
+    unset($empInfo['EPP_BLOOD_GRP']);
 
     /* =====================================================
        PROFILE IMAGE
@@ -197,6 +227,12 @@ try {
         "children" => $children,
         "father" => $father,
         "mother" => $mother,
+        // for the Marital Status dropdown of the contact form
+        "marital_statuses" => array_map(
+            fn($id, $label) => ["value" => (string)$id, "label" => $label],
+            array_keys($maritalStatuses),
+            $maritalStatuses
+        ),
         "permissions" => [
             "can_manage_family" => $canManageFamily
         ]

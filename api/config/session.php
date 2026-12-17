@@ -180,6 +180,30 @@ if (!function_exists('activeSessionFile')) {
         recordUserAuthLog($loginConn, $empCode, 'O', SDL_AUTH_APP_ID, max(0, time() - $endedAt));
         @unlink($info['file']);
     }
+
+    /**
+     * Called on login when the user chose to end their earlier session, still in use
+     * (or left open by a crash), and continue here: writes its logout now and empties
+     * it. If that browser is still open, its next request is told why it was signed out.
+     */
+    function replaceSession(string $sessionId, string $empCode, $loginConn): void
+    {
+        $info = readSessionFile($sessionId, $empCode);
+        if ($info === null) {
+            return;
+        }
+
+        recordUserAuthLog($loginConn, $empCode, 'O', SDL_AUTH_APP_ID);
+        @file_put_contents($info['file'], 'ended_reason|' . serialize('replaced'), LOCK_EX);
+    }
+}
+
+// This session was ended by replaceSession(): tell the browser why.
+if (
+    session_status() === PHP_SESSION_ACTIVE && empty($_SESSION['emp_code'])
+    && ($_SESSION['ended_reason'] ?? '') === 'replaced' && !headers_sent()
+) {
+    header('X-Session-Ended: replaced');
 }
 
 if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
