@@ -41,6 +41,7 @@ const EPP_EMP_OTHER = [
     'COFF_OT_FLAG' => ['Extra Hours', 'select', false, 'extraHours'],
     'SHORT_NAME' => ['Cheque Name', 'text', true, null],
     'WITH_HELD_FPF' => ['FPF Applicability', 'select', false, 'fpf'],
+    'TEL_EXTN' => ['Telephone Extension', 'text', false, null], // also ePortal's Telephone Extension List
     'EMP_CODE_ATTD' => ['Attendance', 'select', false, 'employees'],
     'EMP_CODE_PAYROLL' => ['Payroll', 'select', false, 'employees'],
     'QC_ASSIGNEE' => ['QC Assignee', 'select', false, 'employees'],
