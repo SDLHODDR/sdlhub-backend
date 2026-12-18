@@ -45,8 +45,8 @@ function confNotifyDecision(string $bookingId, bool $approved, string $remarks, 
 }
 
 /*
- * Why this booking cannot be confirmed in this room ('' = it can): the room must be active,
- * large enough, and have no other confirmed booking that overlaps in time.
+ * Why this booking cannot be confirmed in this room ('' = it can): the room must be active
+ * and have no other confirmed booking that overlaps in time (capacity is only a warning).
  * Locks the room row until the transaction ends, so two bookings confirmed at the same
  * moment for one room are checked one after the other. Call inside startQry() / endQry().
  */
@@ -65,10 +65,7 @@ function confRoomProblem(string $bookingId, string $roomId): string
         return "This room is not available. Please select another room.";
     }
 
-    $booking = singRec("SELECT NOOF_ATTD FROM EPT_CONF_ROOM_TRAN WHERE ID = :id", [':id' => $bookingId]);
-    if ((int)($booking['NOOF_ATTD'] ?? 0) > (int)$room['ROOM_CAPACITY']) {
-        return "{$room['ROOM_LABEL']} holds {$room['ROOM_CAPACITY']}, but the booking is for {$booking['NOOF_ATTD']} attendees.";
-    }
+    // More attendees than the room holds is not refused: the popup only warns the admin.
 
     $clash = singRec("
         SELECT * FROM (

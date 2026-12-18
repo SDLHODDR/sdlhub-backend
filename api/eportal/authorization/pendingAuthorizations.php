@@ -135,7 +135,8 @@ try {
         header('Content-Type: application/json');
         apiResponse(true, "Pending authorizations loaded.", [
             'tasks'       => $tasks,
-            'generatedOn' => date('d-M-Y H:i'),
+            // PHP on this server runs in UTC: show India time.
+            'generatedOn' => (new DateTime('now', new DateTimeZone('Asia/Kolkata')))->format('d-M-Y H:i'),
         ]);
     }
 
