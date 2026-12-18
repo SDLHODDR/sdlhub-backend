@@ -209,7 +209,7 @@ try {
 
         apiResponse(
             false,
-            "Unable to determine reporting manager.",
+            "Your reporting manager is not set in HRMS. Please contact HR.",
             null,
             200
         );
