@@ -10,30 +10,35 @@ $sql___func___con = db_eportal();
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/employeeSync.php';
-require_once __DIR__ . '/../../config/sms.php';
+require_once __DIR__ . '/../../config/emp_func.php';   // queueEportalMail(): the OTP email
+require_once __DIR__ . '/../../config/sms.php';        // otpDebug() only: no SMS is sent
 require_once __DIR__ . '/../../config/profileMask.php';
 require_once __DIR__ . '/../../config/hrMasters.php'; // marital status and state lists
 
 /*
  * Contact change OTP (mobile, personal email, marital status).
- * Sent by SMS to the new mobile number when it is being changed (proves the
- * employee owns it), otherwise to the current one.
- * The text must match the DLT template registered for it word for word; the
- * template ID is [sms] tpl_contact_otp in the server config (/etc/sdlhub/db.ini).
+ * Emailed to the employee's official address (COM_EMAIL), the same address the profile
+ * "view details" OTP and Forgot Password use. No SMS is sent.
  */
 const CONTACT_OTP_VALID_MINUTES = 10;
 const CONTACT_OTP_RESEND_SECONDS = 60;
 const CONTACT_OTP_MAX_ATTEMPTS = 5;
 
-function contactOtpSms(string $otp): string
+/* The OTP email: the changes being confirmed and the code. */
+function contactOtpMail(string $name, string $otp, array $changes): string
 {
-    return 'Your OTP to update your contact details on SDL ePortal is ' . $otp
-        . '. It is valid for ' . CONTACT_OTP_VALID_MINUTES . ' minutes. Do not share it with anyone. -teamSDL';
-}
-
-function maskMobile(string $mobile): string
-{
-    return str_repeat('*', max(0, strlen($mobile) - 4)) . substr($mobile, -4);
+    $h = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $rows = '';
+    foreach ($changes as $label => $value) {
+        $rows .= '<li><b>' . $h($label) . ':</b> ' . $h($value) . '</li>';
+    }
+    return 'Dear ' . $h($name) . ',<br><br>'
+        . 'We received a request to update the contact details on your SDL ePortal profile:'
+        . '<ul>' . $rows . '</ul>'
+        . 'Your OTP is: <b style="font-size:18px;letter-spacing:3px;">' . $otp . '</b><br><br>'
+        . 'This OTP is valid for ' . CONTACT_OTP_VALID_MINUTES . ' minutes. Do not share it with anyone.<br>'
+        . 'If you did not make this request, please change your password and inform IT.<br><br>'
+        . 'Regards,<br>SDL Hub';
 }
 
 header('Content-Type: application/json; charset=UTF-8');
@@ -162,7 +167,7 @@ if ($action === 'send_otp') {
     }
 
     /* ======================================================
-       ONE OTP PER MINUTE, AND SMS MUST BE AVAILABLE
+       ONE OTP PER MINUTE, SENT TO THE OFFICIAL EMAIL
     ====================================================== */
     $recent = singRec("
         SELECT COUNT(*) AS CNT
@@ -174,13 +179,20 @@ if ($action === 'send_otp') {
         apiResponse(false, 'An OTP was sent less than a minute ago. Please wait a moment before asking for a new one.', null, 429);
     }
 
-    $templateId = trim((string)(serverConfig('sms')['tpl_contact_otp'] ?? ''));
-    if (!otpDebug() && ($templateId === '' || !smsConfigured())) {
-        apiResponse(false, 'OTP by SMS is not available yet. Please contact HR to update your contact details.', null, 503);
+    // The OTP goes to the official email address only.
+    $official = singRec("
+        SELECT TRIM(HEI.COM_EMAIL) COM_EMAIL, TRIM(HEI.FNAME) FNAME
+        FROM EPT_HR_EMPLOYEE_INFO HEI
+        WHERE HEI.EMP_CODE = :emp_code
+    ", [':emp_code' => $emp_code]) ?: [];
+    $otpEmail = strtolower(trim(html_entity_decode((string)($official['COM_EMAIL'] ?? ''), ENT_QUOTES, 'UTF-8')));
+    if (!filter_var($otpEmail, FILTER_VALIDATE_EMAIL)) {
+        apiResponse(false, 'No official email address is registered on your profile. Please contact HR.', null, 422);
     }
-
-    // To the new number when the mobile is being changed, otherwise the current one.
-    $otpMobile = $newCell !== $existingCell ? $newCell : $existingCell;
+    if (isMailSkipped($otpEmail)) {
+        apiResponse(false, 'Emails to your official address are disabled on this server. Please contact HR.', null, 422);
+    }
+    $otpName = ucwords(strtolower(html_entity_decode((string)($official['FNAME'] ?? ''), ENT_QUOTES, 'UTF-8'))) ?: 'Employee';
 
     $otp = (string)random_int(100000, 999999);
 
@@ -252,10 +264,18 @@ if ($action === 'send_otp') {
 
     oci_free_statement($stmt);
 
-    // Keep the request only when the SMS went out.
-    if (!smsSend($otpMobile, contactOtpSms($otp), $templateId)) {
+    // The email is queued in the same transaction: the request is kept only with its email.
+    $changes = [];
+    if ($newCell !== $existingCell)       $changes['Mobile'] = $newCell;
+    if ($newEmail !== $existingEmail)     $changes['Personal email'] = $per_email;
+    if ($newMStatus !== $existingMStatus) {
+        $changes['Marital status'] = hrMaritalStatuses(db_hrms())[(string)$m_status] ?? (string)$m_status;
+    }
+    $mailId = queueEportalMail('SDL ePortal contact update OTP', contactOtpMail($otpName, $otp, $changes),
+        $otpEmail, null, 'Contact Update OTP', (string)$emp_code);
+    if (!$mailId) {
         oci_rollback($sql___func___con);
-        apiResponse(false, 'The OTP could not be sent. Please try again in a few minutes.', null, 502);
+        apiResponse(false, 'The OTP email could not be sent. Please try again in a few minutes.', null, 500);
     }
 
     if (!oci_commit($sql___func___con)) {
@@ -269,13 +289,13 @@ if ($action === 'send_otp') {
 
     $response = [
         'request_id' => $request_id,
-        'sent_to'    => maskMobile($otpMobile),
+        'sent_to'    => maskProfileEmail($otpEmail),
     ];
-    $message = 'OTP sent to your mobile number ' . maskMobile($otpMobile) . '.';
+    $message = 'OTP sent to your official email ' . maskProfileEmail($otpEmail) . '.';
     if (otpDebug()) {
-        // Development only ([otp] debug = 1): no SMS is sent, so show the OTP.
+        // Development only ([otp] debug = 1): show the OTP as well.
         $response['test_otp'] = $otp;
-        $message = "Development mode, no SMS sent. Your OTP is {$otp}.";
+        $message = "Development mode. Your OTP is {$otp} (also emailed to " . maskProfileEmail($otpEmail) . ").";
     }
     apiResponse(true, $message, $response, 200);
 
