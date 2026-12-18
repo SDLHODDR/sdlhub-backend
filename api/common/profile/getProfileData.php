@@ -142,6 +142,17 @@ try {
         ?? trim((string)($empInfo['EPP_BLOOD_GRP'] ?? ''));
     unset($empInfo['EPP_BLOOD_GRP']);
 
+    /* State names: HR_EMPLOYEE_INFO keeps the GST state code ("27"). The list is also
+       the State dropdown of the address form, so a new address saves a code too. */
+    $states = hrMaster($hrmsConn, 'state');
+    $stateName = static fn($code) => $states[trim((string)$code)] ?? trim((string)$code);
+    $empInfo['STATE_NAME'] = $stateName($empInfo['STATE'] ?? '');
+    $empInfo['PERMNT_STATE_NAME'] = $stateName($empInfo['PERMNT_STATE'] ?? '');
+    $empInfo['STATE_OPTIONS'] = array_map(
+        static fn($code, $label) => ['value' => (string)$code, 'label' => ucwords(strtolower($label))],
+        array_keys($states), array_values($states)
+    );
+
     /* =====================================================
        PROFILE IMAGE
     ===================================================== */
