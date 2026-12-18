@@ -149,7 +149,22 @@ try {
             -- a confirmed booking can be cancelled until it ends
             CASE WHEN C.END_TIME <= SYSDATE THEN 'Y' ELSE 'N' END IS_OVER,
 
-            INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME
+            INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME,
+
+            -- the admin's decision, from the booking's latest closed approval task
+            -- (the Details popup shows who confirmed / rejected it, when, and the remark)
+            (SELECT MAX(T.AUTH_BY) KEEP (DENSE_RANK LAST ORDER BY T.ID)
+               FROM EPT_USER_TASKS T
+              WHERE T.TRAN_CODE = TO_CHAR(C.ID) AND T.STATUS = 'C'
+                AND T.TASK_ID IN (SELECT M.ID FROM EPT_TASK_MASTER M WHERE M.TASK_GRP = 'conf_room')) AUTH_BY_CODE,
+            (SELECT MAX(TO_CHAR(T.AUTH_ON, 'dd-Mon-yyyy HH24:MI')) KEEP (DENSE_RANK LAST ORDER BY T.ID)
+               FROM EPT_USER_TASKS T
+              WHERE T.TRAN_CODE = TO_CHAR(C.ID) AND T.STATUS = 'C'
+                AND T.TASK_ID IN (SELECT M.ID FROM EPT_TASK_MASTER M WHERE M.TASK_GRP = 'conf_room')) AUTH_ON_TXT,
+            (SELECT MAX(T.REMARKS) KEEP (DENSE_RANK LAST ORDER BY T.ID)
+               FROM EPT_USER_TASKS T
+              WHERE T.TRAN_CODE = TO_CHAR(C.ID) AND T.STATUS = 'C'
+                AND T.TASK_ID IN (SELECT M.ID FROM EPT_TASK_MASTER M WHERE M.TASK_GRP = 'conf_room')) AUTH_REMARKS
 
         FROM EPT_CONF_ROOM_TRAN C
 
@@ -205,8 +220,20 @@ try {
 
     $data = [];
 
+    $names = [];   // emp code => name of the admin who decided
     while ($row = oci_fetch_assoc($stmt)) {
         unset($row["RN__"]);
+        // The task remark may hold the old status markup ("<span ...>SENT FOR CONFIRMATION</span>").
+        $remark = trim(html_entity_decode(strip_tags((string)($row["AUTH_REMARKS"] ?? "")), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $row["AUTH_REMARKS"] = strcasecmp($remark, 'SENT FOR CONFIRMATION') === 0 ? '' : $remark;
+        $authBy = trim((string)($row["AUTH_BY_CODE"] ?? ""));
+        if ($authBy !== '' && !array_key_exists($authBy, $names)) {
+            $n = oci_parse($sql___func___con, "SELECT INITCAP(FNAME || ' ' || LNAME) NM FROM EPT_HR_EMPLOYEE_INFO WHERE EMP_CODE = :c");
+            oci_bind_by_name($n, ":c", $authBy);
+            $names[$authBy] = (oci_execute($n) && ($r = oci_fetch_assoc($n))) ? trim((string)$r["NM"]) : $authBy;
+            oci_free_statement($n);
+        }
+        $row["AUTH_BY_NAME"] = $authBy !== '' ? $names[$authBy] : '';
         $data[] = $row;
     }
 
