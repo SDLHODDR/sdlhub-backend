@@ -2,7 +2,7 @@
 /*
  * Authorizes or rejects an EPP task (the old screens' Authorize / Reject buttons).
  * Request:  POST { id, decision: "C" (authorize) | "X" (reject), remarks }   (remarks required to reject)
- *           extra: what a screen also asks for when authorizing (Work Order: release date, alternates chosen; Work Order Issue: confirm date)
+ *           extra: what a screen also asks for when authorizing (Work Order: release date, alternates chosen; Work Order Issue: confirm date; Work Order (Contract): release date)
  * Response: the task, reloaded (as getEppTask.php)
  *
  * Authorizing sets the record Active again (from pending); rejecting leaves it pending (vendor
@@ -120,6 +120,11 @@ try {
         require_once __DIR__ . "/../stores/disIntCommon.php";
         eppDinCheckDecide($loaded['tranCode']);
     }
+    // Interim Test Master: only while pending.
+    if ($loaded && $loaded['group'] === 'intrm_test_mst') {
+        require_once __DIR__ . "/../production/itMasterCommon.php";
+        eppImtCheckDecide($loaded['tranCode']);
+    }
     // BOM: only while pending, from its company.
     if ($loaded && $loaded['group'] === 'bom') {
         require_once __DIR__ . "/../production/bomCommon.php";
@@ -137,6 +142,28 @@ try {
     if ($loaded && $loaded['group'] === 'mat_wo') {
         require_once __DIR__ . "/../production/woIssueCommon.php";
         $wiChecked = eppWiCheckDecide($loaded['tranCode'], $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+    // Work Order (Contract): only while pending, from its company; authorizing needs the release date.
+    if ($loaded && $loaded['group'] === 'wo_subcontract') {
+        require_once __DIR__ . "/../production/woContractCommon.php";
+        $scChecked = eppScCheckDecide($loaded['tranCode'], $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+    // Interim Test: "intrm_test_release" (Production) and "intrm_test" (QC) close when sent from the page; "intrm_test_conf" only while pending.
+    if ($loaded && in_array($loaded['group'], ['intrm_test_release', 'intrm_test'], true)) {
+        apiResponse(false, "Please send it from the Interim Test page; this task closes once it is sent.", null, 400);
+    }
+    if ($loaded && $loaded['group'] === 'intrm_test_conf') {
+        require_once __DIR__ . "/../production/interimTestCommon.php";
+        $itChecked = eppItCheckDecide($loaded['tranCode']);
+    }
+    // Adhoc Issue Request: only while pending, from its company.
+    if ($loaded && $loaded['group'] === 'adhoc_req') {
+        require_once __DIR__ . "/../production/adhocReqCommon.php";
+        $arChecked = eppArCheckDecide($loaded['tranCode']);
+    }
+    // Work Order Receipt: "rec_wo" and "conf_rec_wo" close from the receipt page (Send / Partial or Final Receipt).
+    if ($loaded && in_array($loaded['group'], ['rec_wo', 'conf_rec_wo'], true)) {
+        apiResponse(false, "Please use the Work Order Receipt page; this task closes from there.", null, 400);
     }
     // WO Issue Return: only while pending, from its company.
     if ($loaded && $loaded['group'] === 'mat_wo_ret') {
@@ -237,6 +264,10 @@ try {
     if ($loaded && $loaded['group'] === 'dis_int_rcp') {
         eppDinDecided($loaded['tranCode'], $decision, $empCode);
     }
+    // Interim Test Master: authorizing sets it Authorized; rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'intrm_test_mst') {
+        eppImtDecided($loaded['tranCode'], $decision, $empCode);
+    }
     // BOM: authorizing confirms it for production; rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'bom') {
         eppBomDecided($loaded['tranCode'], $decision, $empCode);
@@ -248,6 +279,18 @@ try {
     // Work Order Issue: authorizing posts and issues the stock, then the tasks that follow; rejecting releases it, back to New.
     if ($loaded && $loaded['group'] === 'mat_wo') {
         eppWiDecided($loaded['tranCode'], $decision, $loaded, $wiChecked, $empCode);
+    }
+    // Work Order (Contract): authorizing makes its work order (type S, released, issue tasks, WIP stock); rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'wo_subcontract') {
+        eppScDecided($loaded['tranCode'], $decision, $loaded, $scChecked, $empCode);
+    }
+    // Interim Test: authorizing sets it Authorized; rejecting sends it back to QC (the "intrm_test" task, for the one who sent it).
+    if ($loaded && $loaded['group'] === 'intrm_test_conf') {
+        eppItDecided($itChecked, $decision, $remarks, $loaded, $empCode);
+    }
+    // Adhoc Issue Request: authorizing raises an "adhoc_iss_wo" task per operation; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'adhoc_req') {
+        eppArDecided($arChecked, $decision, $loaded, $empCode);
     }
     // WO Issue Return: authorizing posts it and receives the stock; rejecting sets it back to New.
     if ($loaded && $loaded['group'] === 'mat_wo_ret') {

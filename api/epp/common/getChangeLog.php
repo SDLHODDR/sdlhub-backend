@@ -70,6 +70,7 @@ const EPP_CHG_SCREENS = [
     'bom_std'     => [['bom_std', 'edit_bom_std'], ['BCS_BOM_STD', 'BCS_BOMDET_STD', 'BCS_BOM_ALT_STD', 'BCS_BOM_BY_STD', 'BCS_BOM_TIMESPAN_STD', 'BCS_BOM_INTRM_TEST_STD']],
     'edit_location' => [['edit_location'], ['BCS_LOCATION']],
     'bmr_machine' => [['bmr_machine_edit'], ['BCS_BMR_MACHINES']],
+    'intrm_test_mst' => [['edit_intrm_test_mst'], ['BCS_INTRM_TEST', 'BCS_INTRM_TEST_DET'], 'intrm_test_mst'],
     'bmr_proc_map' => [['bmr_machine_process_edit'], ['BCS_BMR_PROC_MACH_MAP']],
     'bmr_template' => [['bmr_template_edit'], ['BCS_BMR_TEMPLATE']],
     'npd'         => [['npd'], ['BCS_NPD_SETUP', 'BCS_NPD_STAGES', 'BCS_NPD_ACTVT', 'BCS_NPD_ACTVT_TRAN', 'BCS_NPD_ACTVT_TRAN_DOC', 'BCS_NPD_ACTVT_TRAN_CMNT']],
