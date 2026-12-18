@@ -9,6 +9,33 @@ function tbRequest($id): array
 }
 
 /*
+ * The request, locked until commit / rollback (two clicks or two tabs cannot both act on
+ * it), when the user raised it (REQ_BY: the My Activities list shows only those) and its
+ * status is one of $statuses. Otherwise ends the transaction and answers with the reason.
+ * Status: N saved, T sent for authorization, A approved, R rejected, X cancelled.
+ */
+function tbLockOwnRequest(string $id, string $empCode, array $statuses, string $action): array
+{
+    $ticket = plainRec(singRec("SELECT * FROM EPT_BCS_TRVLTKT_REQUEST WHERE ID = :id FOR UPDATE", [':id' => $id]));
+    $refuse = static function (string $message, int $code) {
+        endQry();
+        apiResponse(false, $message, null, $code);
+    };
+    if (empty($ticket['ID'])) {
+        $refuse("Ticket request not found.", 404);
+    }
+    if (trim((string)$ticket['REQ_BY']) !== trim($empCode)) {
+        $refuse("Only the employee who raised this ticket request can $action it.", 403);
+    }
+    $status = trim((string)$ticket['STATUS']);
+    if (!in_array($status, $statuses, true)) {
+        $names = ['N' => 'saved', 'T' => 'pending authorization', 'A' => 'approved', 'R' => 'rejected', 'X' => 'cancelled'];
+        $refuse("This ticket request is " . ($names[$status] ?? 'in another status') . ", so you cannot $action it now. Please refresh the list.", 409);
+    }
+    return $ticket;
+}
+
+/*
  * Sends a saved ticket request for authorization: opens the approval task (346)
  * and marks the request T. Returns the task id (false when the insert failed).
  * Site of the task: the travelling employee's pay site, or the user's site for

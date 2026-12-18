@@ -23,12 +23,20 @@ if (!empty($data['authForm'])) {
     }
 
     $remarks = isset($data["AUTH_REMARKS"]) && trim((string)$data["AUTH_REMARKS"]) !== '' ? trim((string)$data["AUTH_REMARKS"]) : null;
+    // Same as the bulk reject: the employee is told why.
+    if ($flag === 'R' && $remarks === null) {
+        apiResponse(false, "Enter the reason for rejection.", ['field' => 'AUTH_REMARKS'], 422);
+    }
     if ($remarks !== null && strlen($remarks) > TB_AUTH_REMARKS_MAX) {
         apiResponse(false, "Auth Remarks can be at most " . TB_AUTH_REMARKS_MAX . " characters.", null, 422);
     }
 
     startQry();
-    tbDecide($userTask, $flag, $remarks, (string)$empCode);
+    $problem = tbDecide($userTask, $flag, $remarks, (string)$empCode);
+    if ($problem !== null) {
+        endQry();
+        apiResponse(false, "$problem. Please refresh the list.", null, 409);
+    }
     if (!endQry($flag === 'A' ? 'Task Approved' : 'Task Rejected')) {
         apiResponse(false, "Unable to save the decision. Please try again.", null, 500);
     }
