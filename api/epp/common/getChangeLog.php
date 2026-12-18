@@ -106,7 +106,7 @@ function eppChgAccess(string $empCode, array $procs, ?string $taskGroup): void
            FROM BCS_USER_RIGHTS B
            JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
            JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
-          WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
+          WHERE TRIM(B.USER_CODE) = :p_emp_code AND NVL(B.STATUS, 'A') = 'A'
             AND (" . implode(' OR ', $likes) . ") AND ROWNUM = 1",
         $binds
     );

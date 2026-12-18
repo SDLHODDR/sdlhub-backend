@@ -39,7 +39,7 @@ function devIsAdmin(string $empCode): bool
 {
     return (bool)multiRec(
         "SELECT 1 FROM BCS_USER_RIGHTS
-          WHERE TRIM(USER_CODE) = :p_emp_code AND PROFILE_ID = 1 AND STATUS = 'A' AND ROWNUM = 1",
+          WHERE TRIM(USER_CODE) = :p_emp_code AND PROFILE_ID = 1 AND NVL(STATUS, 'A') = 'A' AND ROWNUM = 1",
         [':p_emp_code' => $empCode]
     );
 }

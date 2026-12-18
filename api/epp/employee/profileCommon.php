@@ -107,7 +107,7 @@ function eppProfUsers(string $id): array
     ], multiRec(
         "SELECT R.USER_CODE, U.EMP_CODE, NVL(GET_EMP_NAME(U.EMP_CODE), U.NAME) AS NAME
            FROM BCS_USER_RIGHTS R JOIN BCS_USERS U ON TRIM(R.USER_CODE) IN (TRIM(U.CODE), TRIM(U.EMP_CODE))
-          WHERE R.PROFILE_ID = :p_id AND R.STATUS = 'A' ORDER BY R.USER_CODE",
+          WHERE R.PROFILE_ID = :p_id AND NVL(R.STATUS, 'A') = 'A' ORDER BY R.USER_CODE",
         [':p_id' => $id]
     ) ?: []);
 }

@@ -44,7 +44,7 @@ const EPP_DE_NUM_FMT = "'TM9', 'NLS_NUMERIC_CHARACTERS=''.,'''";
            FROM BCS_USER_RIGHTS B
            JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
            JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
-          WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
+          WHERE TRIM(B.USER_CODE) = :p_emp_code AND NVL(B.STATUS, 'A') = 'A'
             AND LOWER(TRIM(F.PROC)) LIKE :p_proc AND ROWNUM = 1"
     );
     $emp = (string)$empCode;

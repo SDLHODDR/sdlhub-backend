@@ -66,7 +66,7 @@ $access = eppDashRows(
        FROM BCS_PROFILE_DASH A
        JOIN BCS_DASH_MASTER B ON B.ID = A.DASH_ID
       WHERE A.PROFILE_ID IN (SELECT PROFILE_ID FROM BCS_USER_RIGHTS
-                              WHERE TRIM(USER_CODE) = :p_emp_code AND STATUS = 'A')
+                              WHERE TRIM(USER_CODE) = :p_emp_code AND NVL(STATUS, 'A') = 'A')
         AND B.STATUS = 'A'",
     [':p_emp_code' => $empCode]
 );
