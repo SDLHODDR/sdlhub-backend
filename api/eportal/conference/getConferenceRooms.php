@@ -146,6 +146,9 @@ try {
             C.CHG_BY,
             C.DIVSN_ID,
 
+            -- a confirmed booking can be cancelled until it ends
+            CASE WHEN C.END_TIME <= SYSDATE THEN 'Y' ELSE 'N' END IS_OVER,
+
             INITCAP(E.FNAME || ' ' || E.LNAME) AS BOOK_BY_NAME
 
         FROM EPT_CONF_ROOM_TRAN C

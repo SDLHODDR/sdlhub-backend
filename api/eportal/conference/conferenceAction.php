@@ -39,6 +39,25 @@ if(!$action){
     apiResponse(false,"Missing action parameter");
 }
 
+/* Most attendees one booking can have: EPT_CONF_ROOM_TRAN.NOOF_ATTD is NUMBER(2). */
+const CONF_MAX_ATTENDEES = 99;
+
+/** Rolls back and answers with the reason; nothing of the request is saved. */
+function conferenceRefuse(string $message, int $httpCode = 400): void
+{
+    global $sql___func___con;
+    oci_rollback($sql___func___con);
+    apiResponse(false, $message, null, $httpCode);
+}
+
+/** Commits; when any statement failed, everything was rolled back and the user is told so. */
+function conferenceSave(): void
+{
+    if (!endQry()) {
+        apiResponse(false, "Unable to save the booking. Please try again.", null, 500);
+    }
+}
+
 /*
  * Booking fields for add / edit, checked before they reach the database.
  * Every value is sent as a bind variable, never put into the SQL text, so a quote
@@ -66,13 +85,18 @@ function conferenceBookingFields(array $input): array
         apiResponse(false, "Please enter a valid duration.", null, 400);
     }
 
+    $attendees = (int)($input['attendees'] ?? 0);
+    if ($attendees < 1 || $attendees > CONF_MAX_ATTENDEES) {
+        apiResponse(false, "No of Attendees must be between 1 and " . CONF_MAX_ATTENDEES . ".", null, 400);
+    }
+
     return [
         ':ason_date'  => $date,
         ':start_time' => $date . ' ' . $fromTime,
         ':book_time'  => (string)$totalMinutes,
         ':divsn_id'   => trim((string)($input['division'] ?? '')),
         ':remarks'    => $reason,
-        ':noof_attd'  => (string)(int)($input['attendees'] ?? 0),
+        ':noof_attd'  => (string)$attendees,
         ':room_facl1' => !empty($input['tea']) ? '1' : '0',
         ':room_facl2' => !empty($input['breakfast']) ? '1' : '0',
         ':room_facl3' => !empty($input['lunch']) ? '1' : '0',
@@ -161,7 +185,7 @@ if($action == "add_and_send"){
 
 }
 
-endQry();
+conferenceSave();
 
 /* ================= RESPONSE ================= */
 if($action == "add_and_send"){
@@ -181,7 +205,8 @@ if($bookingId === ''){
     apiResponse(false,"Booking ID required",null,400);
 }
 
-/* ================= FETCH BOOKING ================= */
+/* ================= FETCH BOOKING =================
+   FOR UPDATE: the employee and the admin cannot change the same booking at the same time. */
 
 $booking = singRec("
 SELECT
@@ -190,14 +215,24 @@ SELECT
     TO_CHAR(start_time,'dd-Mon-yyyy') MON,
     TO_CHAR(start_time,'hh24:mi') TM,
     book_time,
-    BOOK_BY_EMP
+    BOOK_BY_EMP,
+    CHG_BY,
+    CASE WHEN end_time <= SYSDATE THEN 'Y' ELSE 'N' END IS_OVER
 FROM ept_conf_room_tran
 WHERE id = :id
+FOR UPDATE
 ", [':id' => $bookingId]);
 
 if(!$booking){
-    forceRollback("Booking not found");
-    apiResponse(false,"Booking not found",null,404);
+    conferenceRefuse("Booking not found", 404);
+}
+
+/* ================= OWNER =================
+   Only the employee who made the booking may change, send, delete or cancel it
+   (the same rule as the booking popup, isOwner). */
+
+if(trim((string)$booking['CHG_BY']) !== trim((string)$empCode)){
+    conferenceRefuse("Only the person who made this booking can change it.", 403);
 }
 
 /* ================= WORKFLOW ================= */
@@ -205,8 +240,12 @@ if(!$booking){
 $workflow = new workflowEngine("conferenceWorkflow");
 
 if(!$workflow->can($booking['STATUS'],$action)){
-    forceRollback("Invalid action for current status");
-    apiResponse(false,"Invalid action for current status",null,400);
+    conferenceRefuse("This booking has changed. Please refresh the page and try again.", 409);
+}
+
+/* A confirmed booking can be cancelled only until it ends: after that the room was used. */
+if($action == "cancel" && $booking['STATUS'] === 'A' && $booking['IS_OVER'] === 'Y'){
+    conferenceRefuse("This booking is already over and cannot be cancelled.");
 }
 
 $nextStatus = $workflow->nextStatus($action);
@@ -217,7 +256,7 @@ if($action == "delete"){
 
 executeQry("UPDATE EPT_CONF_ROOM_TRAN SET STATUS = 'D' WHERE ID = :id", '', '', [':id' => $bookingId]);
 
-endQry();
+conferenceSave();
 apiResponse(true,"Booking deleted successfully");
 
 }
@@ -299,7 +338,7 @@ execQry([
 
 }
 
-endQry();
+conferenceSave();
 apiResponse(true,"Action completed successfully");
 
 }

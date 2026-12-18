@@ -1,6 +1,7 @@
 <?php
 
 require_once "lr_head.php";
+require_once "lr_rules.php";
 
 
 /* ============================================================
@@ -11,7 +12,8 @@ if (isset($data['ClValidate']) && $data['ClValidate'] == true) {
 
     try {
 
-        $empCode = trim($data['EMP_CODE'] ?? '');
+        // The logged-in employee (lr_head.php), not the code the browser sends.
+        $empCode = trim((string)$empCode);
         $frDt    = trim($data['fr_dt'] ?? '');
         $toDt    = trim($data['to_dt'] ?? '');
 
@@ -157,44 +159,9 @@ if (isset($data['ClValidate']) && $data['ClValidate'] == true) {
            Pending temporary leaves
            ======================================================== */
 
-        $clLeaves = singRec("
-            SELECT COUNT(*) AS CNT
-            FROM
-            (
-                SELECT ID
-                FROM EPT_BCS_EMP_LEAVES
-                WHERE EMP_CODE = '" . addslashes($empCode) . "'
-                  AND LVE_CODE = 'CL'
-                  AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE(
-                        '" . $monthEnd . "',
-                        'YYYY-MM-DD'
-                  )
-                  AND LVE_DATE_TO >= TO_DATE(
-                        '" . $monthStart . "',
-                        'YYYY-MM-DD'
-                  )
+        // Each CL request counts once (lr_rules.php), not once per approved day.
+        $clCount = lrClApplicationsInMonth($empCode, $frDt);
 
-                UNION ALL
-
-                SELECT ID
-                FROM EPT_BCS_EMP_LEAVES_TEMP
-                WHERE EMP_CODE = '" . addslashes($empCode) . "'
-                  AND LVE_CODE = 'CL'
-                  AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE(
-                        '" . $monthEnd . "',
-                        'YYYY-MM-DD'
-                  )
-                  AND LVE_DATE_TO >= TO_DATE(
-                        '" . $monthStart . "',
-                        'YYYY-MM-DD'
-                  )
-            )
-        ");
-
-
-        $clCount = (int)($clLeaves['CNT'] ?? 0);
 
 
         /* ========================================================
@@ -268,7 +235,7 @@ if (isset($data['OlValidate']) && $data['OlValidate'] == true) {
 
     try {
 
-        $empCode  = trim($data['EMP_CODE'] ?? '');
+        $empCode  = trim((string)$empCode);
         $attdDate = trim($data['attd_date'] ?? '');
 
 
@@ -287,21 +254,19 @@ if (isset($data['OlValidate']) && $data['OlValidate'] == true) {
         }
 
 
-        $holVal = singRec("
+        // Bind variables: addslashes() does not escape quotes for Oracle.
+        $holVal = DateTime::createFromFormat('!Y-m-d', $attdDate) ? singRec("
             SELECT *
             FROM EPT_BCS_HOLIDAYS
             WHERE HOL_TYPE = 'O'
-              AND HOL_DATE = TO_DATE(
-                    '" . addslashes($attdDate) . "',
-                    'YYYY-MM-DD'
-              )
+              AND HOL_DATE = TO_DATE(:p_dt, 'YYYY-MM-DD')
               AND HOL_GRP IN
               (
                   SELECT HOL_TBLNO
                   FROM EPT_BCS_EMPLOYEE
-                  WHERE EMP_CODE = '" . addslashes($empCode) . "'
+                  WHERE EMP_CODE = :p_emp
               )
-        ");
+        ", [':p_dt' => $attdDate, ':p_emp' => $empCode]) : [];
 
 
         if (!empty($holVal['HOL_GRP'])) {
