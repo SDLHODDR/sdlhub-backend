@@ -44,6 +44,55 @@ function confNotifyDecision(string $bookingId, bool $approved, string $remarks, 
     notifyDecision([$booking['BOOK_BY_EMP'], $senderCode], $approverCode, $approved ? 'CB_APPROVE' : 'CB_REJECT', $descr);
 }
 
+/*
+ * Why this booking cannot be confirmed in this room ('' = it can): the room must be active,
+ * large enough, and have no other confirmed booking that overlaps in time.
+ * Locks the room row until the transaction ends, so two bookings confirmed at the same
+ * moment for one room are checked one after the other. Call inside startQry() / endQry().
+ */
+function confRoomProblem(string $bookingId, string $roomId): string
+{
+    if (!ctype_digit($roomId)) {
+        return "Please select a Conference Room.";
+    }
+
+    $room = plainRec(singRec("
+        SELECT ID, ROOM_LABEL, ROOM_CAPACITY, STATUS
+          FROM EPT_CONF_ROOMS
+         WHERE ID = :room_id
+           FOR UPDATE", [':room_id' => $roomId]));
+    if (empty($room['ID']) || $room['STATUS'] !== 'A') {
+        return "This room is not available. Please select another room.";
+    }
+
+    $booking = singRec("SELECT NOOF_ATTD FROM EPT_CONF_ROOM_TRAN WHERE ID = :id", [':id' => $bookingId]);
+    if ((int)($booking['NOOF_ATTD'] ?? 0) > (int)$room['ROOM_CAPACITY']) {
+        return "{$room['ROOM_LABEL']} holds {$room['ROOM_CAPACITY']}, but the booking is for {$booking['NOOF_ATTD']} attendees.";
+    }
+
+    $clash = singRec("
+        SELECT * FROM (
+            SELECT B.BOOK_BY_EMP,
+                   TO_CHAR(B.START_TIME, 'HH24:MI') FROM_TIME,
+                   TO_CHAR(B.END_TIME, 'HH24:MI') TO_TIME
+              FROM EPT_CONF_ROOM_TRAN C
+              JOIN EPT_CONF_ROOM_TRAN B
+                ON B.ROOM_ID = :room_id
+               AND B.ID <> C.ID
+               AND B.STATUS = 'A'
+               AND B.START_TIME < C.END_TIME
+               AND B.END_TIME > C.START_TIME
+             WHERE C.ID = :id
+             ORDER BY B.START_TIME
+        ) WHERE ROWNUM = 1", [':room_id' => $roomId, ':id' => $bookingId]);
+    if (!empty($clash['FROM_TIME'])) {
+        return "{$room['ROOM_LABEL']} is already booked from {$clash['FROM_TIME']} to {$clash['TO_TIME']} by "
+            . trim(getEmpInfoByCode($clash['BOOK_BY_EMP'])) . ". Please select another room.";
+    }
+
+    return '';
+}
+
 /* ================= SESSION ================= */
 
 $empCode = $_SESSION['emp_code'] ?? '';
@@ -64,7 +113,16 @@ if($data['authForm']==true)
     // =========================
     $userTaskId = trim((string)($data['TASK_ID'] ?? ''));
     $bookingId  = trim((string)($data['ID'] ?? ''));
-    if (!in_array(($data['flag'] ?? ''), ['A', 'R'], true) || !ctype_digit($bookingId)
+
+    startQry();
+
+    // Locked until this request ends: the employee cannot cancel it, and another admin
+    // cannot decide it, in between (the task is checked after the lock).
+    $booking = ctype_digit($bookingId)
+        ? singRec("SELECT STATUS FROM EPT_CONF_ROOM_TRAN WHERE ID = :id FOR UPDATE", [':id' => $bookingId])
+        : [];
+
+    if (!in_array(($data['flag'] ?? ''), ['A', 'R'], true) || !ctype_digit($bookingId) || empty($booking['STATUS'])
         || empty($userTask = taskAuthCanAct($userTaskId, '357', (string)$empCode, $bookingId))) {
         echo json_encode(["status" => false, "message" => "This booking request is not pending with you."]);
         exit;
@@ -80,16 +138,28 @@ if($data['authForm']==true)
         exit;
     }
 
-    startQry();
-    
+    $isCancelled = in_array($booking['STATUS'], ['X', 'D'], true);
+
+    // =========================
+    // ROOM (checked before anything is written; a cancelled booking needs none)
+    // =========================
+    if ($data['flag'] === 'A' && !$isCancelled) {
+        $problem = confRoomProblem($bookingId, trim((string)($data['room_id'] ?? '')));
+        if ($problem !== '') {
+            oci_rollback($sql___func___con); // releases the locks
+            // field: the popup shows the message under the Room field
+            echo json_encode(["status" => false, "message" => $problem, "field" => "room"], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
+
     taskUpdate('C', $authRem, $data['TASK_ID']);
 
     // =========================
     // CANCELLED BOOKING: only its task is closed (as in the old ePortal), the booking
     // stays cancelled. Authorizing it must not make it confirmed again.
     // =========================
-    $booking = singRec("SELECT STATUS FROM EPT_CONF_ROOM_TRAN WHERE ID = :id", [':id' => $bookingId]);
-    if (in_array($booking['STATUS'] ?? '', ['X', 'D'], true)) {
+    if ($isCancelled) {
         $closed = endQry('Task Closed');
         echo json_encode([
             "status" => (bool)$closed,

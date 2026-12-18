@@ -1,6 +1,7 @@
 <?php
 
 require_once "lr_head.php";
+require_once "lr_rules.php";
 
 if (!isset($data['saveLrData']) || $data['saveLrData'] !== true) {
     apiResponse(false, "Invalid request.", null, 400);
@@ -15,7 +16,9 @@ try {
        1. BASIC VALIDATION
        ========================================================= */
 
-    $empCode = trim($data['EMP_CODE'] ?? '');
+    // Always the logged-in employee (lr_head.php), never the code the browser sends,
+    // so nobody can apply for leave in another employee's name.
+    $empCode = trim((string)$empCode);
     $lveCode = trim($data['LVE_CODE'] ?? '');
     $fromDate = trim($data['LVE_DATE_FR'] ?? '');
     $toDate = trim($data['LVE_DATE_TO'] ?? '');
@@ -170,6 +173,20 @@ try {
         exit;
     }
 
+    if (!in_array($leaveStarts, ['B', 'M'], true) || !in_array($leaveEnds, ['M', 'E'], true)) {
+        endQry();
+        apiResponse(false, "Invalid leave start or end.", null, 200);
+        exit;
+    }
+
+    // Days are worked out here as the form does, not taken from the browser.
+    $noDays = lrLeaveDays($fromDate, $toDate, $leaveStarts, $leaveEnds);
+    if ($noDays <= 0) {
+        endQry();
+        apiResponse(false, "Invalid number of leave days.", null, 200);
+        exit;
+    }
+
 
     /* =========================================================
        3. GET MANAGER
@@ -292,73 +309,34 @@ try {
 
     if ($lveCode === 'CL') {
 
-        $monthStart = $fromObj->format('Y-m-01');
-        $monthEnd = $fromObj->format('Y-m-t');
-
-        $clSql = "
-            SELECT COUNT(*) AS CL_COUNT
-            FROM (
-                SELECT LVE_DATE_FR
-                FROM EPT_BCS_EMP_LEAVES
-                WHERE EMP_CODE = :emp_code
-                  AND LVE_CODE = 'CL'
-                  AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE(:month_end, 'YYYY-MM-DD')
-                  AND LVE_DATE_TO >= TO_DATE(:month_start, 'YYYY-MM-DD')
-
-                UNION ALL
-
-                SELECT LVE_DATE_FR
-                FROM EPT_BCS_EMP_LEAVES_TEMP
-                WHERE EMP_CODE = :emp_code
-                  AND LVE_CODE = 'CL'
-                  AND STATUS NOT IN ('X', 'R')
-                  AND LVE_DATE_FR <= TO_DATE(:month_end, 'YYYY-MM-DD')
-                  AND LVE_DATE_TO >= TO_DATE(:month_start, 'YYYY-MM-DD')
-            )
-        ";
-
-        $clResult = singRec($clSql, [
-            ':emp_code'    => (string)$empCode,
-            ':month_start' => $monthStart,
-            ':month_end'   => $monthEnd,
-        ]);
-
-        $clCount = (int)($clResult['CL_COUNT'] ?? 0);
-
-        if ($clCount >= 3) {
-
+        if ($noDays > LR_CL_MAX_DAYS) {
             endQry();
-
-            apiResponse(
-                false,
-                "CL can not be taken more than thrice in a month and CL can not be more than 2 days!",
-                [
-                    "validation" => "CL_MONTHLY_LIMIT",
-                    "cl_count" => $clCount
-                ],
-                200
-            );
+            apiResponse(false, "CL can not be taken for more than 2 days!",
+                ["validation" => "CL_MAX_DAYS", "no_days" => $noDays], 200);
             exit;
         }
 
-        /*
-           CL cannot be more than 2 days.
-        */
-
-        if ((float)$noDays > 2) {
-
+        // Each CL request counts once (lr_rules.php), not once per approved day.
+        $clCount = lrClApplicationsInMonth($empCode, $fromDate);
+        if ($clCount >= LR_CL_MAX_PER_MONTH) {
             endQry();
+            apiResponse(false, "CL can not be taken more than thrice in a month!",
+                ["validation" => "CL_MONTHLY_LIMIT", "cl_count" => $clCount], 200);
+            exit;
+        }
+    }
 
-            apiResponse(
-                false,
-                "CL can not be taken for more than 2 days!",
-                [
-                    "validation" => "CL_MAX_DAYS",
-                    "no_days" => $noDays
-                ],
-                200
-            );
+    /* Balance: the balance on the first leave day, less requests still pending,
+       must cover the days (LWP needs no balance). */
+    if (!in_array($lveCode, LR_RULE_NO_BALANCE_TYPES, true)) {
+        $available = lrAvailableBalance($empCode, $lveCode, $fromDate);
+        if ($available === null || $available < $noDays) {
+            endQry();
+            apiResponse(false, $available === null
+                ? "No $lveCode balance is available for these dates."
+                : "Insufficient leave balance: " . rtrim(rtrim(number_format(max(0, $available), 1, '.', ''), '0'), '.')
+                    . " day(s) of $lveCode available.",
+                ["validation" => "BALANCE"], 200);
             exit;
         }
     }
@@ -495,6 +473,13 @@ try {
         $Manager
     );
 
+    if (empty($task_id)) {
+        forceRollback('lr_save task');
+        endQry();
+        apiResponse(false, "Unable to send the leave request to your reporting manager.", null, 200);
+        exit;
+    }
+
 
     /* =========================================================
        13. EMAIL
@@ -557,7 +542,11 @@ try {
        14. COMMIT / COMPLETE TRANSACTION
        ========================================================= */
 
-    endQry();
+    // Nothing is kept unless every statement succeeded.
+    if (!endQry()) {
+        apiResponse(false, "Unable to save leave request.", null, 200);
+        exit;
+    }
 
 
     /* =========================================================
