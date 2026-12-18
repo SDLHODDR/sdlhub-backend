@@ -13,16 +13,15 @@
  *               (LWP has no balance);
  *   retro     - applied on or after the first leave day;
  *   coverage  - a teammate (same REPORT_TO) is on approved leave on any of the dates.
- * Each is returned with blocksBulk: balance always stops a bulk approval, retro stops it
- * except for sick leave (normally applied for afterwards), coverage is only a warning.
+ * Each is returned with blocksBulk: balance stops a bulk approval; retro (applied late)
+ * and coverage are only warnings. Applying on or after the day is normal for unplanned
+ * leave, and blocking it kept most pending requests out of the bulk approval.
  * Notice given (working days) and teammates' pending requests are shown, not flagged.
  */
 
 const LR_LEAVE_TASK_ID = 109;
 // Leave types with no balance to check.
 const LR_NO_BALANCE_TYPES = ['LWP'];
-// Leave types that may be applied for on or after the leave date and still approved in bulk.
-const LR_LATE_OK_TYPES = ['SL'];
 
 /**
  * The authorizer's open leave tasks, by request ID: [TRAN_CODE => user task ID].
@@ -216,7 +215,7 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
             ];
         }
         if ($retroactive) {
-            $exceptions[] = ['type' => 'retro', 'blocksBulk' => !in_array($type, LR_LATE_OK_TYPES, true), 'text' => 'Applied on ' . date('d M', strtotime($req['APPLIED_ISO'])) . ', on or after the leave date'];
+            $exceptions[] = ['type' => 'retro', 'blocksBulk' => false, 'text' => 'Applied on ' . date('d M', strtotime($req['APPLIED_ISO'])) . ', on or after the leave date'];
         }
         if ($onLeaveCount > 0) {
             $exceptions[] = [
@@ -437,33 +436,70 @@ function lrRejectRequest(array $leave, string $taskId, ?string $remarks, string 
 }
 
 /**
+ * The request's EPT_BCS_EMP_LEAVES_TEMP row, locked until the caller's endQry(), so
+ * the HOD and an admin cannot decide the same request at the same time.
+ * Empty when it does not exist.
+ */
+function lrLockRequest(string $requestId): array
+{
+    $row = singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id FOR UPDATE", [':id' => $requestId]);
+    return $row ? plainRec($row) : [];
+}
+
+/**
+ * Days per leave date: 1, or 0.5 on the first day of a leave starting in the middle of
+ * the day and on the last day of one ending in the middle. When that does not add up to
+ * the request's TOTAL_DAYS (older requests), the old split is used: full days, then a
+ * half day at the end.
+ */
+function lrDaySplit(array $dates, array $leave): array
+{
+    $last = count($dates) - 1;
+    $split = [];
+    foreach ($dates as $i => $date) {
+        $half = ($i === 0 && $leave['LVE_START_ON'] === 'M') || ($i === $last && $leave['LVE_END_ON'] === 'M');
+        $split[] = $half ? 0.5 : 1.0;
+    }
+    $total = (float)$leave['TOTAL_DAYS'];
+    if (abs(array_sum($split) - $total) < 0.001) return $split;
+
+    $split = [];
+    foreach ($dates as $date) {
+        $no = $total > 0.5 ? 1.0 : 0.5;
+        $total -= $no;
+        $split[] = $no;
+    }
+    return $split;
+}
+
+/**
  * Approves a pending request: one EPT_bcs_emp_leaves row per day (stopping at a day
  * that already has leave), the balance updated, the task closed, the mail queued
  * and the employee told in the header notifications.
- * $leaveEmpCode is the request's employee (what lr_auth.php received as EMP_CODE).
+ * $approverCode is the HOD (or admin) approving; it is saved as the approver.
  * Returns true when every step succeeded.
  * Dates are bound as the same text the old SQL put in quotes, so Oracle converts them
  * exactly as before.
  */
-function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string $leaveEmpCode): bool
+function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string $approverCode): bool
 {
     $ok = true;
 
-    $consume_days = $leave['TOTAL_DAYS'];
+    $leaveEmpCode = trim((string)$leave['EMP_CODE']);
     $dateArr = getbtwn_twodate($leave['LVE_DATE_FR'], $leave['LVE_DATE_TO']);
+    $daySplit = lrDaySplit($dateArr, $leave);
     $lvdate = null;
     $balanceKey = [
         ':emp_code' => trim((string)$leave['EMP_CODE']),
         ':lve_code' => trim((string)$leave['LVE_CODE']),
     ];
 
-    foreach ($dateArr as $lvdate) {
+    foreach ($dateArr as $dayIndex => $lvdate) {
         $already_lv = singRec("SELECT ID FROM EPT_BCS_EMP_LEAVES WHERE LVE_DATE_FR = :lv_date AND LVE_DATE_TO = :lv_date AND EMP_CODE = :emp_code",
             [':lv_date' => $lvdate, ':emp_code' => $leaveEmpCode]);
 
         if (($already_lv['ID'] ?? '') == '') {
-            $no_days = (($consume_days > 0.5) ? 1 : 0.5);
-            $consume_days = $consume_days - $no_days;
+            $no_days = $daySplit[$dayIndex];
 
             $prd = singRec("SELECT CODE FROM EPT_BCS_PERIOD WHERE :lv_date BETWEEN FR_DATE AND TO_DATE", [':lv_date' => $lvdate]);
 
@@ -478,7 +514,7 @@ function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string
                 ':emp_code'     => (string)$leave['EMP_CODE'],
                 ':lv_date'      => $lvdate,
                 ':lve_code'     => trim((string)$leave['LVE_CODE']),
-                ':aprv_emp'     => $leaveEmpCode,
+                ':aprv_emp'     => $approverCode,
                 ':no_days'      => (string)$no_days,
                 ':prd_code'     => (string)($prd['CODE'] ?? ''),
                 ':reason'       => (string)$leave['REASON'],
@@ -512,7 +548,6 @@ function lrApproveRequest(array $leave, string $taskId, ?string $remarks, string
 
     lrExec($ok, "UPDATE EPT_BCS_EMP_LEAVES_TEMP SET STATUS = 'A' WHERE ID = :id", '', [':id' => (string)$leave['ID']]);
 
-    $approverCode = (string)($_SESSION['emp_code'] ?? '');
     lrMailDecision($ok, $leave, 'APPROVED', $approverCode, (string)$leave['EMP_CODE']);
     lrNotifyDecision($ok, $leave, true, $approverCode, $remarks);
 

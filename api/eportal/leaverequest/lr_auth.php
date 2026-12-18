@@ -1,7 +1,8 @@
 <?php
 /*
  * Approve (flag A) or reject (flag R) one leave request from the Leaves Authorization popup.
- * POST { authForm: true, flag, ID (request), TASK_ID (user task), EMP_CODE, AUTH_REMARKS }.
+ * POST { authForm: true, flag, ID (request), TASK_ID (user task), AUTH_REMARKS }.
+ * The employee is taken from the request itself, never from the browser.
  * The steps themselves are in lr_auth_common.php (shared with lr_auth_bulk.php).
  */
 
@@ -27,8 +28,11 @@ if ($data['authForm'] == true)
 
     startQry();
 
-    $get_temp_leave = plainRec(singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$requestId]));
+    // Locked, so the HOD and an admin cannot decide it at the same time.
+    $get_temp_leave = lrLockRequest($requestId);
     if (empty($get_temp_leave['ID']) || $get_temp_leave['STATUS'] !== 'T') {
+        forceRollback('lr_auth not pending');
+        endQry();
         apiResponse(false, "This leave request is no longer pending.", null, 409);
     }
 
@@ -40,6 +44,8 @@ if ($data['authForm'] == true)
     {
         // The employee is told why the leave was rejected.
         if (trim((string)$remarks) === '') {
+            forceRollback('lr_auth no remark');
+            endQry();
             apiResponse(false, "Enter the reason for rejection.", null, 422);
         }
         $ok = lrRejectRequest($get_temp_leave, $taskId, $remarks, $empCode);
@@ -48,12 +54,14 @@ if ($data['authForm'] == true)
         apiResponse($ok, $ok ? "Record Rejected successfully" : "Unable to reject the leave request.");
 
     } else if ($data['flag'] == 'A') {
-        $leaveEmpCode = trim((string)($data['EMP_CODE'] ?? '')) ?: $get_temp_leave['EMP_CODE'];
-        $ok = lrApproveRequest($get_temp_leave, $taskId, $remarks, $leaveEmpCode);
+        $ok = lrApproveRequest($get_temp_leave, $taskId, $remarks, (string)$empCode);
         if (!$ok) forceRollback('lr_auth approve failed');
         endQry();
         apiResponse($ok, $ok ? "Record Authroized successfully" : "Unable to approve the leave request.");
     }
+    forceRollback('lr_auth flag');
+    endQry();
+    apiResponse(false, "Choose approve or reject.", null, 422);
 }
 
 ob_end_flush();

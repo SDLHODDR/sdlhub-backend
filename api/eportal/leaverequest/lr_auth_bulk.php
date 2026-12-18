@@ -7,9 +7,8 @@
  * Each request is checked and saved on its own (its own transaction), so one that
  * fails or is skipped does not affect the others:
  *  - it must be pending with the logged-in user (as on the page);
- *  - Approve skips a request without enough balance or applied late (sick leave may be
- *    late); those are approved one by one from the popup. A teammate on leave is only a
- *    warning. Reject needs a remark, which is sent to the employee.
+ *  - Approve skips a request without enough balance; it is approved one by one from the
+ *    popup. Applied late or a teammate on leave is only a warning. Reject needs a remark, which is sent to the employee.
  *  - A request that was already decided but whose task is still open (a stale task) only
  *    has its task closed with the remark; the leave and balance are not touched.
  * Response data: { done: [ids], closed: [ids], skipped: [{ id, name, reason }] }.
@@ -94,16 +93,19 @@ try {
         }
 
         startQry();
-        $leave = plainRec(singRec("SELECT * FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id", [':id' => (string)$id]));
+        // Locked, so the HOD and an admin cannot decide it at the same time.
+        $leave = lrLockRequest((string)$id);
         if (empty($leave['ID']) || $leave['STATUS'] !== 'T') {
+            forceRollback('lr_auth_bulk not pending ' . $id);
+            endQry(); // ends the transaction and releases the lock
             $skipped[] = ['id' => $id, 'name' => $item['name'], 'reason' => 'No longer pending'];
             continue;
         }
         $ok = $action === 'A'
-            ? lrApproveRequest($leave, $openTasks[$id], $remarks !== '' ? $remarks : null, $leave['EMP_CODE'])
+            ? lrApproveRequest($leave, $openTasks[$id], $remarks !== '' ? $remarks : null, (string)$empCode)
             : lrRejectRequest($leave, $openTasks[$id], $remarks, $empCode);
         if (!$ok) forceRollback('lr_auth_bulk ' . $action . ' ' . $id);
-        endQry();
+        $ok = endQry() && $ok;
 
         if ($ok) {
             $done[] = $id;
