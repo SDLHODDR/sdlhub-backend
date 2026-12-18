@@ -180,7 +180,7 @@ function gpApproveRequest(array $gpass, string $taskId, ?string $remarks, string
 
 /**
  * Marks the post meeting remarks of a review task (21) as read: closes the task with the
- * reader as AUTH_BY and mails the employee. Must run inside startQry() / endQry().
+ * reader as AUTH_BY, mails the employee and adds a bell notification (OD_READ). Must run inside startQry() / endQry().
  * $task = EPT_USER_TASKS row (ID, TRAN_CODE). Used by gp_svauth.php and gp_review_read_bulk.php.
  */
 function gpMarkReviewRead(array $task, string $empCode): void
@@ -204,5 +204,24 @@ function gpMarkReviewRead(array $task, string $empCode): void
             'Outdoor Duty',
             $empCode
         );
+
+        // Header bell notification as well (not only the mail): the employee can now close
+        // the post meeting remarks task. Shown in parts by parseOutdoorDutyRead() in the
+        // frontend's notificationText.js: keep the wording here and there the same.
+        $plain = static fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $time = strtotime($plain($gpass['GPASS_DATE']));
+        $employee = trim((string)$gpass['EMP_CODE']);
+        if ($employee !== '' && $employee !== trim($empCode)) {
+            executeQry("
+                INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
+                VALUES (NULL, :emp_code, SYSDATE, 'OD_READ', :descr, NULL)", '', '', [
+                ':emp_code' => $employee,
+                ':descr'    => mb_strcut('Outdoor Duty remarks read: ' . $plain(getEmpInfoByCode($empCode))
+                    . ' has read your Post Meeting Remarks for the Outdoor Duty dated '
+                    . ($time ? date('d-M-Y', $time) : $plain($gpass['GPASS_DATE']))
+                    . ' (' . $plain(masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE']))) . ').'
+                    . ' You can now close the task from the Outdoor Duty page.', 0, 4000, 'UTF-8'),
+            ]);
+        }
     }
 }
