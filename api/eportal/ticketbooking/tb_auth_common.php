@@ -31,10 +31,27 @@ function tbOpenAuthTask(string $taskId, string $empCode): array
  * Approves ("A") or rejects ("R") one ticket request from its open task. Must run inside
  * startQry() / endQry(): closes the task, on approval opens the travel desk task (347),
  * sets the request status and tells the employees in the header notifications.
+ * The task and the request are locked first and must still be open / pending (T): a
+ * double click, two authorisers or a cancel at the same moment cannot decide it twice
+ * (an approval twice would give the travel desk two booking tasks). Returns null when
+ * done, else the reason it was not decided (nothing written).
  */
-function tbDecide(array $userTask, string $flag, ?string $remarks, string $empCode): void
+function tbDecide(array $userTask, string $flag, ?string $remarks, string $empCode): ?string
 {
     $ticketId = (string)$userTask['TRAN_CODE'];
+
+    $task = plainRec(singRec("SELECT STATUS FROM EPT_USER_TASKS WHERE ID = :id FOR UPDATE", [':id' => (string)$userTask['ID']]));
+    if (trim((string)($task['STATUS'] ?? '')) !== 'O') {
+        return 'Already decided by someone else';
+    }
+    $request = plainRec(singRec("SELECT STATUS FROM EPT_BCS_TRVLTKT_REQUEST WHERE ID = :id FOR UPDATE", [':id' => $ticketId]));
+    if (empty($request)) {
+        return 'Ticket request not found';
+    }
+    if (trim((string)$request['STATUS']) !== 'T') {
+        $names = ['N' => 'saved, not sent', 'A' => 'already approved', 'R' => 'already rejected', 'X' => 'cancelled'];
+        return 'The request is ' . ($names[trim((string)$request['STATUS'])] ?? 'not pending');
+    }
 
     taskUpdate('C', $remarks, $userTask['ID']);
 
@@ -64,6 +81,7 @@ function tbDecide(array $userTask, string $flag, ?string $remarks, string $empCo
         [':status' => $flag, ':auth_by' => $empCode, ':id' => $ticketId]);
 
     tbNotifyDecision($ticketId, $flag === 'A', $remarks, $empCode);
+    return null;
 }
 
 /**

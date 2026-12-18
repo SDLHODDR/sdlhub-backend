@@ -53,6 +53,33 @@ function tbFormBinds(array $data): array
     ];
 }
 
+/*
+ * Closes the open travel desk task (347) of a cancelled request that was not booked.
+ * EPT_BCS_USER_TASKS is EPPLIVE.BCS_USER_TASKS, which the ePortal login may insert into
+ * but not update, so this uses the EPP connection, after the cancellation is committed.
+ * Returns false (and logs) when it could not be closed.
+ */
+function tbCloseTravelDeskTask(string $ticketId): bool
+{
+    try {
+        $epp = db_epplive();
+        if (!$epp) throw new RuntimeException('EPP database connection failed.');
+        $st = oci_parse($epp, "UPDATE BCS_USER_TASKS
+                                  SET STATUS = 'C', REMARKS = 'Auto Closed , Cancelled Ticket', CHG_ON = SYSDATE
+                                WHERE TASK_ID = '347' AND TRAN_CODE = :id AND STATUS = 'O'");
+        oci_bind_by_name($st, ':id', $ticketId);
+        if (!@oci_execute($st, OCI_NO_AUTO_COMMIT) || !oci_commit($epp)) {
+            $e = oci_error($st) ?: oci_error($epp);
+            @oci_rollback($epp);
+            throw new RuntimeException((string)($e['message'] ?? 'Update failed.'));
+        }
+        return true;
+    } catch (Throwable $e) {
+        logOracleError(['message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()], 'tb_save.php closeTicket 347');
+        return false;
+    }
+}
+
 // Same departure and arrival time is never a valid journey
 if (($data['saveTbrData'] ?? false) || ($data['editTbrData'] ?? false)) {
     if (!empty($data['TTNT_DEPR_TIME']) && $data['TTNT_DEPR_TIME'] === ($data['TTNT_ARVL_TIME'] ?? null)) {
@@ -92,7 +119,7 @@ if (($data['saveTbrData'] ?? false) || ($data['editTbrData'] ?? false)) {
     }
 }
 
-$ticketId = trim((string)($data['ID'] ?? ''));
+$ticketId = trim((string)($data['ID'] ?? $data['id'] ?? ''));
 if ($ticketId !== '' && !ctype_digit($ticketId)) {
     apiResponse(false, "Invalid ticket request.", null, 400);
 }
@@ -168,6 +195,20 @@ else if (!empty($data['editTbrData'])) {
 
     startQry();
 
+    // Only the requester, and only while nobody is deciding it (saved or rejected).
+    tbLockOwnRequest($ticketId, (string)$empCode, ['N', 'R'], 'edit');
+
+    $binds = tbFormBinds($data);
+    if ($binds[':trvl_emp'] === 'E') {
+        $other = singRec("SELECT ID FROM EPT_BCS_TRVLTKT_REQUEST
+                           WHERE EMP_CODE = :emp_code AND TRVL_DATE = TO_DATE(:trvl_date, 'dd-Mon-yyyy') AND ID <> :id",
+            [':emp_code' => $binds[':emp_code'], ':trvl_date' => $binds[':trvl_date'], ':id' => $ticketId]);
+        if (!empty($other['ID'])) {
+            endQry();
+            apiResponse(false, "Ticket Booking for this date " . $binds[':trvl_date'] . " already exists.", null, 409);
+        }
+    }
+
     executeQry("
         UPDATE EPT_BCS_TRVLTKT_REQUEST
            SET SITE_CODE = :site_code,
@@ -185,12 +226,19 @@ else if (!empty($data['editTbrData'])) {
                TTNT_ARVL_TIME = TO_DATE(:arrive_at, 'dd-Mon-yyyy hh24:mi'),
                REMARKS = :remarks,
                STATUS = 'N'
-         WHERE ID = :id", '', '', tbFormBinds($data) + [':id' => $ticketId]);
+         WHERE ID = :id", '', '', $binds + [':id' => $ticketId]);
+
+    // Save and Send for Authorization from the edit form.
+    $withAuth = !empty($data['withAuth']) && $data['withAuth'] !== 'false';
+    if ($withAuth && !tbSendForAuth(tbRequest($ticketId), (string)$empCode)) {
+        endQry();
+        apiResponse(false, "Failed to send the ticket booking for authorization", null, 500);
+    }
 
     if (!endQry()) {
         apiResponse(false, "Failed to update ticket booking", null, 500);
     }
-    apiResponse(true, "Ticking booking updated successfully");
+    apiResponse(true, $withAuth ? "Request sent for Authorization" : "Ticket booking updated successfully");
 }
 else if (!empty($data['closeTicket'])) {
     if ($ticketId === '') {
@@ -198,7 +246,12 @@ else if (!empty($data['closeTicket'])) {
     }
 
     startQry();
-    executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'X' WHERE ID = :id", '', '', [':id' => $ticketId]);
+
+    // Only the requester, and only an approved request (the screen offers cancel only then).
+    tbLockOwnRequest($ticketId, (string)$empCode, ['A'], 'cancel');
+
+    executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'X', CHG_ON = SYSDATE, CHG_BY = :chg_by WHERE ID = :id", '', '',
+        [':id' => $ticketId, ':chg_by' => (string)$empCode]);
 
     $tickdets = plainRec(singRec("
         SELECT a.*, " . masterDataLabelSql(MASTER_TRAVEL_MODE, 'a.TRVL_MODE') . " TRVLMODE,
@@ -207,7 +260,8 @@ else if (!empty($data['closeTicket'])) {
           FROM EPT_BCS_TRVLTKT_REQUEST a
          WHERE a.ID = :id", [':id' => $ticketId]));
 
-    if (($tickdets['TRVL_TKT_ID'] ?? '') != '') {
+    $booked = ($tickdets['TRVL_TKT_ID'] ?? '') != '';
+    if ($booked) {
         // Ticket already issued: the travel desk gets a cancellation task (347).
         $t2 = plainRec(singRec("SELECT * FROM EPT_BCS_USER_TASKS WHERE TASK_ID = '347' AND TRAN_CODE = :id", [':id' => $ticketId]));
         executeQry("
@@ -223,8 +277,9 @@ else if (!empty($data['closeTicket'])) {
             ':grp_desc'     => (string)($t2['TASK_GRP_DESC'] ?? ''),
         ]);
     } else {
-        executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'C', REMARKS = 'Auto Closed , Cancelled Ticket' WHERE TRAN_CODE = :id AND TASK_ID = 346",
-            '', '', [':id' => $ticketId]);
+        // Only a task still open: a closed one keeps the authoriser's remark.
+        executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'C', REMARKS = 'Auto Closed , Cancelled Ticket'
+                     WHERE TRAN_CODE = :id AND TASK_ID = 346 AND STATUS = 'O'", '', '', [':id' => $ticketId]);
     }
 
     if (!empty($tickdets['EMP_CODE'])) {
@@ -261,6 +316,11 @@ else if (!empty($data['closeTicket'])) {
 
     if (!endQry("Ticket has been cancelled!")) {
         apiResponse(false, "Unable to cancel the ticket.", null, 500);
+    }
+
+    // Not booked yet: the travel desk must not book it, so its booking task (347) is closed.
+    if (!$booked && !tbCloseTravelDeskTask($ticketId)) {
+        apiResponse(true, "Ticket cancelled. The travel desk task could not be closed; please tell the travel desk.");
     }
     apiResponse(true, "Ticket cancelled successfully");
 }
