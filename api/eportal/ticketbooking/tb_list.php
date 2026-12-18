@@ -83,16 +83,20 @@ if (!empty($TbrDetails)) {
         $closeTicket = in_array($tb['STATUS'], ['A','R','T']) ? "Close" : "-";
 
         $authRemarks = "";
-        if ($tb['STATUS'] == "R") {
-            // Latest remark. ROWNUM, not FETCH FIRST: the database is Oracle 11g.
+        if (in_array($tb['STATUS'], ['A', 'R', 'X'], true)) {
+            // The authoriser's remark (approval or rejection): the request's latest ticket
+            // approval task (346). Other modules' tasks use the same TRAN_CODE numbers.
+            // ROWNUM, not FETCH FIRST: the database is Oracle 11g.
             $remarksRow = plainRec(singRec("
                 SELECT REMARKS FROM (
                     SELECT REMARKS FROM EPT_USER_TASKS
-                    WHERE TRAN_CODE = :tran_code
+                    WHERE TASK_ID = '346' AND TRAN_CODE = :tran_code AND STATUS = 'C'
                     ORDER BY ID DESC
                 ) WHERE ROWNUM = 1
             ", [':tran_code' => (string)$tb['ID']]));
-            $authRemarks = $remarksRow["REMARKS"] ?? "";
+            $authRemarks = trim((string)($remarksRow["REMARKS"] ?? ""));
+            // Written by ePortal itself when a pending request is cancelled, not by an authoriser.
+            if ($authRemarks === 'Auto Closed , Cancelled Ticket') $authRemarks = "";
         }
 
         $result[] = [

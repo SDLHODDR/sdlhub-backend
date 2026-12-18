@@ -44,7 +44,7 @@ function eppMasterTables(string $kind, string $empCode): array
            FROM {$cfg['access']} A
            JOIN {$cfg['setup']} B ON B.TAB_NAME = A.TAB_NAME
           WHERE A.PROFILE_ID IN (SELECT PROFILE_ID FROM BCS_USER_RIGHTS
-                                  WHERE TRIM(USER_CODE) = :p_emp_code AND STATUS = 'A')
+                                  WHERE TRIM(USER_CODE) = :p_emp_code AND NVL(STATUS, 'A') = 'A')
           ORDER BY B.TITLE",
         [':p_emp_code' => $empCode]
     );

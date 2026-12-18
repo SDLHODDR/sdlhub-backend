@@ -68,7 +68,8 @@ JOIN bcs_submenu f
    AND f.mnu_id = e.id
 
 WHERE TRIM(b.user_code) = :empCode
-AND b.status = 'A'
+-- An empty status counts as active, as in the old EPP (many rights rows have none).
+AND NVL(b.status, 'A') = 'A'
 AND c.status = 'A'
 AND d.status = 'A'
 AND e.status = 'A'

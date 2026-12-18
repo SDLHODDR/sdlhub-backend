@@ -21,7 +21,7 @@ function eppApAccess(string $empCode): void
            FROM BCS_USER_RIGHTS B
            JOIN BCS_PROFILE_MENU C ON C.PROFILE_ID = B.PROFILE_ID AND C.STATUS = 'A'
            JOIN BCS_SUBMENU F ON F.ID = C.SUB_MENU_ID AND F.STATUS = 'A'
-          WHERE TRIM(B.USER_CODE) = :p_emp_code AND B.STATUS = 'A'
+          WHERE TRIM(B.USER_CODE) = :p_emp_code AND NVL(B.STATUS, 'A') = 'A'
             AND (LOWER(TRIM(F.PROC)) LIKE 'acct_period.php%' OR LOWER(TRIM(F.PROC)) LIKE 'edit_acct_period.php%')
             AND ROWNUM = 1",
         [':p_emp_code' => $empCode]

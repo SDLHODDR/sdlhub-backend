@@ -188,7 +188,7 @@ function eppTaskHasProfile(string $taskTypeId, string $empCode): bool
 {
     return !empty(multiRec(
         "SELECT 1 AS OK FROM BCS_PROFILE_TASK PT
-           JOIN BCS_USER_RIGHTS UR ON UR.PROFILE_ID = PT.PROFILE_ID AND UR.STATUS = 'A'
+           JOIN BCS_USER_RIGHTS UR ON UR.PROFILE_ID = PT.PROFILE_ID AND NVL(UR.STATUS, 'A') = 'A'
           WHERE PT.TASK_ID = :p_tid AND TRIM(UR.USER_CODE) = :p_user AND ROWNUM = 1",
         [':p_tid' => $taskTypeId, ':p_user' => $empCode]
     ));
