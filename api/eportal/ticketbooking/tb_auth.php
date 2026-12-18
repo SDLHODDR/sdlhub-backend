@@ -12,10 +12,8 @@ if (!ctype_digit($ticketId)) {
 if (!empty($data['sendAuth'])) {
     startQry();
 
-    $ticket = tbRequest($ticketId);
-    if (!$ticket) {
-        apiResponse(false, "Ticket request not found.", null, 404);
-    }
+    // Only the requester, and only a saved request (one already sent has its task).
+    $ticket = tbLockOwnRequest($ticketId, (string)$empCode, ['N'], 'send');
 
     $taskId = tbSendForAuth($ticket, (string)$empCode);
 
@@ -28,11 +26,23 @@ if (!empty($data['sendAuth'])) {
 else if (!empty($data['resendAuth'])) {
     startQry();
 
-    executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'O', AUTH_ON = SYSDATE WHERE TASK_ID = '346' AND TRAN_CODE = :id", '', '',
-        [':id' => $ticketId]);
-    executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'T' WHERE ID = :id", '', '', [':id' => $ticketId]);
+    // Only the requester, and only a rejected request.
+    $ticket = tbLockOwnRequest($ticketId, (string)$empCode, ['R'], 'resend');
 
-    if (!endQry()) {
+    // Reopen the request's latest approval task, with a new 2-day deadline; when it has
+    // none (very old data) open a new one.
+    $last = plainRec(singRec("SELECT MAX(ID) ID FROM EPT_USER_TASKS WHERE TASK_ID = '346' AND TRAN_CODE = :id", [':id' => $ticketId]));
+    if (!empty($last['ID'])) {
+        executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'O', AUTH_ON = SYSDATE, EXPIRE_ON = SYSDATE + 2, CHG_ON = SYSDATE
+                     WHERE ID = :task_id", '', '', [':task_id' => (string)$last['ID']]);
+        executeQry("UPDATE EPT_BCS_TRVLTKT_REQUEST SET STATUS = 'T' WHERE ID = :id", '', '', [':id' => $ticketId]);
+        $ok = endQry();
+    } else {
+        $ok = tbSendForAuth($ticket, (string)$empCode) && endQry();
+    }
+
+    if (!$ok) {
+        endQry();
         apiResponse(false, "Unable to resend the request for authorization.", null, 500);
     }
     apiResponse(true, "Request resent for Authorization successfully");

@@ -53,7 +53,12 @@ try {
         }
 
         startQry();
-        tbDecide($userTask, $action, $remarks !== '' ? $remarks : null, (string)$empCode);
+        $problem = tbDecide($userTask, $action, $remarks !== '' ? $remarks : null, (string)$empCode);
+        if ($problem !== null) {
+            endQry();
+            $skipped[] = ['id' => $taskId, 'reason' => $problem];
+            continue;
+        }
         if (endQry()) {
             $done[] = $taskId;
         } else {
