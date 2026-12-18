@@ -12,7 +12,7 @@ require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/employeeSync.php';
 require_once __DIR__ . '/../../config/sms.php';
 require_once __DIR__ . '/../../config/profileMask.php';
-require_once __DIR__ . '/../../config/hrMasters.php'; // marital status list
+require_once __DIR__ . '/../../config/hrMasters.php'; // marital status and state lists
 
 /*
  * Contact change OTP (mobile, personal email, marital status).
@@ -510,6 +510,13 @@ if ($action === 'send_otp') {
     if ($permnt_city === '') apiResponse(false, 'Permanent city is required.', null, 400);
     if ($permnt_state === '') apiResponse(false, 'Permanent state is required.', null, 400);
     if (!preg_match('/^[0-9]{6}$/', $permnt_pincode)) apiResponse(false, 'Invalid permanent pincode.', null, 400);
+
+    // HR_EMPLOYEE_INFO keeps the GST state code ("27"): only a code from the list is saved.
+    $stateList = hrMaster(db_hrms(), 'state');
+    if ($stateList) {
+        if (!isset($stateList[$state])) apiResponse(false, 'Select the current state from the list.', null, 400);
+        if (!isset($stateList[$permnt_state])) apiResponse(false, 'Select the permanent state from the list.', null, 400);
+    }
 
     /* ======================================================
        CHECK PENDING REQUEST - New, Transit (N, T)

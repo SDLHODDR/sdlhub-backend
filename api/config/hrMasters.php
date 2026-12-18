@@ -8,6 +8,8 @@
 const HR_MASTER_SQL = [
     'marital' => 'SELECT MARI_ID AS ID, MARI_DESC AS LABEL FROM HR_MARITAL ORDER BY MARI_ID',
     'blood'   => 'SELECT BLD_ID AS ID, BLD_DESC AS LABEL FROM HR_BGROUP ORDER BY BLD_ID',
+    // States by GST state code (27 = Maharashtra), the code HR_EMPLOYEE_INFO.STATE holds.
+    'state'   => 'SELECT GSTAT_CODE AS ID, GSTAT_DESC AS LABEL FROM HR_BCS_GST_STATES ORDER BY GSTAT_DESC',
 ];
 
 function hrMaster($hrmsConn, string $name): array
