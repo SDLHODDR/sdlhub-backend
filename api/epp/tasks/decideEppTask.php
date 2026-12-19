@@ -120,6 +120,21 @@ try {
         require_once __DIR__ . "/../stores/disIntCommon.php";
         eppDinCheckDecide($loaded['tranCode']);
     }
+    // QC Table: only while pending.
+    if ($loaded && $loaded['group'] === 'qc_table') {
+        require_once __DIR__ . "/../qa/qcTableCommon.php";
+        eppQctCheckDecide($loaded['tranCode']);
+    }
+    // Scheme: only while pending.
+    if ($loaded && $loaded['group'] === 'scheme') {
+        require_once __DIR__ . "/../sales/schemeCommon.php";
+        eppSchCheckDecide($loaded['tranCode']);
+    }
+    // QC Specification: only while pending.
+    if ($loaded && $loaded['group'] === 'quality_spec') {
+        require_once __DIR__ . "/../qa/qualitySpecCommon.php";
+        eppQspCheckDecide($loaded['tranCode']);
+    }
     // Interim Test Master: only while pending.
     if ($loaded && $loaded['group'] === 'intrm_test_mst') {
         require_once __DIR__ . "/../production/itMasterCommon.php";
@@ -155,6 +170,20 @@ try {
     if ($loaded && $loaded['group'] === 'intrm_test_conf') {
         require_once __DIR__ . "/../production/interimTestCommon.php";
         $itChecked = eppItCheckDecide($loaded['tranCode']);
+    }
+    // QC Order: "qc_order" (QC) closes when sent from the page; "qc_conf" only while pending, from its company.
+    if ($loaded && $loaded['group'] === 'qc_order') {
+        apiResponse(false, "Please send it from the QC Order page; this task closes once it is sent.", null, 400);
+    }
+    if ($loaded && $loaded['group'] === 'qc_conf') {
+        require_once __DIR__ . "/../qa/qcOrderCommon.php";
+        $qcoChecked = eppQcoCheckDecide($loaded['tranCode'], $decision);
+    }
+    // Calibration / Maintenance Test: only while pending, from the instrument's company.
+    $itsType = ['qc_instr_cal_test' => 'C', 'qc_instr_maint_test' => 'M'][$loaded['group'] ?? ''] ?? null;
+    if ($loaded && $itsType !== null) {
+        require_once __DIR__ . "/../qa/instrumentTestCommon.php";
+        eppItsCheckDecide(eppItsType($itsType), $loaded['tranCode']);
     }
     // Adhoc Issue Request: only while pending, from its company.
     if ($loaded && $loaded['group'] === 'adhoc_req') {
@@ -264,6 +293,18 @@ try {
     if ($loaded && $loaded['group'] === 'dis_int_rcp') {
         eppDinDecided($loaded['tranCode'], $decision, $empCode);
     }
+    // QC Table: authorizing sets it Authorized; rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'qc_table') {
+        eppQctDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Scheme: authorizing sets it Authorized and confirmed (sales orders offer it); rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'scheme') {
+        eppSchDecided($loaded['tranCode'], $decision);
+    }
+    // QC Specification: authorizing sets it Authorized; rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'quality_spec') {
+        eppQspDecided($loaded['tranCode'], $decision, $empCode);
+    }
     // Interim Test Master: authorizing sets it Authorized; rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'intrm_test_mst') {
         eppImtDecided($loaded['tranCode'], $decision, $empCode);
@@ -287,6 +328,15 @@ try {
     // Interim Test: authorizing sets it Authorized; rejecting sends it back to QC (the "intrm_test" task, for the one who sent it).
     if ($loaded && $loaded['group'] === 'intrm_test_conf') {
         eppItDecided($itChecked, $decision, $remarks, $loaded, $empCode);
+    }
+    // QC Order: authorizing moves the stock (or raises the bin allocation), returns a GRN's failed quantity, posts the samples
+    // and completes it; rejecting sends it back to QC (the "qc_order" task, for the one who sent it).
+    if ($loaded && $loaded['group'] === 'qc_conf') {
+        eppQcoDecided($qcoChecked, $decision, $remarks, $loaded, $empCode);
+    }
+    // Calibration / Maintenance Test: authorizing sets it Authorized (verified by the user); rejecting sets it back to not sent.
+    if ($loaded && $itsType !== null) {
+        eppItsDecided(eppItsType($itsType), $loaded['tranCode'], $decision, $empCode);
     }
     // Adhoc Issue Request: authorizing raises an "adhoc_iss_wo" task per operation; rejecting sets it back to New.
     if ($loaded && $loaded['group'] === 'adhoc_req') {
