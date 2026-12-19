@@ -46,9 +46,17 @@ function joiningChecklistRows(array $task)
         case '4':
             $rows = joiningRecords("SELECT A.ID, A.ACT_DESC, A.DISP_SEQ, D.STATUS, D.REMARKS
                 FROM HR_DEPT_JOEX_ACTIVITY A
-                LEFT JOIN HR_EMP_DEPT_ACTIVITY D ON D.ID = (
-                    SELECT MAX(X.ID) FROM HR_EMP_DEPT_ACTIVITY X
-                    WHERE X.DEPT_ACT_ID = A.ID AND X.EMP_CODE = :emp_code AND X.DEPT_ID = A.DEPT_ID)
+                -- Latest row per activity, picked in an inline view (the live DB
+                -- refuses an outer join to a subquery, ORA-01799).
+                LEFT JOIN (
+                    SELECT DEPT_ACT_ID, DEPT_ID, STATUS, REMARKS
+                    FROM (
+                        SELECT X.DEPT_ACT_ID, X.DEPT_ID, X.STATUS, X.REMARKS,
+                               ROW_NUMBER() OVER (PARTITION BY X.DEPT_ACT_ID, X.DEPT_ID ORDER BY X.ID DESC) AS RN
+                        FROM HR_EMP_DEPT_ACTIVITY X
+                        WHERE X.EMP_CODE = :emp_code)
+                    WHERE RN = 1
+                ) D ON D.DEPT_ACT_ID = A.ID AND D.DEPT_ID = A.DEPT_ID
                 WHERE A.DEPT_ID = :dept_id AND A.ACT_TYPE = 'J'
                 ORDER BY A.DISP_SEQ, A.ID", [':emp_code' => $code, ':dept_id' => (string)$task['DEPT_ID']]);
             return array_map(static fn($row) => [
