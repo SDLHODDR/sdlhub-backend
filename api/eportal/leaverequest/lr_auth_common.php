@@ -260,7 +260,7 @@ function lrInsights(array $ids, bool $detail = false, int $historyDays = 90): ar
 
         if ($detail) {
             $item['balances'] = lrBalances($empCode, $req['FR_ISO']);
-            $item['history'] = lrHistory($empCode, $req['FR_ISO'], $historyDays, $offDays, (string)$req['ID']);
+            $item['history'] = lrHistory($empCode, $req['FR_ISO'], $historyDays, $offDays);
             $item['teamLeave'] = array_map(static fn($row) => [
                 'name' => lrName($row),
                 'status' => $row['STATUS'] === 'A' ? 'On leave' : 'Pending',
@@ -293,30 +293,67 @@ function lrBalances(string $empCode, string $onIso): array
     ], $rows ?: []);
 }
 
-/** Approved leave in the $days before a date, with the notice given for each. */
-function lrHistory(string $empCode, string $beforeIso, int $days, array $offDays, string $excludeId): array
+/**
+ * Leave taken in the $days before a date, with the notice given for each.
+ * Read from the leave ledger (EPT_BCS_EMP_LEAVES, one row per day), the same as the
+ * balances: so it also has the half days the system deducts for a late mark
+ * (LVE_TYPE LT) and leave HR entered directly, which have no request in
+ * EPT_BCS_EMP_LEAVES_TEMP. Days of one leave are joined back into one range when
+ * only weekly offs / holidays lie between them.
+ */
+function lrHistory(string $empCode, string $beforeIso, int $days, array $offDays): array
 {
     $rows = multiRec("
-        SELECT TRIM(LVE_CODE) LVE_CODE, TOTAL_DAYS,
+        SELECT TRIM(LVE_CODE) LVE_CODE, NO_DAYS, TRIM(LVE_TYPE) LVE_TYPE, REMARKS,
                TO_CHAR(LVE_DATE_FR, 'YYYY-MM-DD') FR_ISO, TO_CHAR(LVE_DATE_TO, 'YYYY-MM-DD') TO_ISO,
-               TO_CHAR(CHG_ON, 'YYYY-MM-DD') APPLIED_ISO
-        FROM EPT_BCS_EMP_LEAVES_TEMP
-        WHERE EMP_CODE = :p_emp AND STATUS = 'A' AND ID <> :p_id
+               TO_CHAR(NVL(APPL_DATE, CHG_ON), 'YYYY-MM-DD') APPLIED_ISO
+        FROM EPT_BCS_EMP_LEAVES
+        WHERE EMP_CODE = :p_emp AND STATUS = 'A'
           AND LVE_DATE_FR < TO_DATE(:p_dt, 'YYYY-MM-DD')
           AND LVE_DATE_FR >= TO_DATE(:p_dt2, 'YYYY-MM-DD') - :p_days
-        ORDER BY LVE_DATE_FR DESC
-    ", [':p_emp' => $empCode, ':p_id' => $excludeId, ':p_dt' => $beforeIso, ':p_dt2' => $beforeIso, ':p_days' => $days]);
-    return array_map(static function ($row) use ($offDays) {
-        $notice = lrWorkingDaysBetween($row['APPLIED_ISO'], $row['FR_ISO'], $offDays);
-        return [
-            'type' => $row['LVE_CODE'],
-            'days' => (float)$row['TOTAL_DAYS'],
-            'fromIso' => $row['FR_ISO'],
-            'toIso' => $row['TO_ISO'],
-            'notice' => $row['APPLIED_ISO'] >= $row['FR_ISO'] ? 'Same day / after' : $notice . ' working day' . ($notice === 1 ? '' : 's'),
-            'retroactive' => $row['APPLIED_ISO'] >= $row['FR_ISO'],
+        ORDER BY LVE_DATE_FR, ID
+    ", [':p_emp' => $empCode, ':p_dt' => $beforeIso, ':p_dt2' => $beforeIso, ':p_days' => $days]);
+
+    // Join each day to the previous range of the same leave (same type, source, applied date
+    // and remarks) when only off days lie between them.
+    $groups = [];
+    foreach ($rows ?: [] as $row) {
+        $late = ($row['LVE_TYPE'] ?? '') === 'LT';
+        $key = implode('|', [$row['LVE_CODE'], $late ? 'LT' : '', $row['APPLIED_ISO'], trim((string)$row['REMARKS'])]);
+        $last = count($groups) - 1;
+        if ($last >= 0 && !$late && $groups[$last]['key'] === $key
+            && lrWorkingDaysBetween($groups[$last]['toIso'], $row['FR_ISO'], $offDays) === 0) {
+            $groups[$last]['toIso'] = max($groups[$last]['toIso'], $row['TO_ISO']);
+            $groups[$last]['days'] += (float)$row['NO_DAYS'];
+            continue;
+        }
+        $groups[] = [
+            'key' => $key, 'type' => $row['LVE_CODE'], 'days' => (float)$row['NO_DAYS'],
+            'fromIso' => $row['FR_ISO'], 'toIso' => $row['TO_ISO'],
+            'appliedIso' => $row['APPLIED_ISO'], 'lateMark' => $late,
         ];
-    }, $rows ?: []);
+    }
+
+    // Latest first, as before.
+    return array_map(static function ($g) use ($offDays) {
+        if ($g['lateMark']) {
+            $notice = 'Late mark (system)';
+            $retro = false;
+        } else {
+            $retro = $g['appliedIso'] === null || $g['appliedIso'] >= $g['fromIso'];
+            $n = $retro ? 0 : lrWorkingDaysBetween($g['appliedIso'], $g['fromIso'], $offDays);
+            $notice = $retro ? 'Same day / after' : $n . ' working day' . ($n === 1 ? '' : 's');
+        }
+        return [
+            'type' => $g['type'],
+            'days' => round($g['days'], 2),
+            'fromIso' => $g['fromIso'],
+            'toIso' => $g['toIso'],
+            'notice' => $notice,
+            'retroactive' => $retro,
+            'lateMark' => $g['lateMark'],
+        ];
+    }, array_reverse($groups));
 }
 
 /* -------------------------------------------------------------------------
