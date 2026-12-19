@@ -37,7 +37,10 @@ try {
             INITCAP(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS FROM_NAME,
             M.MESSAGE,
             TO_CHAR(M.CREATED_ON, 'DD-Mon-YYYY HH24:MI') AS SENT_ON,
-            CASE WHEN M.READ_ON IS NULL THEN 0 ELSE 1 END AS IS_READ
+            CASE WHEN M.READ_ON IS NULL THEN 0 ELSE 1 END AS IS_READ,
+            CASE WHEN M.LIKED = 'Y' THEN 1 ELSE 0 END AS IS_LIKED,
+            M.REPLY_MSG,
+            TO_CHAR(M.REPLY_ON, 'DD-Mon-YYYY HH24:MI') AS REPLY_ON
         FROM EPT_USER_MESSAGES M
         LEFT JOIN EPT_BCS_EMPLOYEE E
             ON E.EMP_CODE = M.CREATED_BY
@@ -67,8 +70,20 @@ try {
 
     [$stmt, $err] = $run($sql);
 
-    // READ_ON not added yet (sql/eportal/2026-12-10_user_messages_read_on.sql):
-    // still show the wishes, all counted as unread.
+    // Columns not added yet: still show the wishes.
+    //  - LIKED / REPLY_MSG / REPLY_ON (sql/eportal/2026-12-19_user_messages_like_reply.sql):
+    //    no likes or replies, and the popup hides those buttons (reactions = false)
+    //  - READ_ON (sql/eportal/2026-12-10_user_messages_read_on.sql): all counted as unread
+    $reactions = true;
+    if (!$stmt && ($err['code'] ?? 0) == 904) {
+        $reactions = false;
+        $sql = str_replace([
+            "CASE WHEN M.LIKED = 'Y' THEN 1 ELSE 0 END AS IS_LIKED,",
+            "M.REPLY_MSG,",
+            "TO_CHAR(M.REPLY_ON, 'DD-Mon-YYYY HH24:MI') AS REPLY_ON",
+        ], ["0 AS IS_LIKED,", "NULL AS REPLY_MSG,", "NULL AS REPLY_ON"], $sql);
+        [$stmt, $err] = $run($sql);
+    }
     if (!$stmt && ($err['code'] ?? 0) == 904) {
         [$stmt, $err] = $run(str_replace(
             "CASE WHEN M.READ_ON IS NULL THEN 0 ELSE 1 END AS IS_READ",
@@ -92,6 +107,9 @@ try {
             "message"       => $row["MESSAGE"] ?? "",
             "sent_on"       => $row["SENT_ON"],
             "read"          => (int)($row["IS_READ"] ?? 0) === 1,
+            "liked"         => (int)($row["IS_LIKED"] ?? 0) === 1,
+            "reply"         => $row["REPLY_MSG"] ?? "",
+            "reply_on"      => $row["REPLY_ON"] ?? "",
             "profile_image" => profileImageUrl($row["CREATED_BY"]),
         ];
     }
@@ -101,6 +119,7 @@ try {
     apiResponse(true, "Birthday wishes fetched successfully", [
         "count"  => count($wishes),
         "unread" => count(array_filter($wishes, fn($w) => !$w["read"])),
+        "reactions" => $reactions,   // false until the like / reply columns exist
         "wishes" => $wishes,
     ]);
 
