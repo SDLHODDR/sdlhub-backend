@@ -613,31 +613,40 @@ function tsManagerOptions($empCode)
 }
 
 /* ---------------------------------------------------------------
-   Daily Timesheet Report (reporting managers)
+   Daily Timesheet Report (people whose menu profile has it)
 --------------------------------------------------------------- */
 
 const TS_REPORT_MAX_DAYS = 92;
 const TS_REPORT_ROUTE = 'eportal/timesheet-report';   // EPT_SUBMENU.PROG_URL
 
 /*
- * A reporting manager is an active employee's manager in HRMS (tsManagerRule.php), or
- * who has been picked as reporting manager on a timesheet task.
- * (getMenu.php shows the report menu with the same rule.)
+ * Who may open the Daily Timesheet Report: people whose ePortal menu profile has
+ * it (EPT_PROFILE_MENU, given by HR in Profile Maintenance). getMenu.php shows the
+ * menu from the same profiles. What they see is still only their own tasks and
+ * their team's (tsReportRows, tsReportEmployees).
  */
-function tsIsManager($empCode)
+function tsCanOpenReport($empCode)
 {
     $rows = multiRec(
-        "SELECT 1 AS Y FROM DUAL WHERE " . tsIsManagerSql(),
-        [':EMP_CODE' => $empCode]
+        "SELECT 1 AS Y FROM DUAL
+          WHERE EXISTS (SELECT 1
+                          FROM EPT_PROFILE_MENU PM
+                          JOIN EPT_EMP_PROFILE EP ON EP.PROFILE_ID = PM.PROFILE_ID
+                          JOIN EPT_SUBMENU S ON S.ID = PM.SUB_MENU_ID
+                          JOIN EPT_MENU M ON M.ID = S.MENU_ID
+                         WHERE EP.EMP_CODE = :EMP_CODE
+                           AND S.PROG_URL = :ROUTE
+                           AND S.STATUS = 'A' AND M.STATUS = 'A')",
+        [':EMP_CODE' => $empCode, ':ROUTE' => TS_REPORT_ROUTE]
     );
     return !empty($rows);
 }
 
-/* Ends the request unless the logged-in employee is a reporting manager. */
-function tsRequireManager($empCode)
+/* Ends the request unless the logged-in employee's profile has the report. */
+function tsRequireReportAccess($empCode)
 {
-    if (!tsIsManager($empCode)) {
-        apiResponse(false, "The Daily Timesheet Report is only available to reporting managers.", null, 403);
+    if (!tsCanOpenReport($empCode)) {
+        apiResponse(false, "You do not have access to the Daily Timesheet Report. Please contact HR.", null, 403);
     }
 }
 
