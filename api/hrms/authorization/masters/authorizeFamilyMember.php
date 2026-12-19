@@ -8,6 +8,7 @@ $sql___func___con = db_hrms();
 
 require_once __DIR__ . '/../../../config/functions.php';
 require_once __DIR__ . '/../../../config/utils.php';
+require_once __DIR__ . '/profileDecisionNotify.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -108,6 +109,9 @@ try {
                 OLD_ID,
                 REQ_ACTION,
                 STATUS,
+                FM_NAME,
+                FM_RELATION,
+                TO_CHAR(ASON_DATE, 'DD-Mon-YYYY') AS REQ_DATE_TXT,
                 NEW_FM_NAME,
                 NEW_FM_RELATION,
                 NEW_FM_CONTACT,
@@ -133,6 +137,11 @@ try {
 
         if (in_array(strtoupper(trim($req['STATUS'])), ['C', 'X'], true)) {
             apiResponse(false, 'This task has already been processed.', null, 400);
+        }
+
+        // HR cannot decide their own change request (the task is open to every HR user with access).
+        if (trim((string)($req['EMP_CODE'] ?? '')) === trim((string)$authEmpCode)) {
+            apiResponse(false, 'You cannot approve or reject your own request. Another HR user has to do it.', null, 403);
         }
 
         $targetReqStatus  = ($decision === 'A') ? 'C' : 'X';
@@ -336,6 +345,9 @@ try {
             apiResponse(false, 'Failed Step D (Commit): ' . $err['message'], null, 500);
         }
 
+        // The employee's bell in ePortal (after the commit, see profileDecisionNotify.php)
+        familyNotifyDecision($req, $decision === 'A', $authEmpCode, $remarks);
+
         $actionWord = ($decision === 'A') ? 'approved' : 'rejected';
         apiResponse(true, "Family member change request {$actionWord} successfully.", null, 200);
     }
@@ -345,3 +357,32 @@ try {
     }
     apiResponse(false, 'An internal error occurred: ' . $e->getMessage(), null, 500);
 }
+
+/*
+ * The employee's ePortal bell (ATTN_TYPE FM_APPROVE / FM_REJECT): HR approved or
+ * rejected adding / updating / removing a family member, with HR's remarks.
+ */
+function familyNotifyDecision(array $req, bool $approved, string $authEmpCode, string $remarks): void
+{
+    $action = strtoupper(trim((string)($req['REQ_ACTION'] ?? '')));
+    $isAdd  = $action === 'A';
+    // adding: the new member; edit / remove: the member as it was (the new name when missing)
+    $pick = static function (string $col) use ($req, $isAdd): string {
+        $old = trim((string)($req[$col] ?? ''));
+        $new = trim((string)($req['NEW_' . $col] ?? ''));
+        return $isAdd || $old === '' ? $new : $old;
+    };
+    $name   = $pick('FM_NAME');
+    $rel    = $pick('FM_RELATION');
+    $what   = ['A' => 'add', 'E' => 'update the details of', 'D' => 'remove'][$action] ?? 'change';
+    $member = ucwords(strtolower($name)) . ($rel !== '' ? ' (' . ucwords(strtolower($rel)) . ')' : '');
+    $date   = trim((string)($req['REQ_DATE_TXT'] ?? ''));
+    $word   = $approved ? 'approved' : 'rejected';
+
+    profileNotifyDecision((string)($req['EMP_CODE'] ?? ''), $authEmpCode, $approved ? 'FM_APPROVE' : 'FM_REJECT',
+        static fn(string $by) => "Family member {$word}: {$by} has {$word} your request to {$what} {$member}"
+            . ($date !== '' ? " dated {$date}" : '') . '.'
+            . profileDecisionRemarks($approved, $remarks),
+        'authorizeFamilyMember');
+}
+

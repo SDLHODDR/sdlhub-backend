@@ -1,4 +1,14 @@
 <?php
+/*
+ * My Profile: ask HR to change the bank details (approved in HRMS, authorizeBankDetails.php).
+ *
+ * Supporting documents (PDF, JPG or PNG, at most 1MB each):
+ *   cheque_doc   cancelled cheque: required when the bank name, branch, IFSC or account
+ *                number changes                              -> DOC_NAME1 / DOC_PATH1
+ *   nominee_doc  Aadhaar card of the nominee: required when a new nominee is given
+ *                                                            -> DOC_NAME2 / DOC_PATH2
+ * A missing document is refused with 422 and data.field, shown under that field.
+ */
 require_once __DIR__ . '/../../config/path.php';
 
 require_once __DIR__ . '/../../config/session.php';
@@ -60,6 +70,11 @@ try {
         $newAcno === ''
     ) {
         apiResponse(false, 'Please enter all required bank details.', null, 400);
+    }
+
+    // HR_EMP_BANK_DET.BANK_NOMINEE is VARCHAR2(20): a longer name would fail at approval.
+    if (mb_strlen($newNominee, 'UTF-8') > 20) {
+        apiResponse(false, 'Bank Nominee can be at most 20 characters.', ['field' => 'bank_nominee'], 422);
     }
 
     if (!preg_match('/^[A-Z0-9]+$/', $newIfsc) || strlen($newIfsc) !== 11) {
@@ -185,60 +200,6 @@ try {
     }
 
     /* ===========================================
-       HANDLE DOCUMENT UPLOAD (1MB Max Limit)
-    =========================================== */
-
-    $docName1 = null;
-    $docPath1 = null;
-
-    if (isset($_FILES['document']) && $_FILES['document']['error'] !== UPLOAD_ERR_NO_FILE) {
-        if ($_FILES['document']['error'] !== UPLOAD_ERR_OK) {
-            apiResponse(false, 'Document upload error occurred.', null, 400);
-        }
-
-        $fileTmpPath     = $_FILES['document']['tmp_name'];
-        $docOriginalName = basename($_FILES['document']['name']);
-        $fileSize        = $_FILES['document']['size'];
-        $fileExtension   = strtolower(pathinfo($docOriginalName, PATHINFO_EXTENSION));
-
-        $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
-        if (!in_array($fileExtension, $allowedExtensions, true)) {
-            apiResponse(false, 'Invalid file format. Allowed types: ' . implode(', ', $allowedExtensions), null, 400);
-        }
-
-        // 1MB Max Upload Size
-        if ($fileSize > 1 * 1024 * 1024) {
-            apiResponse(false, 'Uploaded document cannot exceed 1MB.', null, 400);
-        }
-
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $mime  = finfo_file($finfo, $fileTmpPath);
-        finfo_close($finfo);
-
-        $allowedMimes = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
-        if (!in_array($mime, $allowedMimes, true)) {
-            apiResponse(false, 'Invalid file type detected.', null, 400);
-        }
-
-        $uploadDir = documentRootPath(BANK_DOCS_DIR) . '/';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
-
-        // DOC_NAME1 is VARCHAR2(20 BYTE)
-        $docName1 = substr(pathinfo($docOriginalName, PATHINFO_FILENAME), 0, 15) . '.' . $fileExtension;
-
-        // DOC_PATH1 is VARCHAR2(50 BYTE)
-        // Format: "B_00575_1726918293_ab12.pdf" (approx 26-28 chars)
-        $docPath1 = 'B_' . $empCode . '_' . time() . '_' . substr(bin2hex(random_bytes(2)), 0, 4) . '.' . $fileExtension;
-        $destPath = $uploadDir . $docPath1;
-
-        if (!move_uploaded_file($fileTmpPath, $destPath)) {
-            apiResponse(false, 'Failed to save uploaded document.', null, 500);
-        }
-    }
-
-    /* ===========================================
        CHECK FOR DATA CHANGES
     =========================================== */
 
@@ -247,30 +208,30 @@ try {
     $ifscChanged     = ($oldIfsc !== $newIfsc);
     $accountChanged  = ($oldAcno !== $newAcno);
     $nomineeChanged  = ($oldNominee !== $newNominee);
-    $hasNewDocument  = ($docName1 !== null);
 
-    $hasChange = (
-        $bankNameChanged ||
-        $branchChanged ||
-        $ifscChanged ||
-        $accountChanged ||
-        $nomineeChanged ||
-        $hasNewDocument
-    );
+    // The account itself (bank, branch, IFSC, number): proved by a cancelled cheque.
+    $accountDetailsChanged = $bankNameChanged || $branchChanged || $ifscChanged || $accountChanged;
+    // A new nominee is proved by the nominee's Aadhaar card (removing the nominee needs none).
+    $nomineeNeedsProof = $nomineeChanged && $newNominee !== '';
 
-    if (!$hasChange) {
-        apiResponse(
-            false,
-            'No changes found in bank details.',
-            [
-                'bank_name_changed' => $bankNameChanged,
-                'branch_changed'    => $branchChanged,
-                'ifsc_changed'      => $ifscChanged,
-                'account_changed'   => $accountChanged,
-                'nominee_changed'   => $nomineeChanged
-            ],
-            400
-        );
+    if (!$accountDetailsChanged && !$nomineeChanged) {
+        apiResponse(false, 'No changes found in bank details.', null, 400);
+    }
+
+    /* ===========================================
+       SUPPORTING DOCUMENTS (1MB max each)
+    =========================================== */
+
+    $chequeDoc  = bankDocUpload('cheque_doc', 'cancelled cheque', $accountDetailsChanged);
+    $nomineeDoc = bankDocUpload('nominee_doc', "nominee's Aadhaar card", $nomineeNeedsProof);
+
+    // Only now, with everything checked, are the files kept.
+    $docName1 = $docPath1 = $docName2 = $docPath2 = null;
+    if ($chequeDoc) {
+        [$docName1, $docPath1] = bankDocStore($chequeDoc, 'B_' . $empCode);
+    }
+    if ($nomineeDoc) {
+        [$docName2, $docPath2] = bankDocStore($nomineeDoc, 'BN_' . $empCode);
     }
 
     /* ===========================================
@@ -304,6 +265,8 @@ try {
             NEW_BANK_NOMINEE,
             DOC_NAME1,
             DOC_PATH1,
+            DOC_NAME2,
+            DOC_PATH2,
             STATUS,
             CHG_ON,
             CHG_BY
@@ -323,6 +286,8 @@ try {
             :new_bank_nominee,
             :doc_name1,
             :doc_path1,
+            :doc_name2,
+            :doc_path2,
             :status,
             SYSDATE,
             :chg_by
@@ -352,6 +317,8 @@ try {
 
     oci_bind_by_name($stmtReq, ':doc_name1', $docName1);
     oci_bind_by_name($stmtReq, ':doc_path1', $docPath1);
+    oci_bind_by_name($stmtReq, ':doc_name2', $docName2);
+    oci_bind_by_name($stmtReq, ':doc_path2', $docPath2);
     oci_bind_by_name($stmtReq, ':status', $status);
     oci_bind_by_name($stmtReq, ':chg_by', $empCode);
     oci_bind_by_name($stmtReq, ':req_id', $reqId, 32);
@@ -404,7 +371,7 @@ try {
             'A',
             :tran_desc,
             :task_grp_desc,
-            :emp_code_for,
+            NULL,   -- EMP_CODE_FOR: unassigned, so HR users with this task access get it (the requester is CREATED_BY)
             'SENT FOR CONFIRMATION',
             1,
             :divsn_id,
@@ -429,7 +396,6 @@ try {
     oci_bind_by_name($stmtTask, ':tran_code', $reqId);
     oci_bind_by_name($stmtTask, ':tran_desc', $tranDesc);
     oci_bind_by_name($stmtTask, ':task_grp_desc', $task['TASK_LABEL']);
-    oci_bind_by_name($stmtTask, ':emp_code_for', $empCode);
     oci_bind_by_name($stmtTask, ':divsn_id', $divsnId);
     oci_bind_by_name($stmtTask, ':dept_id', $deptId);
     oci_bind_by_name($stmtTask, ':expire_on', $task['EXPDT']);
@@ -492,6 +458,8 @@ try {
         apiResponse(false, 'Unable to finalize bank request submission.', null, 500);
     }
 
+    bankDocsCleanup(null, true);   // committed: keep the documents
+
     /* ===========================================
        SUCCESS RESPONSE
     =========================================== */
@@ -502,7 +470,8 @@ try {
         [
             'request_id'   => $reqId,
             'user_task_id' => $userTaskId,
-            'doc_name'     => $docName1
+            'doc_name'     => $docName1,
+            'nominee_doc'  => $docName2,
         ],
         200
     );
@@ -514,3 +483,82 @@ try {
     logOracleError(['message' => $e->getMessage()], 'saveBankDetails.php');
     apiResponse(false, 'An internal error occurred while processing your request.', null, 500);
 }
+
+/**
+ * Checks one uploaded document. Returns null when none was sent and it is not required,
+ * otherwise ['tmp', 'name', 'ext']. Refuses with 422 and data.field = $field.
+ */
+function bankDocUpload(string $field, string $label, bool $required): ?array
+{
+    $file = $_FILES[$field] ?? null;
+    if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        if ($required) {
+            apiResponse(false, "Please upload the {$label}.", ['field' => $field], 422);
+        }
+        return null;
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        $tooBig = in_array($file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
+        apiResponse(false, $tooBig ? 'The document cannot exceed 1MB.' : "Unable to upload the {$label}. Please try again.",
+            ['field' => $field], 422);
+    }
+
+    $name = basename((string)$file['name']);
+    $ext  = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png'], true)) {
+        apiResponse(false, 'Only PDF, JPG or PNG files are allowed.', ['field' => $field], 422);
+    }
+    if ((int)$file['size'] > 1024 * 1024) {
+        apiResponse(false, 'The document cannot exceed 1MB.', ['field' => $field], 422);
+    }
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime  = finfo_file($finfo, $file['tmp_name']);
+    finfo_close($finfo);
+    if (!in_array($mime, ['application/pdf', 'image/jpeg', 'image/png'], true)) {
+        apiResponse(false, 'The file is not a valid PDF, JPG or PNG.', ['field' => $field], 422);
+    }
+
+    return ['tmp' => $file['tmp_name'], 'name' => $name, 'ext' => $ext];
+}
+
+/**
+ * Files saved by this request are deleted again when the request ends without the
+ * commit (any error after the upload), so no orphan documents stay on the server.
+ * bankDocsCleanup(null, true) after the commit keeps them.
+ */
+function bankDocsCleanup(?string $file = null, bool $keep = false): void
+{
+    static $files = [], $registered = false, $kept = false;
+    if ($keep) {
+        $kept = true;
+        return;
+    }
+    $files[] = $file;
+    if (!$registered) {
+        $registered = true;
+        register_shutdown_function(static function () use (&$files, &$kept) {
+            if ($kept) return;
+            foreach ($files as $f) {
+                if ($f && is_file($f)) @unlink($f);
+            }
+        });
+    }
+}
+
+/** Moves a checked upload into the bank documents folder: [DOC_NAME, DOC_PATH]. */
+function bankDocStore(array $doc, string $prefix): array
+{
+    $dir = documentRootPath(BANK_DOCS_DIR) . '/';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0755, true);
+    }
+    // e.g. "B_00575_1726918293_ab12.pdf"; the shown name is the original, shortened
+    $path = $prefix . '_' . time() . '_' . bin2hex(random_bytes(2)) . '.' . $doc['ext'];
+    if (!move_uploaded_file($doc['tmp'], $dir . $path)) {
+        apiResponse(false, 'Failed to save the uploaded document.', null, 500);
+    }
+    bankDocsCleanup($dir . $path);
+    $name = mb_substr(pathinfo($doc['name'], PATHINFO_FILENAME), 0, 40, 'UTF-8') . '.' . $doc['ext'];
+    return [$name, $path];
+}
+
