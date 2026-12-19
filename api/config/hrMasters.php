@@ -34,3 +34,26 @@ function hrMaritalStatuses($hrmsConn): array
 {
     return array_map(fn($label) => ucwords(strtolower($label)), hrMaster($hrmsConn, 'marital'));
 }
+
+/* How long a master list read from HRMS is kept in the user's session (seconds). */
+const HR_MASTER_CACHE_SECONDS = 3600;
+
+/**
+ * hrMaster() for screens that only show the lists (My Profile): kept in the PHP
+ * session for HR_MASTER_CACHE_SECONDS, so most page loads need no HRMS connection
+ * (opening one costs about 2 seconds). Saves still validate against hrMaster().
+ * An empty list (HRMS not reachable) is not kept.
+ */
+function hrMasterCached(string $name): array
+{
+    $cache = $_SESSION['hr_master_cache'][$name] ?? null;
+    if (is_array($cache) && ($cache['until'] ?? 0) > time()) {
+        return $cache['list'];
+    }
+    $list = hrMaster(db_hrms(), $name);
+    if ($list && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['hr_master_cache'][$name] = ['until' => time() + HR_MASTER_CACHE_SECONDS, 'list' => $list];
+    }
+    return $list;
+}
+

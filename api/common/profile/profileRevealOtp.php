@@ -9,6 +9,9 @@
  *
  * The OTP is kept hashed in the PHP session, so nothing is stored in the DB
  * apart from the queued mail.
+ *
+ * Development ([otp] debug = 1 in the server config, see config/sms.php): no mail
+ * is queued and the OTP is returned as test_otp (the frontend logs it in dev mode).
  */
 require_once __DIR__ . '/../../config/path.php';
 
@@ -22,6 +25,7 @@ require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/utils.php';
 require_once __DIR__ . '/../../config/emp_func.php';
 require_once __DIR__ . '/../../config/profileMask.php';
+require_once __DIR__ . '/../../config/sms.php';   // otpDebug()
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -53,8 +57,12 @@ try {
         $last = $_SESSION['profile_otp'] ?? null;
         if ($last && ($last['emp'] ?? '') === $empCode && time() - (int)$last['sent_at'] < PROFILE_OTP_RESEND_SECONDS) {
             $wait = PROFILE_OTP_RESEND_SECONDS - (time() - (int)$last['sent_at']);
-            apiResponse(false, "An OTP was sent less than a minute ago. Please check your email or try again in {$wait} seconds.", [
-                'resend_in' => $wait,
+            // That OTP is still valid: the screen shows the OTP box (otp_pending) to enter it.
+            apiResponse(false, "An OTP was already sent less than a minute ago. Please enter it below, or request a new one in {$wait} seconds.", [
+                'resend_in'     => $wait,
+                'otp_pending'   => time() < (int)($last['expires'] ?? 0),
+                'email'         => (string)($last['email'] ?? ''),
+                'valid_minutes' => PROFILE_OTP_VALID_MINUTES,
             ]);
         }
 
@@ -69,7 +77,8 @@ try {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             apiResponse(false, 'No official email address is registered on your profile. Please contact HR.');
         }
-        if (isMailSkipped($email)) {
+        $debug = otpDebug();
+        if (!$debug && isMailSkipped($email)) {
             apiResponse(false, 'Emails to your registered address are disabled on this server. Please contact HR.');
         }
 
@@ -85,16 +94,19 @@ try {
             . 'If you did not make this request, please change your password and inform IT.<br><br>'
             . 'Regards,<br>SDL Hub';
 
-        startQry();
-        $mailId = queueEportalMail('SDL Hub profile OTP', $body, $email, null, 'Profile View OTP', $empCode);
-        $ok = endQry();
+        if (!$debug) {
+            startQry();
+            $mailId = queueEportalMail('SDL Hub profile OTP', $body, $email, null, 'Profile View OTP', $empCode);
+            $ok = endQry();
 
-        if (!$ok || !$mailId) {
-            apiResponse(false, 'Unable to send the OTP email. Please try again later.', null, 500);
+            if (!$ok || !$mailId) {
+                apiResponse(false, 'Unable to send the OTP email. Please try again later.', null, 500);
+            }
         }
 
         $_SESSION['profile_otp'] = [
             'emp'      => $empCode,
+            'email'    => maskProfileEmail($email),
             'hash'     => password_hash($otp, PASSWORD_DEFAULT),
             'sent_at'  => time(),
             'expires'  => time() + PROFILE_OTP_VALID_MINUTES * 60,
@@ -102,11 +114,17 @@ try {
         ];
 
         $masked = maskProfileEmail($email);
-        apiResponse(true, "OTP sent to your official email {$masked}.", [
+        $data = [
             'email'         => $masked,
             'valid_minutes' => PROFILE_OTP_VALID_MINUTES,
             'resend_in'     => PROFILE_OTP_RESEND_SECONDS,
-        ]);
+        ];
+        if ($debug) {
+            // Development only: no email is sent, so hand the OTP to the screen.
+            $data['test_otp'] = $otp;
+            apiResponse(true, "Development mode, no email sent. Your OTP is {$otp}.", $data);
+        }
+        apiResponse(true, "OTP sent to your official email {$masked}.", $data);
     }
 
     /* ---------------- verify OTP ---------------- */
