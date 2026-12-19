@@ -8,6 +8,7 @@ $sql___func___con = db_hrms();
 
 require_once __DIR__ . '/../../../config/functions.php';
 require_once __DIR__ . '/../../../config/utils.php';
+require_once __DIR__ . '/profileDecisionNotify.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -44,6 +45,10 @@ try {
                 R.NEW_BANK_IFSC,
                 R.NEW_BANK_ACNO,
                 R.NEW_BANK_NOMINEE,
+                R.DOC_NAME1,
+                R.DOC_PATH1,
+                R.DOC_NAME2,
+                R.DOC_PATH2,
                 TO_CHAR(R.CHG_ON, 'DD-Mon-YYYY HH24:MI') AS REQUESTED_ON,
                 R.STATUS AS REQ_STATUS,
                 T.ID AS USER_TASK_ID,
@@ -90,7 +95,7 @@ try {
         }
 
         // Fetch request details
-        $selSql = "SELECT * FROM HR_EMP_BANK_REQ WHERE ID = :req_id";
+        $selSql = "SELECT R.*, TO_CHAR(R.CHG_ON, 'DD-Mon-YYYY') AS REQ_DATE_TXT FROM HR_EMP_BANK_REQ R WHERE R.ID = :req_id";
         $selStmt = oci_parse($sql___func___con, $selSql);
         oci_bind_by_name($selStmt, ':req_id', $reqId);
         oci_execute($selStmt);
@@ -103,6 +108,11 @@ try {
 
         if (strtoupper(trim($req['STATUS'] ?? '')) === 'C' || strtoupper(trim($req['STATUS'] ?? '')) === 'X') {
             apiResponse(false, 'This bank request has already been processed.', null, 400);
+        }
+
+        // HR cannot decide their own change request (the task is open to every HR user with access).
+        if (trim((string)($req['EMP_CODE'] ?? '')) === trim((string)$authEmpCode)) {
+            apiResponse(false, 'You cannot approve or reject your own request. Another HR user has to do it.', null, 403);
         }
 
         $targetStatus = ($decision === 'A') ? 'C' : 'X';
@@ -320,7 +330,14 @@ try {
         /* ------------------------------------------------------
            STEP D: COMMIT TRANSACTION
         ------------------------------------------------------ */
-        oci_commit($sql___func___con);
+        if (!oci_commit($sql___func___con)) {
+            oci_rollback($sql___func___con);
+            apiResponse(false, 'Unable to save the decision. Please try again.', null, 500);
+        }
+
+        // The employee's bell in ePortal (after the commit: a failed notification
+        // does not undo the decision, it is only logged).
+        bankNotifyDecision($req, $decision === 'A', $authEmpCode, $remarks);
 
         $actionWord = ($decision === 'A') ? 'approved' : 'rejected';
         apiResponse(
@@ -335,4 +352,33 @@ try {
         oci_rollback($sql___func___con);
     }
     apiResponse(false, 'An internal error occurred: ' . $e->getMessage(), null, 500);
+}
+
+/*
+ * The employee's ePortal bell (ATTN_TYPE BK_APPROVE / BK_REJECT): HR approved or
+ * rejected the bank details change, with HR's remarks (profileDecisionNotify.php).
+ */
+function bankNotifyDecision(array $req, bool $approved, string $authEmpCode, string $remarks): void
+{
+    $same = static fn($a, $b) => strtoupper(trim((string)$a)) === strtoupper(trim((string)$b));
+    $changed = [];
+    if (!$same($req['BANK_NAME'] ?? '', $req['NEW_BANK_NAME'] ?? '')
+        || !$same($req['BANK_BRANCH'] ?? '', $req['NEW_BANK_BRANCH'] ?? '')
+        || !$same($req['BANK_IFSC'] ?? '', $req['NEW_BANK_IFSC'] ?? '')
+        || !$same($req['BANK_ACNO'] ?? '', $req['NEW_BANK_ACNO'] ?? '')) {
+        $changed[] = 'Account details';
+    }
+    if (!$same($req['BANK_NOMINEE'] ?? '', $req['NEW_BANK_NOMINEE'] ?? '')) {
+        $changed[] = 'Nominee';
+    }
+    $date = trim((string)($req['REQ_DATE_TXT'] ?? ''));
+    $word = $approved ? 'approved' : 'rejected';
+
+    profileNotifyDecision((string)($req['EMP_CODE'] ?? ''), $authEmpCode, $approved ? 'BK_APPROVE' : 'BK_REJECT',
+        static fn(string $by) => "Bank details {$word}: {$by} has {$word} your bank details change request"
+            . ($date !== '' ? " dated {$date}" : '')
+            . ($changed ? ' (' . implode(', ', $changed) . ')' : '') . '.'
+            . ($approved ? ' Your new bank details are now in your profile.' : '')
+            . profileDecisionRemarks($approved, $remarks),
+        'authorizeBankDetails');
 }

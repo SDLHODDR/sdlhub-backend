@@ -555,7 +555,7 @@ try {
             'A',
             :tran_desc,
             :task_grp_desc,
-            :emp_code_for,
+            NULL,   -- EMP_CODE_FOR: unassigned, so HR users with this task access get it (the requester is CREATED_BY)
             'SENT FOR CONFIRMATION',
             1,
             :divsn_id,
@@ -580,7 +580,6 @@ try {
     oci_bind_by_name($stmtTask, ':tran_code', $reqId);
     oci_bind_by_name($stmtTask, ':tran_desc', $tranDesc);
     oci_bind_by_name($stmtTask, ':task_grp_desc', $task['TASK_LABEL']);
-    oci_bind_by_name($stmtTask, ':emp_code_for', $empCode);
     oci_bind_by_name($stmtTask, ':divsn_id', $divsnId);
     oci_bind_by_name($stmtTask, ':dept_id', $deptId);
     oci_bind_by_name($stmtTask, ':expire_on', $task['EXPDT']);

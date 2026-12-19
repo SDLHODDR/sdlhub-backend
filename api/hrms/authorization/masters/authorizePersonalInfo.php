@@ -112,6 +112,11 @@ try {
             apiResponse(false, 'This address request has already been processed.', null, 400);
         }
 
+        // HR cannot decide their own change request (the task is open to every HR user with access).
+        if (trim((string)($req['EMP_CODE'] ?? '')) === trim((string)$authEmpCode)) {
+            apiResponse(false, 'You cannot approve or reject your own request. Another HR user has to do it.', null, 403);
+        }
+
         $targetStatus = ($decision === 'A') ? 'C' : 'X';
         $empCode = $req['EMP_CODE'];
 

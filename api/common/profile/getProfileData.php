@@ -133,9 +133,9 @@ try {
        ("B+"); it is used when HRMS has none.
     ===================================================== */
 
-    $hrmsConn = db_hrms();
-    $maritalStatuses = hrMaritalStatuses($hrmsConn);
-    $bloodGroups = hrMaster($hrmsConn, 'blood');
+    // Kept in the session (hrMasterCached): no HRMS connection on most loads.
+    $maritalStatuses = array_map(fn($label) => ucwords(strtolower($label)), hrMasterCached('marital'));
+    $bloodGroups = hrMasterCached('blood');
 
     $empInfo['M_STATUS_NAME'] = $maritalStatuses[(string)($empInfo['M_STATUS'] ?? '')] ?? '';
     $empInfo['BLOOD_GRP_NAME'] = $bloodGroups[(string)($empInfo['BLOOD_GRP'] ?? '')]
@@ -144,7 +144,7 @@ try {
 
     /* State names: HR_EMPLOYEE_INFO keeps the GST state code ("27"). The list is also
        the State dropdown of the address form, so a new address saves a code too. */
-    $states = hrMaster($hrmsConn, 'state');
+    $states = hrMasterCached('state');
     $stateName = static fn($code) => $states[trim((string)$code)] ?? trim((string)$code);
     $empInfo['STATE_NAME'] = $stateName($empInfo['STATE'] ?? '');
     $empInfo['PERMNT_STATE_NAME'] = $stateName($empInfo['PERMNT_STATE'] ?? '');
@@ -163,7 +163,8 @@ try {
        FAMILY DETAILS
     ===================================================== */
 
-    $spouse = singRec("
+    // One query for all members; split by relation below.
+    $members = multiRec("
         SELECT ID, FM_NAME, FM_RELATION,
                -- age from DOB (the stored AGE column is not kept up to date)
                NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
@@ -171,45 +172,19 @@ try {
                AADHAAR, FM_DEP
         FROM EPT_HR_EMP_FAMILY_INFO
         WHERE EMP_CODE = :emp_code
-        AND FM_RELATION IN ('Wife','Husband')
+        AND FM_RELATION IN ('Wife','Husband','Son','Daughter','Father','Mother')
         AND NVL(STATUS,'A') <> 'd'
-    ", [':emp_code' => $empCode]);
+        ORDER BY ID
+    ", [':emp_code' => $empCode]) ?: [];
 
-    $children = multiRec("
-        SELECT ID, FM_NAME, FM_RELATION,
-               -- age from DOB (the stored AGE column is not kept up to date)
-               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
-               TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
-               AADHAAR, FM_DEP
-        FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE = :emp_code
-        AND FM_RELATION IN ('Son','Daughter')
-        AND NVL(STATUS,'A') <> 'd'
-    ", [':emp_code' => $empCode]);
-
-    $father = singRec("
-        SELECT ID, FM_NAME, FM_RELATION,
-               -- age from DOB (the stored AGE column is not kept up to date)
-               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
-               TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
-               AADHAAR, FM_DEP
-        FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE = :emp_code
-        AND FM_RELATION='Father'
-        AND NVL(STATUS,'A') <> 'd'
-    ", [':emp_code' => $empCode]);
-
-    $mother = singRec("
-        SELECT ID, FM_NAME, FM_RELATION,
-               -- age from DOB (the stored AGE column is not kept up to date)
-               NVL(TO_CHAR(TRUNC(MONTHS_BETWEEN(TRUNC(SYSDATE), TRUNC(DOB)) / 12)), TO_CHAR(AGE)) AGE,
-               TO_CHAR(DOB,'dd-Mon-yyyy') DOB,
-               AADHAAR, FM_DEP
-        FROM EPT_HR_EMP_FAMILY_INFO
-        WHERE EMP_CODE = :emp_code
-        AND FM_RELATION='Mother'
-        AND NVL(STATUS,'A') <> 'd'
-    ", [':emp_code' => $empCode]);
+    $ofRelation = static fn(array $relations) => array_values(array_filter(
+        $members, static fn($m) => in_array($m['FM_RELATION'] ?? '', $relations, true)
+    ));
+    // the first one, as singRec() returned it ([] when none)
+    $spouse   = $ofRelation(['Wife', 'Husband'])[0] ?? [];
+    $father   = $ofRelation(['Father'])[0] ?? [];
+    $mother   = $ofRelation(['Mother'])[0] ?? [];
+    $children = $ofRelation(['Son', 'Daughter']);
 
     /* =====================================================
        SUCCESS RESPONSE
