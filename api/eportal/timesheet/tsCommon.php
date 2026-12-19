@@ -12,6 +12,7 @@
 require_once __DIR__ . "/../common/moduleHead.php";   // session, CSRF, $data, $empCode
 require_once __DIR__ . "/../common/masterData.php";   // EPT_MASTER_DATA: projects, task categories
 require_once __DIR__ . "/../../config/path.php";       // DOCUMENT_ROOT, documentRootPath()
+require_once __DIR__ . "/tsManagerRule.php";            // reporting manager from HRMS
 
 /* Limits: the column sizes in timesheet.sql (characters). */
 const TS_TITLE_MAX = 200;
@@ -569,13 +570,13 @@ function tsFindDay($empCode, $dateYmd)
 /*
  * Reporting managers an employee may pick for a task: active employees of
  * their own department (EPT_BCS_EMPLOYEE.DEPT_CODE), plus the manager recorded
- * in their REPORT_TO even when that person is in another department.
+ * from HRMS (tsManagerOfSql) even when that person is in another department.
  * Returns ['deptCode', 'deptName', 'defaultCode', 'options' => [[value, label]]].
  */
 function tsManagerOptions($empCode)
 {
     $me = multiRec(
-        "SELECT E.DEPT_CODE, E.REPORT_TO,
+        "SELECT E.DEPT_CODE, " . tsManagerOfSql('E') . " AS REPORT_TO,
                 (SELECT D.DESCR FROM EPT_BCS_DEPARTMENT D WHERE D.DEPT_CODE = E.DEPT_CODE) AS DEPT_NAME
            FROM EPT_BCS_EMPLOYEE E
           WHERE E.EMP_CODE = :EMP_CODE",
@@ -619,16 +620,14 @@ const TS_REPORT_MAX_DAYS = 92;
 const TS_REPORT_ROUTE = 'eportal/timesheet-report';   // EPT_SUBMENU.PROG_URL
 
 /*
- * A reporting manager is someone who is an active employee's REPORT_TO, or
+ * A reporting manager is an active employee's manager in HRMS (tsManagerRule.php), or
  * who has been picked as reporting manager on a timesheet task.
  * (getMenu.php shows the report menu with the same rule.)
  */
 function tsIsManager($empCode)
 {
     $rows = multiRec(
-        "SELECT 1 AS Y FROM DUAL
-          WHERE EXISTS (SELECT 1 FROM EPT_BCS_EMPLOYEE WHERE REPORT_TO = :EMP_CODE AND STATUS = 'A')
-             OR EXISTS (SELECT 1 FROM EPT_TIMESHEET_TASK WHERE REPORT_TO = :EMP_CODE)",
+        "SELECT 1 AS Y FROM DUAL WHERE " . tsIsManagerSql(),
         [':EMP_CODE' => $empCode]
     );
     return !empty($rows);
@@ -689,14 +688,15 @@ function tsReportRows($managerCode, $from, $to, $empCode = '')
     );
 }
 
-/* Employees for the report's filter: the manager, plus everyone who reports to them. */
+/* Employees for the report's filter: the manager, everyone who reports to them in HRMS,
+   and anyone who has sent them a timesheet task. */
 function tsReportEmployees($managerCode)
 {
     return multiRec(
         "SELECT E.EMP_CODE, TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS EMP_NAME
            FROM EPT_BCS_EMPLOYEE E
           WHERE E.EMP_CODE = :MANAGER
-             OR (E.REPORT_TO = :MANAGER AND E.STATUS = 'A')
+             OR (E.STATUS = 'A' AND " . tsManagerOfSql('E') . " = :MANAGER)
              OR E.EMP_CODE IN (SELECT H.EMP_CODE FROM EPT_TIMESHEET H
                                  JOIN EPT_TIMESHEET_TASK T ON T.TS_ID = H.ID
                                 WHERE T.REPORT_TO = :MANAGER)

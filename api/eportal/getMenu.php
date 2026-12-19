@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../config/functions.php";
 require_once __DIR__ . "/../config/utils.php";
+require_once __DIR__ . "/timesheet/tsManagerRule.php";
 
 header("Content-Type: application/json");
 
@@ -145,15 +146,13 @@ try {
     /* ===========================================
        DAILY TIMESHEET REPORT
        Shown to reporting managers only, whatever their profile: someone who
-       is an active employee's REPORT_TO or was picked as reporting manager
+       is an active employee's manager in HRMS or was picked as reporting manager
        on a timesheet task (same rule as timesheet/tsCommon.php tsIsManager).
     =========================================== */
     $tsReportRoute = 'eportal/timesheet-report';
 
     $isManager = !empty(multiRec(
-        "SELECT 1 AS Y FROM DUAL
-          WHERE EXISTS (SELECT 1 FROM EPT_BCS_EMPLOYEE WHERE REPORT_TO = :EMP_CODE AND STATUS = 'A')
-             OR EXISTS (SELECT 1 FROM EPT_TIMESHEET_TASK WHERE REPORT_TO = :EMP_CODE)",
+        "SELECT 1 AS Y FROM DUAL WHERE " . tsIsManagerSql(),
         [':EMP_CODE' => $empCode]
     ));
 
