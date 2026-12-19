@@ -12,7 +12,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 
 try {
-    tsRequireManager($empCode);
+    tsRequireReportAccess($empCode);
     [$from, $to, $filterEmp] = tsReportFilters($data ?? []);
 
     $rows = tsReportRows($empCode, $from, $to, $filterEmp);

@@ -9,7 +9,7 @@
 require_once __DIR__ . "/tsCommon.php";
 
 try {
-    tsRequireManager($empCode);
+    tsRequireReportAccess($empCode);
     [$from, $to, $filterEmp] = tsReportFilters($data ?? []);
 
     $rows = tsReportRows($empCode, $from, $to, $filterEmp);
