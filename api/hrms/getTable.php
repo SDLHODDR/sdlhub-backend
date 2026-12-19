@@ -140,13 +140,23 @@ try {
                 AND tasks.TASK_ID IN ({$exit_in})
             -- Current office row; a new joiner whose office starts on a future joining
             -- date has none yet, so fall back to the latest row.
-            LEFT JOIN HR_EMP_OFFICE_DET OFF_JOIN
-                ON OFF_JOIN.ID = (
-                    SELECT MAX(O.ID) KEEP (DENSE_RANK FIRST ORDER BY
-                            CASE WHEN SYSDATE BETWEEN O.EFFEC_FROM AND NVL(O.EFFEC_TO, DATE '3000-03-01') THEN 0 ELSE 1 END,
-                            O.EFFEC_FROM DESC)
+            -- Picked in an inline view: the live DB (older Oracle) refuses an outer
+            -- join to a subquery (ORA-01799), which emptied this whole list there.
+            LEFT JOIN (
+                SELECT EMP_CODE, DESI_ID, ORG_LOC_ID
+                FROM (
+                    SELECT O.EMP_CODE, O.DESI_ID, O.ORG_LOC_ID,
+                           ROW_NUMBER() OVER (PARTITION BY O.EMP_CODE ORDER BY
+                               CASE WHEN SYSDATE BETWEEN O.EFFEC_FROM AND NVL(O.EFFEC_TO, DATE '3000-03-01') THEN 0 ELSE 1 END,
+                               O.EFFEC_FROM DESC, O.ID DESC) AS RN
                     FROM HR_EMP_OFFICE_DET O
-                    WHERE O.EMP_CODE = tasks.TRAN_CODE)
+                    WHERE O.EMP_CODE IN (
+                        SELECT UT.TRAN_CODE FROM HR_USER_TASKS UT
+                        WHERE UT.STATUS = 'O' AND UT.TASK_ID IN ({$joining_in}))
+                )
+                WHERE RN = 1
+            ) OFF_JOIN
+                ON OFF_JOIN.EMP_CODE = tasks.TRAN_CODE
                 AND tasks.TASK_ID IN ({$joining_in})
             LEFT JOIN HR_RECRUITMENT REC
                 ON REC.ID = tasks.TRAN_CODE
