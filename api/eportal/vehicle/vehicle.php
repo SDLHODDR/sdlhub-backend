@@ -127,16 +127,16 @@ try {
 
         // One save at a time per car, so the comparison below is with the true last reading.
         vehicleRows($con, "SELECT ID FROM EPT_CAR_INFO WHERE ID = :car_id FOR UPDATE", [':car_id' => $carId]);
-        $last = vehicleRows($con, "
+        $last = (int)(vehicleRows($con, "
             SELECT READING FROM EPT_CAR_LOG
              WHERE ID = (SELECT MAX(ID) FROM EPT_CAR_LOG WHERE CAR_ID = :car_id)",
-            [':car_id' => $carId])[0]['READING'] ?? 0;
+            [':car_id' => $carId])[0]['READING'] ?? 0);
 
-        if ((int)$reading <= (int)$last) {
+        // A reading is entered before and after every trip, so the same reading as the last
+        // one is normal (the car has not moved since). It may never go down.
+        if ((int)$reading < $last) {
             oci_rollback($con);
-            apiResponse(false, (int)$reading === (int)$last
-                ? "Reading $last is already saved."
-                : "Reading cannot be less than the last reading ($last).", null, 422);
+            apiResponse(false, "Reading cannot be less than the last reading ($last).", null, 422);
         }
 
         vehicleQuery($con, "
