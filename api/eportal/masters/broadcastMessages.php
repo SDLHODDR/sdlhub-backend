@@ -5,15 +5,17 @@
  * ePortal from SHOW_FROM to the end of SHOW_TO until the employee clicks "OK, got it"
  * (eportal/broadcast/myBroadcasts.php).
  *
- * GET                 -> { rows, departments, types }
+ * GET                 -> { rows, departments, types, statuses } (types / statuses: EPT_MASTER_DATA)
  * GET ?readers=<id>   -> who has read message <id>: [{ empCode, name, dept, readOn }]
  * POST { id?, title, message (editor HTML), msgType, forAll: Y|N, deptIds: [], showFrom: YYYY-MM-DD,
  *        showTo: YYYY-MM-DD, status: A|C, showAgain: bool }
  *      showAgain (edit only): forget who has read it, so everyone sees it again.
+ * POST { action: 'delete', id } -> delete; refused once someone has read it (close it instead).
  */
 require_once __DIR__ . "/mastersCommon.php";
 require_once __DIR__ . "/../common/masterData.php";
 require_once __DIR__ . "/../common/richText.php";
+require_once __DIR__ . "/../common/broadcastStamp.php";
 header('Content-Type: application/json');
 
 const BC_ROUTE = 'eportal/broadcast-messages';
@@ -66,10 +68,12 @@ try {
                    (SELECT COUNT(*) FROM EPT_BROADCAST_READ R WHERE R.BROADCAST_ID = B.ID) AS READ_COUNT,
                    (SELECT COUNT(*) FROM EPT_BCS_EMPLOYEE E
                      WHERE E.STATUS = 'A'
+                       -- B.ID only in WHERE: the live DB (11g) rejects it in a nested JOIN ... ON (ORA-00904)
                        AND (B.FOR_ALL = 'Y' OR EXISTS (
-                            SELECT 1 FROM EPT_HR_EMP_OFFICE_DET O
-                              JOIN EPT_BROADCAST_DEPT BD ON BD.DEPT_ID = O.DEPT_ID AND BD.BROADCAST_ID = B.ID
-                             WHERE O.EMP_CODE = E.EMP_CODE AND " . BC_CURRENT_DEPT . "))) AS TARGET_COUNT,
+                            SELECT 1 FROM EPT_HR_EMP_OFFICE_DET O, EPT_BROADCAST_DEPT BD
+                             WHERE BD.BROADCAST_ID = B.ID
+                               AND BD.DEPT_ID = O.DEPT_ID
+                               AND O.EMP_CODE = E.EMP_CODE AND " . BC_CURRENT_DEPT . "))) AS TARGET_COUNT,
                    B.CREATED_BY,
                    (SELECT TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = B.CREATED_BY) AS CREATED_NAME,
                    TO_CHAR(B.CREATED_ON, 'DD-Mon-YYYY HH24:MI') AS CREATED_ON
@@ -102,11 +106,41 @@ try {
             ], $rows),
             'departments' => array_map(fn($d) => ['value' => (string)$d['DEPT_ID'], 'label' => (string)$d['DEPT_DESC']], $departments),
             'types'       => masterDataCodeOptions(MASTER_BROADCAST_TYPE),
+            // the list, or Active / Closed until its SQL is run
+            'statuses'    => masterDataCodeOptions(MASTER_BROADCAST_STATUS)
+                ?: [['value' => 'A', 'label' => 'Active'], ['value' => 'C', 'label' => 'Closed']],
         ]);
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         apiResponse(false, "Invalid request method.", null, 405);
+    }
+
+    if (($data['action'] ?? '') === 'delete') {
+        $id = trim((string)($data['id'] ?? ''));
+        if (!ctype_digit($id)) {
+            apiResponse(false, "Invalid message.", null, 422);
+        }
+        $row = singRec("
+            SELECT B.ID, (SELECT COUNT(*) FROM EPT_BROADCAST_READ R WHERE R.BROADCAST_ID = B.ID) AS READ_COUNT
+              FROM EPT_BROADCAST B WHERE B.ID = :id", [':id' => $id]);
+        if (empty($row['ID'])) {
+            apiResponse(false, "This message no longer exists.", null, 404);
+        }
+        if ((int)$row['READ_COUNT'] > 0) {
+            apiResponse(false, "This message has already been read by {$row['READ_COUNT']} employee(s), so it cannot be deleted. Edit it and set the status to Closed instead.", null, 409);
+        }
+        startQry();
+        // Its departments go with it (on delete cascade); the check again for a read in between.
+        executeQry("
+            DELETE FROM EPT_BROADCAST B
+             WHERE B.ID = :id
+               AND NOT EXISTS (SELECT 1 FROM EPT_BROADCAST_READ R WHERE R.BROADCAST_ID = B.ID)", '', '', [':id' => $id]);
+        if (!endQry()) {
+            apiResponse(false, "Unable to delete the message. Please try again.", null, 500);
+        }
+        bcTouchStamp();   // open popups drop it
+        apiResponse(true, "Broadcast message deleted.");
     }
 
     $id        = trim((string)($data['id'] ?? ''));
@@ -141,11 +175,17 @@ try {
     if (!mastersIsDate($showFrom)) $errors['showFrom'] = "Select the date to show it from.";
     if (!mastersIsDate($showTo)) $errors['showTo'] = "Select the last date to show it.";
     elseif (empty($errors['showFrom']) && $showTo < $showFrom) $errors['showTo'] = "Must be on or after the From date.";
-    if (!in_array($status, ['A', 'C'], true)) $errors['status'] = "Select the status.";
+    // A / C only (table check): the list in Maintenance > Masters can rename them, not add codes.
+    // Before sql/eportal/2026-12-21_broadcast_status_master.sql is run the list is empty: A / C are accepted.
+    $statusList = masterDataRows(MASTER_BROADCAST_STATUS, true);
+    if (!in_array($status, ['A', 'C'], true)
+        || ($statusList && !masterDataIsActiveCode(MASTER_BROADCAST_STATUS, $status))) {
+        $errors['status'] = "Select the status.";
+    }
 
     $old = null;
     if ($id !== '' && empty($errors['id'])) {
-        $old = singRec("SELECT ID, MSG_TYPE FROM EPT_BROADCAST WHERE ID = :id", [':id' => $id]);
+        $old = singRec("SELECT ID, MSG_TYPE, STATUS FROM EPT_BROADCAST WHERE ID = :id", [':id' => $id]);
         if (empty($old['ID'])) {
             apiResponse(false, "This message no longer exists.", null, 404);
         }
@@ -153,6 +193,9 @@ try {
     // A closed (renamed) type that the message already has stays allowed on edit.
     if (!empty($errors['msgType']) && $old && $old['MSG_TYPE'] === $msgType) {
         unset($errors['msgType']);
+    }
+    if (!empty($errors['status']) && $old && $old['STATUS'] === $status && in_array($status, ['A', 'C'], true)) {
+        unset($errors['status']);
     }
     // An active message whose last day is already over would never be shown.
     if (empty($errors['showTo']) && $status === 'A') {
@@ -203,6 +246,7 @@ try {
     if (!endQry()) {
         apiResponse(false, "Unable to save the message. Please try again.", null, 500);
     }
+    bcTouchStamp();   // logged-in employees' popups pick it up within seconds
     apiResponse(true, $old ? "Broadcast message updated." : "Broadcast message saved.");
 } catch (Throwable $e) {
     logOracleError(['message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()], 'broadcastMessages.php');

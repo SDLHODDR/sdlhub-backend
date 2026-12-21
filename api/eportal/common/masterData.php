@@ -22,6 +22,7 @@ const MASTER_TRAVEL_MODE = 'TRAVEL_MODE';
 const MASTER_TRAVEL_CLASS = 'TRAVEL_CLASS';
 const MASTER_TASK_STATUS = 'TIMESHEET_TASK_STATUS';
 const MASTER_BROADCAST_TYPE = 'BROADCAST_TYPE'; // I Information, A Important, U Urgent (popup colour by code)
+const MASTER_BROADCAST_STATUS = 'BROADCAST_STATUS'; // A Active (shown), C Closed (not shown)
 
 /* Lists whose NAME is stored in the records: where, and how many bytes the column holds.
    'fixed': names the program itself relies on; they cannot be deleted, renamed or made inactive. */
@@ -32,6 +33,7 @@ const MASTER_CODE_LISTS = [
     MASTER_TRAVEL_CLASS       => ['table' => 'EPT_BCS_TRVLTKT_REQUEST', 'column' => 'TRVL_CLASS',    'max' => 20, 'record' => 'ticket request'],
     MASTER_TASK_STATUS        => ['table' => 'EPT_TIMESHEET_TASK',      'column' => 'TASK_STATUS',   'max' => 1,  'record' => 'timesheet task', 'fixed' => ['C']],
     MASTER_BROADCAST_TYPE     => ['table' => 'EPT_BROADCAST',           'column' => 'MSG_TYPE',      'max' => 1,  'record' => 'broadcast message', 'fixed' => ['I', 'A', 'U']],
+    MASTER_BROADCAST_STATUS   => ['table' => 'EPT_BROADCAST',           'column' => 'STATUS',        'max' => 1,  'record' => 'broadcast message', 'fixed' => ['A', 'C']],
 ];
 
 /* Rows with this CATEGORY are the lists themselves (left side of Maintenance > Masters). */
