@@ -59,17 +59,18 @@ if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
     if (!isset($_SESSION['last_activity'])) {
         $_SESSION['last_activity'] = time();
     } elseif (time() - $_SESSION['last_activity'] >= SESSION_IDLE_TIMEOUT) {
-        // Record the logout in SDL_USER_LOGIN_LOG, dated when the session ran out
-        // (it is noticed only now, on the next request). Written at the end of the
-        // request so the endpoint itself is not affected.
+        // Record the end of the session in SDL_USER_LOGIN_LOG as 'T' (timed out), dated at
+        // the user's last activity, so the login report counts the time really used and not
+        // the idle minutes after it (it is noticed only now, on the next request). Written
+        // at the end of the request so the endpoint itself is not affected.
         $idleEmpCode = (string)$_SESSION['emp_code'];
-        $idleSecondsAgo = time() - ((int)$_SESSION['last_activity'] + SESSION_IDLE_TIMEOUT);
+        $idleSecondsAgo = max(0, time() - (int)$_SESSION['last_activity']);
         register_shutdown_function(function () use ($idleEmpCode, $idleSecondsAgo) {
             try {
                 require_once __DIR__ . '/logger.php';
                 require_once __DIR__ . '/db.php';
                 $conn = db_login();
-                recordUserAuthLog($conn, $idleEmpCode, 'O', SDL_AUTH_APP_ID, $idleSecondsAgo);
+                recordUserAuthLog($conn, $idleEmpCode, 'T', SDL_AUTH_APP_ID, $idleSecondsAgo);
             } catch (Throwable $e) {
                 error_log('Inactivity logout log failed: ' . $e->getMessage());
             }
@@ -166,7 +167,7 @@ if (!function_exists('activeSessionFile')) {
     /**
      * Called on login. An earlier session of $empCode that timed out without ever
      * coming back (browser closed, computer shut down) has no logout in
-     * SDL_USER_LOGIN_LOG yet: write it now, dated when the session ran out, and
+     * SDL_USER_LOGIN_LOG yet: write it now ('T', dated at its last activity), and
      * delete that session so it is not logged a second time if the old browser returns.
      */
     function closeAbandonedSession(string $sessionId, string $empCode, $loginConn): void
@@ -176,8 +177,9 @@ if (!function_exists('activeSessionFile')) {
             return; // already ended (and logged), or still in use
         }
 
-        $endedAt = $info['last_activity'] > 0 ? $info['last_activity'] + SESSION_IDLE_TIMEOUT : time();
-        recordUserAuthLog($loginConn, $empCode, 'O', SDL_AUTH_APP_ID, max(0, time() - $endedAt));
+        // 'T' (timed out), dated at the last activity (see the idle logout above).
+        $endedAt = $info['last_activity'] > 0 ? $info['last_activity'] : time();
+        recordUserAuthLog($loginConn, $empCode, 'T', SDL_AUTH_APP_ID, max(0, time() - $endedAt));
         @unlink($info['file']);
     }
 

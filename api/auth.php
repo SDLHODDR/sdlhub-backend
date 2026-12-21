@@ -205,6 +205,8 @@ try {
 
     // EPP year / site are chosen once per login: a new login asks again.
     unset($_SESSION['epp_context']);
+    // The first portal opened after this login is written to the login log (portalVisit.php).
+    unset($_SESSION['portal_current']);
 
     $_SESSION['emp_code'] = $user['EMP_CODE'];
     $_SESSION['name'] = $user['NAME'];

@@ -190,16 +190,29 @@ if (!defined('SDL_AUTH_APP_ID')) {
  * i.e. a local reverse proxy or the Vite dev server). Anyone else could put any
  * address in that header. Client-IP headers are ignored.
  */
+/**
+ * "::ffff:192.168.1.5" -> "192.168.1.5". A server listening on IPv6 sees IPv4 clients in this
+ * "IPv4-mapped" form; it is the same address, so store it the plain way.
+ */
+function authPlainIp(string $ip): string
+{
+    $ip = trim($ip);
+    if (stripos($ip, '::ffff:') === 0 && filter_var(substr($ip, 7), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return substr($ip, 7);
+    }
+    return $ip;
+}
+
 function authClientIp(): string
 {
-    $remote = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $remote = authPlainIp($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
     $trusted = array_filter(array_map('trim', explode(',', (string)($_ENV['TRUSTED_PROXIES'] ?? '127.0.0.1,::1'))));
 
     if (in_array($remote, $trusted, true) && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
         // Walk from the nearest hop back; the first address that is not one of
         // our proxies is the client.
-        $hops = array_reverse(array_map('trim', explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])));
+        $hops = array_reverse(array_map('authPlainIp', explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])));
         foreach ($hops as $hop) {
             if (filter_var($hop, FILTER_VALIDATE_IP) && !in_array($hop, $trusted, true)) {
                 $remote = $hop;
@@ -218,8 +231,13 @@ function authClientIp(): string
  * @param resource    $conn       sdlusers connection (db_login())
  * @param string|null $empCode    Employee code (nothing is written without one)
  * @param string      $status     'Y' login, 'N' wrong code/password, 'C' wrong captcha,
- *                                'O' logout (also when the session ended from inactivity),
+ *                                'O' logout (also when a new login ended the session),
+ *                                'T' session timed out (no activity / browser closed),
+ *                                    dated at the last activity,
+ *                                'S' portal opened in SDL Hub (APP_ID = that portal),
  *                                'R' password reset
+ *                                One session per user (config/session.php), so a user's
+ *                                rows in time order are: Y, S..., then O or T.
  * @param string      $appId      SDL_APPS.ID (default SDL_AUTH_APP_ID)
  * @param int         $secondsAgo When the event happened, in seconds before now
  *                                (an inactivity logout is noticed only on the next request)
@@ -251,7 +269,7 @@ function recordUserAuthLog($conn, ?string $empCode, string $status, string $appI
             ) VALUES (
                 SDL_USER_LOGIN_LOG_SEQ.NEXTVAL, :emp_code, :is_success, :ip_addr,
                 SYSDATE - :seconds_ago / 86400, :app_id
-            )
+            ) RETURNING ID INTO :new_id
         ';
 
         $stmt = @oci_parse($conn, $sql);
@@ -265,12 +283,63 @@ function recordUserAuthLog($conn, ?string $empCode, string $status, string $appI
         oci_bind_by_name($stmt, ':ip_addr', $clientIp);
         oci_bind_by_name($stmt, ':seconds_ago', $secondsAgo);
         oci_bind_by_name($stmt, ':app_id', $appId);
+        $newId = null;
+        oci_bind_by_name($stmt, ':new_id', $newId, 20, SQLT_CHR);
 
         if (!@oci_execute($stmt, OCI_COMMIT_ON_SUCCESS)) {
             $fail(oci_error($stmt)['message'] ?? 'execute error');
+            oci_free_statement($stmt);
+            return;
+        }
+        oci_free_statement($stmt);
+
+        // Device and browser, for the entries the user's browser sends itself (not for a
+        // logout written later for a session that timed out, nor a portal switch).
+        if ($newId !== null && in_array($status, ['Y', 'N', 'C', 'R'], true)) {
+            recordUserAuthDevice($conn, (string)$newId);
+        }
+    } catch (Throwable $e) {
+        $fail($e->getMessage());
+    }
+}
+
+/**
+ * Writes the browser's User-Agent for one SDL_USER_LOGIN_LOG row to
+ * SDLUSERS.SDL_USER_LOGIN_DEVICE (sql/sdlusers/2026-12-20_login_log_device.sql).
+ * Never interrupts the login: before that table exists (ORA-00942) nothing is written and
+ * nothing is logged; any other failure goes to the error log.
+ */
+function recordUserAuthDevice($conn, string $logId): void
+{
+    $agent = trim((string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+    if ($agent === '') {
+        return;
+    }
+    // VARCHAR2(500) holds bytes: cut by bytes, without splitting a character.
+    $agent = mb_strcut($agent, 0, 500, 'UTF-8');
+
+    try {
+        $stmt = @oci_parse($conn, '
+            INSERT INTO SDLUSERS.SDL_USER_LOGIN_DEVICE (LOG_ID, USER_AGENT, CREATED_ON)
+            VALUES (:log_id, :user_agent, SYSDATE)
+        ');
+        if (!$stmt) {
+            return;
+        }
+        oci_bind_by_name($stmt, ':log_id', $logId);
+        oci_bind_by_name($stmt, ':user_agent', $agent);
+        if (!@oci_execute($stmt, OCI_COMMIT_ON_SUCCESS)) {
+            $err = oci_error($stmt);
+            if ((int)($err['code'] ?? 0) !== 942) { // 942: table not created yet
+                $msg = "Login device insert failed (log {$logId}): " . ($err['message'] ?? 'execute error');
+                error_log($msg);
+                if (function_exists('writeErrorLog')) {
+                    @writeErrorLog($msg);
+                }
+            }
         }
         oci_free_statement($stmt);
     } catch (Throwable $e) {
-        $fail($e->getMessage());
+        error_log('Login device insert failed: ' . $e->getMessage());
     }
 }

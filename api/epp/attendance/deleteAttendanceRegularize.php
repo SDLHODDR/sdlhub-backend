@@ -6,7 +6,7 @@
  *
  * In one transaction: each regularization of the employee on the dates is deleted; its
  * attendance row too when nothing was punched, else the row is only unlinked. The employee's
- * outdoor-duty pass (EPORTAL gate pass) on the dates is marked cancelled (X), as before.
+ * outdoor-duty pass (EPORTAL gate pass) on the dates is marked cancelled (X), as before, and its open ePortal tasks are closed.
  */
 
 require_once __DIR__ . "/attendancePopupCommon.php";
@@ -51,8 +51,7 @@ try {
         eppApFail("There is no regularization on these dates. Please reload.", [], 404);
     }
     if (!empty($g)) {
-        $gb = [':p_id' => (string)$g[0]['ID']];
-        eppItemExec("UPDATE EPORTAL.EPT_EMPLOYEE_GPASS SET STATUS = 'X' WHERE ID = TO_NUMBER(:p_id)", $gb);
+        eppApCancelGatePass((string)$g[0]['ID'], (string)$empCode);
     }
     oci_commit($sql___func___con);
     apiResponse(true, "Regularization deleted.");

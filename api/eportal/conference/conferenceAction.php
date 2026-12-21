@@ -314,9 +314,26 @@ if($action == "send_confirmation"){
 $remarks = '<span class="text-info">SENT FOR CONFIRMATION</span>';
 }
 
+/* ================= CANCEL WHILE PENDING =================
+   Cancelled before an admin confirmed it (T): no room was given, so the admins' pending
+   task is withdrawn and no CANCELED task is added (earlier both stayed open, two tasks
+   for one booking). A confirmed booking (A) still adds the CANCELED task below, so the
+   admins know the room is free again. */
+
+$cancelWhilePending = ($action == "cancel" && $booking['STATUS'] === 'T');
+
+if($cancelWhilePending){
+executeQry("
+    UPDATE EPT_USER_TASKS
+       SET STATUS = 'C', AUTH_ON = SYSDATE, CHG_ON = SYSDATE,
+           REMARKS = 'Withdrawn: booking cancelled by the employee before confirmation'
+     WHERE TASK_ID = :task_id AND TRAN_CODE = :id AND STATUS = 'O'", '', '',
+    [':task_id' => (string)$task['ID'], ':id' => $bookingId]);
+}
+
 /* ================= INSERT TASK ================= */
 
-if($action == "cancel" || $action == "send_confirmation"){
+if(($action == "cancel" && !$cancelWhilePending) || $action == "send_confirmation"){
 
 execQry([
 'type'  => 'insert',

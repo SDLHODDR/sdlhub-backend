@@ -12,6 +12,9 @@ require_once __DIR__ . "/../itreturn/itrCommon.php"; // itrEditWindowError()
 
 header("Content-Type: application/json");
 
+/* The month end reminder shows from this day of the month to its last day. */
+const MONTH_END_REMINDER_DAY = 25;
+
 try {
 
     /*
@@ -57,14 +60,6 @@ try {
         // show the widget empty instead of an error popup on every dashboard load.
         apiResponse(true, "No payroll record for this employee.", ["alerts" => [], "meetings" => []]);
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | RELEASE SESSION LOCK
-    |--------------------------------------------------------------------------
-    */
-
-    session_write_close();
 
     /*
     |--------------------------------------------------------------------------
@@ -117,33 +112,57 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | UPCOMING MEETINGS
+    | TODAY'S MEETINGS (info)
     |--------------------------------------------------------------------------
+    | Conference bookings made by or for the employee, today and not over yet:
+    | confirmed (A) and those still waiting for a conference admin (T). Lower-case
+    | keys for MeetingsWidget.jsx. Times from the database clock (IST; PHP runs UTC).
+    | The alert names the next confirmed one that starts within the hour.
     */
 
-    $meetings = multiRec("
+    $meetings = [];
+    foreach (multiRec("
         SELECT
+            c.ID,
             r.ROOM_LABEL,
-            TO_CHAR(c.START_TIME,'HH24:MI') AS START_TIME,
-            TO_CHAR(c.END_TIME,'HH24:MI') AS END_TIME
+            TO_CHAR(c.START_TIME, 'HH24:MI') AS START_TIME,
+            TO_CHAR(c.END_TIME, 'HH24:MI') AS END_TIME,
+            c.STATUS,
+            ROUND((c.START_TIME - SYSDATE) * 1440) AS STARTS_IN
         FROM EPT_CONF_ROOM_TRAN c
         LEFT JOIN EPT_CONF_ROOMS r
             ON r.ID = c.ROOM_ID
         WHERE
-            (c.CHG_BY = :emp_code
-            OR c.BOOK_BY_EMP = :emp_code)
-        AND c.STATUS IN ('A','N','T')
-        AND TRUNC(c.START_TIME) = TRUNC(SYSDATE)
-        AND c.START_TIME >= SYSDATE
-        AND c.START_TIME <= SYSDATE + (1/24)
+            (c.CHG_BY = :emp_code OR c.BOOK_BY_EMP = :emp_code2)
+        AND c.STATUS IN ('A', 'T')
+        AND c.START_TIME >= TRUNC(SYSDATE)
+        AND c.START_TIME < TRUNC(SYSDATE) + 1
+        AND c.END_TIME > SYSDATE
         ORDER BY c.START_TIME
-    ", [':emp_code' => (string)$empCode]);
+    ", [':emp_code' => (string)$empCode, ':emp_code2' => (string)$empCode]) ?: [] as $m) {
+        $meetings[] = [
+            "id"         => $m["ID"],
+            "room_label" => $m["STATUS"] === 'A' ? (string)$m["ROOM_LABEL"] : "Room not confirmed yet",
+            "start_time" => $m["START_TIME"],
+            "end_time"   => $m["END_TIME"],
+            "confirmed"  => $m["STATUS"] === 'A',
+            "starts_in"  => (int)$m["STARTS_IN"],
+        ];
+    }
 
-    if (!empty($meetings)) {
+    $soon = array_values(array_filter($meetings,
+        fn($m) => $m["confirmed"] && $m["starts_in"] >= 0 && $m["starts_in"] <= 60));
 
+    if ($soon) {
+        $first = $soon[0];
+        $when = $first["starts_in"] <= 1 ? "now" : "in " . $first["starts_in"] . " min";
+        $message = "Your meeting in " . $first["room_label"] . " starts at " . $first["start_time"] . " (" . $when . ").";
+        if (count($soon) > 1) {
+            $message .= " " . (count($soon) - 1) . " more in the next hour.";
+        }
         $alerts[] = [
             "type" => "info",
-            "message" => count($meetings)." upcoming meeting(s) in next 1 hour",
+            "message" => $message,
             "actionText" => "View Schedule",
             "actionUrl" => "/eportal/conference-room"
         ];
@@ -151,17 +170,44 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | MONTH END ALERT
+    | MONTH END REMINDER (warning)
     |--------------------------------------------------------------------------
+    | From the 25th (database date, IST) to the month end: check that this month's
+    | leave and outdoor duty requests are applied and approved. Requests of this
+    | month still saved (N) or waiting for approval (T) are counted in the message.
     */
 
-    if ((int)date("d") >= 25) {
+    $today = singRec("SELECT TO_NUMBER(TO_CHAR(SYSDATE, 'DD')) AS DD FROM DUAL");
+
+    if ((int)($today["DD"] ?? 0) >= MONTH_END_REMINDER_DAY) {
+
+        $pending = singRec("
+            SELECT
+                (SELECT COUNT(*) FROM EPT_BCS_EMP_LEAVES_TEMP
+                  WHERE EMP_CODE = :emp_code AND STATUS IN ('N', 'T')
+                    AND LVE_DATE_FR < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), 1)
+                    AND LVE_DATE_TO >= TRUNC(SYSDATE, 'MM')) AS LEAVES,
+                (SELECT COUNT(*) FROM EPT_EMPLOYEE_GPASS
+                  WHERE EMP_CODE = :emp_code2 AND STATUS IN ('N', 'T')
+                    AND GPASS_DATE >= TRUNC(SYSDATE, 'MM')
+                    AND GPASS_DATE < ADD_MONTHS(TRUNC(SYSDATE, 'MM'), 1)) AS ODS
+            FROM DUAL
+        ", [':emp_code' => (string)$empCode, ':emp_code2' => (string)$empCode]);
+
+        $leaves = (int)($pending["LEAVES"] ?? 0);
+        $ods = (int)($pending["ODS"] ?? 0);
+
+        $parts = [];
+        if ($leaves > 0) $parts[] = $leaves . " leave request" . ($leaves > 1 ? "s" : "");
+        if ($ods > 0) $parts[] = $ods . " outdoor duty request" . ($ods > 1 ? "s" : "");
 
         $alerts[] = [
             "type" => "warning",
-            "message" => "Kindly check the status of your leave or OD request to ensure approval.",
-            "actionText" => null,
-            "actionUrl" => null
+            "message" => $parts
+                ? "Month end: you have " . implode(" and ", $parts) . " of this month not sent or not yet approved. Kindly check their status to ensure approval."
+                : "Kindly check the status of your leave or OD request to ensure approval.",
+            "actionText" => $leaves > 0 || !$ods ? "My Leaves" : "My Outdoor Duty",
+            "actionUrl" => $leaves > 0 || !$ods ? "/eportal/leave" : "/eportal/gatepass"
         ];
     }
 

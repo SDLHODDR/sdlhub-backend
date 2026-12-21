@@ -15,7 +15,11 @@ $_ENV["API_ROOT_PATH"] = "http://localhost/sdlhub-backend/api";
 | IP of any load balancer / reverse proxy in front of the API, comma separated.
 */
 
-$_ENV["TRUSTED_PROXIES"] = "127.0.0.1,::1";
+// 192.168.10.144: the live frontend server (nginx), which passes every API request on to
+// this server. Without it the login log showed 192.168.10.144 for every login. nginx there
+// must send "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;" (if it does not,
+// the log keeps showing 192.168.10.144: nothing else changes).
+$_ENV["TRUSTED_PROXIES"] = "127.0.0.1,::1,192.168.10.144";
 
 /*
 |--------------------------------------------------------------------------

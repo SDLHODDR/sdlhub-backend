@@ -87,14 +87,45 @@ if (!empty($data['sendAuth'])) {
         apiResponse(false, "Unable to close the task.", null, 500);
     }
 } else if (!empty($data['resendAuth'])) {
+    /*
+     * Only the employee (or whoever raised it for them) can resend, and only a rejected
+     * request (R). The rejected task stays closed as history: a new approval task (349)
+     * opens for the current manager, as on the first send. (Earlier this reopened every
+     * task 349 of the request, closed duplicates too, whatever the request's status.)
+     */
     try {
+        $gpass = gpRequest($requestId);
+        $me = (string)$empCode;
+        if (empty($gpass['ID']) || ((string)$gpass['EMP_CODE'] !== $me && (string)$gpass['CHG_BY'] !== $me)) {
+            apiResponse(false, "Outdoor Duty request not found.", null, 404);
+        }
+        if ($gpass['STATUS'] !== 'R') {
+            $state = ['N' => 'not sent yet; use Send for Auth', 'T' => 'already pending authorization', 'A' => 'already approved', 'X' => 'cancelled'][$gpass['STATUS']] ?? 'not in a state that can be resent';
+            apiResponse(false, "This outdoor duty request is {$state}.", null, 409);
+        }
+        $openAuth = singRec("SELECT COUNT(*) CNT FROM EPT_USER_TASKS WHERE TASK_ID = '349' AND TRAN_CODE = :id AND STATUS = 'O'",
+            [':id' => $requestId]);
+        if ((int)($openAuth['CNT'] ?? 0) > 0) {
+            apiResponse(false, "This outdoor duty request is already pending authorization.", null, 409);
+        }
+        $manager = gpManagerOf($gpass['EMP_CODE']);
+
         startQry();
 
-        executeQry("UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'T', CHG_BY = :chg_by, CHG_ON = SYSDATE WHERE ID = :id", '', '',
-            [':chg_by' => trim(strtoupper((string)$empCode)), ':id' => $requestId]);
+        // STATUS in the WHERE: if it changed meanwhile (resent twice, cancelled), nothing is resent.
+        $resentId = executeQry("
+            UPDATE EPT_EMPLOYEE_GPASS SET STATUS = 'T', CHG_BY = :chg_by, CHG_ON = SYSDATE
+             WHERE ID = :id AND STATUS = 'R'
+            RETURNING ID INTO :resentId", 'resentId', '',
+            [':chg_by' => $me, ':id' => $requestId]);
+        if (!$resentId) {
+            endQry();
+            apiResponse(false, "This Outdoor Duty request has just been updated. Please refresh and try again.", null, 409);
+        }
 
-        executeQry("UPDATE EPT_USER_TASKS SET STATUS = 'O', AUTH_ON = SYSDATE WHERE TASK_ID = '349' AND TRAN_CODE = :id", '', '',
-            [':id' => $requestId]);
+        gpCreateAuthTask($gpass, $manager, $me);
+
+        gpMailManager($gpass, $manager, $me, 'Hi<br><br>The Following Outdoor Duty Request has been Resent for Authorization.');
 
         if (!endQry()) {
             apiResponse(false, "Unable to resend for authorization", null, 500);

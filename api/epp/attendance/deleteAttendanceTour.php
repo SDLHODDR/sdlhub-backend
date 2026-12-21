@@ -6,7 +6,7 @@
  *
  * In one transaction: the tour covering the day is deleted with the regularization and the
  * attendance row of its date; the employee's tour gate pass (EPORTAL, OUT_TYPE TO) of the day
- * is marked cancelled (X), as before.
+ * is marked cancelled (X), as before, and its open ePortal tasks are closed.
  */
 
 require_once __DIR__ . "/attendancePopupCommon.php";
@@ -51,8 +51,7 @@ try {
         eppItemExec("DELETE FROM BCS_ATTD_REGULARIZE_TOUR WHERE ID = TO_NUMBER(:p_id)", $db);
     }
     if (!empty($g)) {
-        $gb = [':p_id' => (string)$g[0]['ID']];
-        eppItemExec("UPDATE EPORTAL.EPT_EMPLOYEE_GPASS SET STATUS = 'X' WHERE ID = TO_NUMBER(:p_id)", $gb);
+        eppApCancelGatePass((string)$g[0]['ID'], (string)$empCode);
     }
     oci_commit($sql___func___con);
     apiResponse(true, "Tour deleted.");

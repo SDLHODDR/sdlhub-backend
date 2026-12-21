@@ -129,3 +129,23 @@ function eppApShow(string $iso): string
 {
     return $iso === '' ? '' : date('d-M-Y', strtotime($iso));
 }
+
+/**
+ * Marks an EPORTAL outdoor duty / tour gate pass cancelled (X) when its tour or
+ * regularization is deleted here, and closes its open ePortal tasks: the manager's
+ * approval (349), the employee's post meeting remarks (22) and the manager's review (21).
+ * Without that the tasks stayed open in ePortal for a cancelled request.
+ */
+function eppApCancelGatePass(string $gpassId, string $by): void
+{
+    $b = [':p_id' => $gpassId, ':p_by' => $by];
+    eppItemExec("UPDATE EPORTAL.EPT_EMPLOYEE_GPASS SET STATUS = 'X', CHG_BY = :p_by, CHG_ON = SYSDATE WHERE ID = TO_NUMBER(:p_id)", $b);
+    $t = [':p_id' => $gpassId, ':p_by' => $by];
+    eppItemExec(
+        "UPDATE EPORTAL.EPT_USER_TASKS
+            SET STATUS = 'C', AUTH_BY = :p_by, AUTH_ON = SYSDATE, CHG_ON = SYSDATE,
+                REMARKS = 'Closed: outdoor duty cancelled in EPP attendance'
+          WHERE TASK_ID IN ('349', '22', '21') AND TRAN_CODE = :p_id AND STATUS = 'O'",
+        $t
+    );
+}

@@ -59,47 +59,50 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | RELEASE SESSION LOCK
-    |--------------------------------------------------------------------------
-    */
-
-    session_write_close();
-
-    /*
-    |--------------------------------------------------------------------------
     | CURRENT FINANCIAL YEAR
     |--------------------------------------------------------------------------
+    | The accounting period's code ("26-27"), as saveRegime.php stores FY and the
+    | EPP Income Tax Verify screen reads it. (Earlier "2026-27" was built from the
+    | PHP clock, which never matched, so the popup never showed.)
     */
 
-    $year  = date("Y");
-    $month = date("m");
+    $period = singRec("
+        SELECT CODE
+        FROM EPT_BCS_ACCT_PERIOD
+        WHERE SYSDATE BETWEEN FR_DATE AND TO_DATE
+    ");
+    $fy = trim((string)($period["CODE"] ?? ""));
 
-    $fy = ($month >= 4)
-        ? $year . "-" . substr($year + 1, -2)
-        : ($year - 1) . "-" . substr($year, -2);
+    if ($fy === "") {
+        apiResponse(true, "No current financial year.", null);
+    }
 
     /*
     |--------------------------------------------------------------------------
-    | FETCH LATEST REMARK
+    | REMARK FROM ACCOUNTS
     |--------------------------------------------------------------------------
+    | Sent from EPP Income Tax Verify (saveItVerify.php: REMARKS, ACTIONED_BY).
+    | Shown until accounts verify the year (STATUS 'A'): the remark is kept then.
     */
 
     $row = plainRec(singRec("
         SELECT
             REMARKS,
+            ACTIONED_BY,
             EPT_GET_EMP_NAME(ACTIONED_BY) AS ACCT_NAME
         FROM (
             SELECT
                 REMARKS,
                 ACTIONED_BY
             FROM EPT_BCS_ITAX_EMP_REGIME
-            WHERE FY = :fy
+            WHERE TRIM(FY) = :fy
             AND EMP_ID = :emp_id
             AND REMARKS IS NOT NULL
+            AND NVL(STATUS, ' ') <> 'A'
             ORDER BY ID DESC
         )
         WHERE ROWNUM = 1
-    ", [':emp_id' => (string)$empId, ':fy' => (string)$fy]));
+    ", [':emp_id' => (string)$empId, ':fy' => $fy]));
 
     /*
     |--------------------------------------------------------------------------
@@ -112,7 +115,8 @@ try {
     if (!empty($row)) {
         $data = [
             "remarks" => $row["REMARKS"],
-            "by"       => $row["ACCT_NAME"]
+            "by"      => trim((string)($row["ACCT_NAME"] ?? "")) ?: (string)($row["ACTIONED_BY"] ?? "Accounts"),
+            "fy"      => $fy
         ];
     }
 
