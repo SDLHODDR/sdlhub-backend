@@ -52,7 +52,21 @@ try {
             T.EMP_CODE_FOR,
             INITCAP(EPT_GET_EMP_NAME(T.EMP_CODE_FOR)) AS ASSIGNED_NAME,
             (SELECT EPT_GET_DEPT_NAME(HR_GET_DEPTCODE_ID(E.DEPT_CODE))
-               FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = T.EMP_CODE_FOR) AS ASSIGNED_DEPT
+               FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = T.EMP_CODE_FOR) AS ASSIGNED_DEPT,
+            -- Purpose / subject typed on the request itself (TRAN_CODE = the request ID):
+            -- outdoor duty = purpose of visit, leave = reason, ticket = remarks,
+            -- conference = reason for the meeting.
+            CASE
+                WHEN NOT REGEXP_LIKE(T.TRAN_CODE, '^[0-9]+$') THEN NULL
+                WHEN T.TASK_ID IN (349, 21, 22) THEN
+                    (SELECT G.REMARKS FROM EPT_EMPLOYEE_GPASS G WHERE G.ID = TO_NUMBER(T.TRAN_CODE))
+                WHEN T.TASK_ID = 109 THEN
+                    (SELECT L.REASON FROM EPT_BCS_EMP_LEAVES_TEMP L WHERE L.ID = TO_NUMBER(T.TRAN_CODE))
+                WHEN T.TASK_ID = 346 THEN
+                    (SELECT K.REMARKS FROM EPT_BCS_TRVLTKT_REQUEST K WHERE K.ID = TO_NUMBER(T.TRAN_CODE))
+                WHEN T.TASK_ID = 357 THEN
+                    (SELECT C.REMARKS FROM EPT_CONF_ROOM_TRAN C WHERE C.ID = TO_NUMBER(T.TRAN_CODE))
+            END AS PURPOSE
         FROM EPT_USER_TASKS T
         LEFT JOIN EPT_TASK_MASTER M ON M.ID = T.TASK_ID
         WHERE T.STATUS = 'O'
@@ -115,6 +129,7 @@ try {
             'taskName'     => paText($r['TASK_NAME'] ?: (PA_TASK_NAMES[$taskId] ?? "Task $taskId")),
             'tranCode'     => paText($r['TRAN_CODE']),
             'details'      => paText($r['TRAN_DESC']),
+            'purpose'      => paText($r['PURPOSE']),
             'createdOn'    => $r['CREATED_ON'] ?: '',
             'createdYmd'   => $r['CREATED_YMD'] ?: '',
             'ageDays'      => max(0, (int)$r['AGE_DAYS']),
@@ -190,12 +205,13 @@ try {
     // Sheet 2: every task
     $sheet2 = $book->createSheet();
     $sheet2->setTitle('All Tasks');
-    $sheet2->fromArray(['Task', 'Details', 'Raised By', 'Assigned To', 'Department', 'Created On', 'Pending (days)', 'Due On', 'Overdue', 'Ref No'], null, 'A1');
+    $sheet2->fromArray(['Task', 'Details', 'Purpose of Visit', 'Raised By', 'Assigned To', 'Department', 'Created On', 'Pending (days)', 'Due On', 'Overdue', 'Ref No'], null, 'A1');
     $row = 2;
     foreach ($tasks as $t) {
         $sheet2->fromArray([
             $t['taskName'],
             $t['details'],
+            $t['purpose'],
             trim("{$t['raisedBy']} - {$t['raisedByName']}", ' -'),
             $t['assignedTo'] !== '' ? "{$t['assignedTo']} - {$t['assignedName']}"
                 : "Group: {$t['groupName']}" . ($t['groupPeople'] ? ' - ' . implode(', ', $t['groupPeople']) : ''),
