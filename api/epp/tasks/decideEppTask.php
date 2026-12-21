@@ -125,6 +125,21 @@ try {
         require_once __DIR__ . "/../qa/qcTableCommon.php";
         eppQctCheckDecide($loaded['tranCode']);
     }
+    // Sales Order: only while pending, from the order's company; authorizing needs enough PDC.
+    if ($loaded && $loaded['group'] === 'soposo') {
+        require_once __DIR__ . "/../sales/soCommon.php";
+        eppSoCheckDecide($loaded['tranCode'], $decision);
+    }
+    // Sales Forecast: only while pending, from the forecast's company.
+    if ($loaded && $loaded['group'] === 'sf') {
+        require_once __DIR__ . "/../sales/forecastCommon.php";
+        eppSfCheckDecide($loaded['tranCode']);
+    }
+    // SO Despatch: only while pending, from the despatch's company; authorizing needs the sale order still open.
+    if ($loaded && $loaded['group'] === 'sales_despatch') {
+        require_once __DIR__ . "/../sales/despCommon.php";
+        eppSdpCheckDecide($loaded['tranCode'], $decision);
+    }
     // Scheme: only while pending.
     if ($loaded && $loaded['group'] === 'scheme') {
         require_once __DIR__ . "/../sales/schemeCommon.php";
@@ -296,6 +311,19 @@ try {
     // QC Table: authorizing sets it Authorized; rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'qc_table') {
         eppQctDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Sales Order: authorizing opens it, adds it to S4 and makes the SO-PO-SO orders; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'soposo') {
+        eppSoDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Sales Forecast: authorizing sets it Authorized (Production Plan / MRP read it); rejecting sets it back to not sent.
+    if ($loaded && $loaded['group'] === 'sf') {
+        eppSfDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // SO Despatch: authorizing makes the invoice (stock issued, accounts posted, e-invoice / amendment tasks; for an order
+    // made from a purchase order also the goods receipt, voucher and despatch at the other company); rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'sales_despatch') {
+        eppSdpDecided($loaded['tranCode'], $decision, $empCode);
     }
     // Scheme: authorizing sets it Authorized and confirmed (sales orders offer it); rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'scheme') {
