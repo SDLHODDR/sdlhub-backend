@@ -79,10 +79,10 @@ function eppVchAnalyses(string $acct, array $keep = []): array
     foreach ($keep as $i => $k) {
         $b[":p_k{$i}"] = $k;
     }
+    $listed = "A.STATUS = 'A' AND EXISTS (SELECT 1 FROM BCS_ACCT_ANALYSIS M WHERE TRIM(M.ACCT_CODE) = :p_acct AND TRIM(M.ANAL_CODE) = TRIM(A.ANAL_CODE))";
     $rows = multiRec(
-        "SELECT TRIM(A.ANAL_CODE) AS V, A.DESCR AS D, A.STATUS FROM BCS_ANALYSIS A
-          WHERE (A.STATUS = 'A' AND EXISTS (SELECT 1 FROM BCS_ACCT_ANALYSIS M
-                                             WHERE TRIM(M.ACCT_CODE) = :p_acct AND TRIM(M.ANAL_CODE) = TRIM(A.ANAL_CODE)))"
+        "SELECT TRIM(A.ANAL_CODE) AS V, A.DESCR AS D, A.STATUS, CASE WHEN {$listed} THEN 1 ELSE 0 END AS LISTED FROM BCS_ANALYSIS A
+          WHERE ({$listed})"
             . ($keep ? " OR TRIM(A.ANAL_CODE) IN (" . implode(', ', array_filter(array_keys($b), fn($k) => $k !== ':p_acct')) . ")" : '') . "
           ORDER BY 2, 1",
         $b
@@ -91,7 +91,7 @@ function eppVchAnalyses(string $acct, array $keep = []): array
         $active = trim((string)$r['STATUS']) === 'A';
         $d = trim((string)$r['D']);
         return ['value' => $r['V'], 'label' => ($d !== '' ? $d : $r['V']) . ($active ? '' : ' (Inactive)')]
-            + ($active ? [] : ['inactive' => true]);
+            + ($active ? [] : ['inactive' => true]) + ((string)$r['LISTED'] === '0' ? ['kept' => true] : []); // kept: see eppTsPickable
     }, $rows);
 }
 

@@ -3,8 +3,8 @@
  * Uploaded documents of the EPP screens (Address Book photo, ticket / bill documents):
  * checked by extension and content type, stored under uploads/epp/<folder>/YYYY/MM with a
  * random name, and opened only by the path saved in the database.
- * Old EPP uploads (assets/tran_doc/...) open only when EPP_OLD_ROOT in .env points to the
- * old EPP folder.
+ * Old EPP uploads (assets/tran_doc/...) are read from EPP_OLD_ROOT (the old EPP folder) when it
+ * is set; otherwise those under assets/tran_doc/ are fetched from the old EPP site (EPP_OLD_URL).
  */
 
 require_once __DIR__ . "/../../config/path.php"; // DOCUMENT_ROOT, documentRootPath()
@@ -97,6 +97,65 @@ function eppUploadDelete(array $paths): void
     }
 }
 
+const EPP_UPLOAD_OLD_URL_DIR = 'assets/tran_doc/'; // what may be fetched from the old EPP site
+const EPP_UPLOAD_OLD_URL_MAX = 25 * 1024 * 1024;
+
+/** The old EPP site's address of an old upload ('' when it isn't one, or EPP_OLD_URL is not set). */
+function eppUploadOldUrl(string $path): string
+{
+    $path = trim($path);
+    $base = trim((string)($_ENV['EPP_OLD_URL'] ?? ''));
+    if ($base === '' || strpos($path, EPP_UPLOAD_OLD_URL_DIR) !== 0 || strpos($path, '..') !== false || strpos($path, '\\') !== false) {
+        return '';
+    }
+    return rtrim($base, '/') . '/' . implode('/', array_map('rawurlencode', explode('/', $path)));
+}
+
+/** Whether a saved file can be opened: on this server, or an old upload on the old EPP site. */
+function eppUploadAvailable(string $path): bool
+{
+    $full = eppUploadFullPath($path);
+    return ($full !== '' && is_file($full)) || eppUploadOldUrl($path) !== '';
+}
+
+/** Sends an old upload fetched from the old EPP site (stops); false when it couldn't be fetched. */
+function eppUploadSendOld(string $path, string $name): bool
+{
+    $url = eppUploadOldUrl($path);
+    if ($url === '' || !function_exists('curl_init')) {
+        return false;
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 60, CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_MAXFILESIZE => EPP_UPLOAD_OLD_URL_MAX,
+    ]);
+    $body = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if (!is_string($body) || $code !== 200 || $body === '') {
+        error_log("eppUploadSendOld: {$url} -> HTTP {$code} {$err}");
+        return false;
+    }
+    $type = (new finfo(FILEINFO_MIME_TYPE))->buffer($body) ?: 'application/octet-stream';
+    if (stripos($type, 'text/html') === 0) { // the old site's error / login page, not the file
+        error_log("eppUploadSendOld: {$url} -> an HTML page");
+        return false;
+    }
+    $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $name) ?: 'document';
+    if (pathinfo($name, PATHINFO_EXTENSION) === '') {
+        $name .= '.' . strtolower(pathinfo($path, PATHINFO_EXTENSION));
+    }
+    header_remove('Content-Type');
+    header('Content-Type: ' . $type);
+    header('Content-Length: ' . strlen($body));
+    header("Content-Disposition: inline; filename=\"{$name}\"");
+    header('X-Content-Type-Options: nosniff');
+    echo $body;
+    exit;
+}
+
 /** The full path of a saved file ('' when it isn't on this server). */
 function eppUploadFullPath(string $path): string
 {
@@ -120,6 +179,7 @@ function eppUploadSend(string $path, string $name): void
 {
     $full = eppUploadFullPath($path);
     if ($full === '' || !is_file($full)) {
+        eppUploadSendOld($path, $name); // an old EPP upload: from the old EPP site
         apiResponse(false, "This file is not available here.", null, 404);
     }
     $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $name) ?: 'document';

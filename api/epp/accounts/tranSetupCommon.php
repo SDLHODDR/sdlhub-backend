@@ -74,7 +74,11 @@ function eppTsCctrs(array $keep = []): array
     );
 }
 
-/** Rows of $select that are active, or whose code is in $keep: [{value, label: "CODE - DESCR"}]. */
+/**
+ * Rows of $select that are active, or whose code is in $keep: [{value, label: "CODE - DESCR"}].
+ * Rows listed only for $keep (not meeting $active) are marked "kept": eppTsPickable allows them
+ * only as the record's own value.
+ */
 function eppTsActiveOrKept(string $select, string $active, string $codeCol, array $keep): array
 {
     $keep = array_values(array_unique(array_filter(array_map(fn($k) => trim((string)$k), $keep), fn($k) => $k !== '')));
@@ -82,25 +86,29 @@ function eppTsActiveOrKept(string $select, string $active, string $codeCol, arra
     foreach ($keep as $i => $k) {
         $binds[":p_k{$i}"] = $k;
     }
-    $where = $active . ($binds ? " OR {$codeCol} IN (" . implode(', ', array_keys($binds)) . ")" : '');
+    $where = "({$active})" . ($binds ? " OR {$codeCol} IN (" . implode(', ', array_keys($binds)) . ")" : '');
+    if ($binds) { // which rows are listed only for $keep
+        $select = preg_replace('/\s+FROM\s+/i', ", CASE WHEN ({$active}) THEN 1 ELSE 0 END AS LISTED FROM ", $select, 1);
+    }
     return array_map(function ($r) {
         $v = trim((string)$r['V']);
         $d = trim((string)($r['D'] ?? ''));
         $label = $v . ($d !== '' && $d !== $v ? " - {$d}" : '');
         $active = trim((string)($r['STATUS'] ?? '')) === 'A';
-        return ['value' => $v, 'label' => $label . ($active ? '' : ' (Inactive)')] + ($active ? [] : ['inactive' => true]);
+        return ['value' => $v, 'label' => $label . ($active ? '' : ' (Inactive)')] + ($active ? [] : ['inactive' => true])
+            + (isset($r['LISTED']) && (string)$r['LISTED'] === '0' ? ['kept' => true] : []);
     }, multiRec("{$select} WHERE {$where} ORDER BY 1", $binds) ?: []);
 }
 
 /**
- * Whether $value may be saved: one of $options and active, or (an inactive one) what the record
- * already has ($kept).
+ * Whether $value may be saved: one of $options and active, or (an inactive one, or one listed
+ * only because the record has it: "kept") what the record already has ($kept).
  */
 function eppTsPickable(string $value, array $options, array $kept = []): bool
 {
     foreach ($options as $o) {
         if ($o['value'] === $value) {
-            return empty($o['inactive']) || in_array($value, $kept, true);
+            return (empty($o['inactive']) && empty($o['kept'])) || in_array($value, $kept, true);
         }
     }
     return false;

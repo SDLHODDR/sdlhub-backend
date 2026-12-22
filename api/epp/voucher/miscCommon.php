@@ -264,7 +264,7 @@ function eppMvLines(string $tranId): array
            LEFT JOIN BCS_ANALYSIS AN ON AN.ANAL_CODE = D.ANAL_CODE
            LEFT JOIN BCS_TAX_ENVIRONMENTS E ON E.TAX_ENV = D.TAX_ENV
           WHERE D.TRAN_ID = :p_id
-          ORDER BY D.ID",
+          ORDER BY TRIM(D.ACCT_CODE), D.ID", // by account no (as the old page shows them), then as entered
         [':p_id' => $tranId]
     ) ?: []);
 }
@@ -335,7 +335,7 @@ function eppMvView(string $kind, string $tranId, array $ctx, string $access): ?a
         'submitDate' => (string)$mv['SUBMT_DATE'], 'submitBy' => (string)$mv['SUBMT_BY'], 'remarks' => trim((string)$mv['REMARKS']),
         'tot' => $mv['TOT'], 'tax' => $mv['TAX'], 'net' => $mv['NET'], 'status' => $mv['CONFIRMED'],
         'statusText' => eppMvStatusText($mv['CONFIRMED']), 'confirmed' => $mv['CONFIRMED'] === 'Y', 'confDate' => (string)$mv['CONF_DATE'],
-        'docName' => $doc ? basename((string)$doc['DOC_NAME']) : '', 'hasDoc' => $doc && eppUploadFullPath((string)$doc['DOC_PATH']) !== '',
+        'docName' => $doc ? basename((string)$doc['DOC_NAME']) : '', 'hasDoc' => $doc && eppUploadAvailable((string)$doc['DOC_PATH']),
         'docSaved' => (bool)$doc, 'editable' => $editable,
         'canSend' => $editable && $mv['CONFIRMED'] === 'N' && $lines && (float)$mv['NET'] != 0.0,
         'lines' => $lines, 'advances' => $adv, 'adjTotal' => substr($adjTotal, 0, -1),

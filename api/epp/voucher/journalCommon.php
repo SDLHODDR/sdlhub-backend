@@ -127,7 +127,7 @@ function eppJvView(string $tranId, array $ctx, string $access): ?array
         // The lines' sums (the saved Dr / Cr can be empty on vouchers made elsewhere).
         'dr' => substr($dr, 0, -1), 'cr' => substr($cr, 0, -1), 'status' => $status ?: 'N',
         'statusText' => eppVchStatusText($status, (string)$jv['CONFIRMED']), 'confirmed' => $jv['CONFIRMED'] === 'Y',
-        'confDate' => (string)$jv['CONF_DATE'], 'hasDoc' => eppUploadFullPath((string)$jv['TRAN_DOC_URL']) !== '',
+        'confDate' => (string)$jv['CONF_DATE'], 'hasDoc' => eppUploadAvailable((string)$jv['TRAN_DOC_URL']),
         'docSaved' => trim((string)$jv['TRAN_DOC_URL']) !== '', 'curr' => (string)$jv['CURR'],
         'editable' => $editable,
         // Sent again once changed; the old page offered it whenever the lines balanced.

@@ -252,9 +252,10 @@ function eppObAcctCctrs(string $acct, array $keep = []): array
     foreach ($keep as $i => $k) {
         $b[":p_k{$i}"] = $k;
     }
+    $listed = "C.STATUS = 'A' AND EXISTS (SELECT 1 FROM BCS_ACCT_CCTR M WHERE TRIM(M.ACCT_CODE) = :p_acct AND TRIM(M.CCTR_CODE) = TRIM(C.CCTR_CODE))";
     $rows = multiRec(
-        "SELECT TRIM(C.CCTR_CODE) AS V, C.DESCR AS D, C.STATUS FROM BCS_COSTCTR C
-          WHERE (C.STATUS = 'A' AND EXISTS (SELECT 1 FROM BCS_ACCT_CCTR M WHERE TRIM(M.ACCT_CODE) = :p_acct AND TRIM(M.CCTR_CODE) = TRIM(C.CCTR_CODE)))"
+        "SELECT TRIM(C.CCTR_CODE) AS V, C.DESCR AS D, C.STATUS, CASE WHEN {$listed} THEN 1 ELSE 0 END AS LISTED FROM BCS_COSTCTR C
+          WHERE ({$listed})"
             . ($keep ? " OR TRIM(C.CCTR_CODE) IN (" . implode(', ', array_filter(array_keys($b), fn($k) => $k !== ':p_acct')) . ")" : '') . "
           ORDER BY 1",
         $b
@@ -263,7 +264,7 @@ function eppObAcctCctrs(string $acct, array $keep = []): array
         $active = trim((string)$r['STATUS']) === 'A';
         $d = trim((string)$r['D']);
         return ['value' => $r['V'], 'label' => $r['V'] . ($d !== '' ? " - {$d}" : '') . ($active ? '' : ' (Inactive)')]
-            + ($active ? [] : ['inactive' => true]);
+            + ($active ? [] : ['inactive' => true]) + ((string)$r['LISTED'] === '0' ? ['kept' => true] : []); // kept: see eppTsPickable
     }, $rows);
 }
 
