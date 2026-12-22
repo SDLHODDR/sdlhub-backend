@@ -81,9 +81,8 @@ try {
         apiResponse(false, "No official email address is registered on your profile. Please contact HR to reset your password.");
     }
 
-    if (isMailSkipped($email)) {
-        apiResponse(false, "Emails to your registered address are disabled on this server. Please contact HR.");
-    }
+    // MAIL_SKIP_EMAILS is not checked: it keeps notification mails (outdoor duty, ticket booking)
+    // from an address, not the OTP the employee asks for to reset their own password.
 
     /* ---------- save the OTP ---------- */
     $otp = (string)random_int(100000, 999999);

@@ -18,11 +18,12 @@ function isMailSkipped($email)
  * inside the caller's transaction. Every value is a bind variable, so a quote in a name or
  * remark is stored as typed instead of breaking the INSERT.
  * Returns the mail id, or 0 when there is no address or it is in MAIL_SKIP_EMAILS.
+ * $ignoreSkip: queue it even for an address in MAIL_SKIP_EMAILS (an OTP the employee asked for).
  */
-function queueEportalMail(string $subject, string $body, ?string $to, ?string $cc, string $descr, string $chgBy)
+function queueEportalMail(string $subject, string $body, ?string $to, ?string $cc, string $descr, string $chgBy, bool $ignoreSkip = false)
 {
 	$to = strtolower(trim((string)$to));
-	if ($to === '' || isMailSkipped($to)) {
+	if ($to === '' || (!$ignoreSkip && isMailSkipped($to))) {
 		return 0;
 	}
 

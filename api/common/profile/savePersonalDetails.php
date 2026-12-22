@@ -189,9 +189,8 @@ if ($action === 'send_otp') {
     if (!filter_var($otpEmail, FILTER_VALIDATE_EMAIL)) {
         apiResponse(false, 'No official email address is registered on your profile. Please contact HR.', null, 422);
     }
-    if (isMailSkipped($otpEmail)) {
-        apiResponse(false, 'Emails to your official address are disabled on this server. Please contact HR.', null, 422);
-    }
+    // MAIL_SKIP_EMAILS is not checked: it keeps notification mails (outdoor duty, ticket booking)
+    // from an address, not the OTP the employee asks for themselves.
     $otpName = ucwords(strtolower(html_entity_decode((string)($official['FNAME'] ?? ''), ENT_QUOTES, 'UTF-8'))) ?: 'Employee';
 
     $otp = (string)random_int(100000, 999999);
@@ -272,7 +271,7 @@ if ($action === 'send_otp') {
         $changes['Marital status'] = hrMaritalStatuses(db_hrms())[(string)$m_status] ?? (string)$m_status;
     }
     $mailId = queueEportalMail('SDL ePortal contact update OTP', contactOtpMail($otpName, $otp, $changes),
-        $otpEmail, null, 'Contact Update OTP', (string)$emp_code);
+        $otpEmail, null, 'Contact Update OTP', (string)$emp_code, true);
     if (!$mailId) {
         oci_rollback($sql___func___con);
         apiResponse(false, 'The OTP email could not be sent. Please try again in a few minutes.', null, 500);
