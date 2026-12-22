@@ -78,9 +78,8 @@ try {
             apiResponse(false, 'No official email address is registered on your profile. Please contact HR.');
         }
         $debug = otpDebug();
-        if (!$debug && isMailSkipped($email)) {
-            apiResponse(false, 'Emails to your registered address are disabled on this server. Please contact HR.');
-        }
+        // MAIL_SKIP_EMAILS is not checked: it keeps notification mails (outdoor duty, ticket booking)
+        // from an address, not the OTP the employee asks for themselves.
 
         $otp = (string)random_int(100000, 999999);
         $name = ucwords(strtolower((string)($emp['FNAME'] ?? ''))) ?: 'Employee';
@@ -96,7 +95,7 @@ try {
 
         if (!$debug) {
             startQry();
-            $mailId = queueEportalMail('SDL Hub profile OTP', $body, $email, null, 'Profile View OTP', $empCode);
+            $mailId = queueEportalMail('SDL Hub profile OTP', $body, $email, null, 'Profile View OTP', $empCode, true);
             $ok = endQry();
 
             if (!$ok || !$mailId) {
