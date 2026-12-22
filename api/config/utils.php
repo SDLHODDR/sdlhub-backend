@@ -362,4 +362,17 @@ function decode($str)
 	return $str;
 }
 
+
+/**
+ * Dates inside a task's description shown as on the screens: "19-Dec-2026".
+ * Descriptions are saved in capitals with the dates as typed ("2026-12-19" or "19-DEC-2026").
+ */
+function taskDescDates(string $text): string
+{
+    $text = preg_replace_callback('/\b(\d{4})-(\d{2})-(\d{2})\b/', function ($m) {
+        return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? date('d-M-Y', mktime(0, 0, 0, (int)$m[2], (int)$m[3], (int)$m[1])) : $m[0];
+    }, $text);
+    return preg_replace_callback('/\b(\d{2})-(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)-(\d{4})\b/', fn($m) => $m[1] . '-' . ucfirst(strtolower($m[2])) . '-' . $m[3], $text);
+}
+
 ?>

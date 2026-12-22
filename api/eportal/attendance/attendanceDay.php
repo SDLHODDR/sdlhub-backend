@@ -89,6 +89,7 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         WHERE emp.emp_code=:emp_code 
         AND hol.hol_date = TO_DATE(:attd_date,'DD-MON-YYYY')
         AND hol.status='A'
+        AND NVL(TRIM(hol.hol_type), 'H') <> 'O'   -- optional holidays (O) are working days unless taken as leave
     ", [':emp_code' => $empCode, ':attd_date' => $dateDb]));
 
     /* ===== Leave ===== */
@@ -184,7 +185,7 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     $desc   = 'Absent';
 
     if (!empty($hol['HOL_TYPE'])) {
-        // The table holds weekly offs too: type W (SATURDAY / SUNDAY), holidays are H.
+        // The table holds weekly offs too: type W (SATURDAY / SUNDAY), holidays are H (optional ones, O, are left out above).
         $status = trim($hol['HOL_TYPE']) === 'W' ? 'W' : 'H';
         $desc = $hol['DESCR'];
     }

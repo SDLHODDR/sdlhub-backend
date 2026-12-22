@@ -30,7 +30,7 @@ const PA_TASK_NAMES = [
 /** "&amp;" etc. back to text (singRec / multiRec HTML-escape values). */
 function paText($v): string
 {
-    return trim(html_entity_decode(strip_tags((string)$v), ENT_QUOTES, 'UTF-8'));
+    return taskDescDates(trim(html_entity_decode(strip_tags((string)$v), ENT_QUOTES, 'UTF-8'))); // dates as 19-Dec-2026
 }
 
 try {
