@@ -49,6 +49,8 @@ const EPP_TASK_RECORDS = [
     'transporter' => ['table' => 'BCS_TRANSPORTER', 'key' => 'TRAN_CODE', 'label' => 'Transporter', 'reject' => 'N'],
     'bank' => ['table' => 'BCS_BANK', 'key' => 'BANK_CODE', 'label' => 'Bank', 'reject' => 'N'],
     'salesperson' => ['table' => 'BCS_SALES_PERS', 'key' => 'SALES_PERS', 'label' => 'Sales Person', 'status' => 'ACTIVE', 'reject' => 'N'],
+    // A customer's post-dated cheques at a site (accounts/pdcCommon.php): every pending one is decided.
+    'pdc' => ['table' => 'BCS_CUST_PDC', 'key' => 'CUST_CODE', 'siteKey' => 'SITE_CODE', 'label' => 'PDC', 'reject' => 'N'],
 ];
 
 /** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
