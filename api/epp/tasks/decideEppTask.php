@@ -33,6 +33,10 @@ try {
 
     // The employee task is only closed (as the old Close Task), once its Other Info is filled.
     $loaded = eppTaskLoad($id, $empCode);
+    // Vouchers are authorized (and posted) in the old EPP for now.
+    if ($loaded && in_array($loaded['group'], EPP_TASK_OLD_EPP_ONLY, true)) {
+        apiResponse(false, "Please authorize this voucher in the old EPP; it is posted from there.", null, 400);
+    }
     if ($loaded && $loaded['group'] === 'employee') {
         require_once __DIR__ . "/../employee/employeeCommon.php";
         if ($decision !== 'C') {
