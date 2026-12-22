@@ -66,11 +66,15 @@ function eppUsrList(): array
         'label'  => trim((string)$r['EMP_CODE']) . ' - ' . trim(preg_replace('/\s+/', ' ', (string)$r['NAME'])),
         'status' => trim((string)$r['USR_STATUS']),
     ], multiRec(
-        "SELECT E.EMP_CODE, E.EMP_FNAME || ' ' || E.EMP_LNAME AS NAME, U.STATUS AS USR_STATUS
-           FROM BCS_EMPLOYEE E LEFT JOIN BCS_USERS U ON U.EMP_CODE = E.EMP_CODE
+        // One row per employee: some have two BCS_USERS rows (the login is active when any of them is).
+        "SELECT E.EMP_CODE, E.EMP_FNAME || ' ' || E.EMP_LNAME AS NAME, U.USR_STATUS
+           FROM BCS_EMPLOYEE E
+           LEFT JOIN (SELECT EMP_CODE, NVL(MAX(DECODE(STATUS, 'A', 'A')), MAX(STATUS)) AS USR_STATUS
+                        FROM BCS_USERS WHERE EMP_CODE IS NOT NULL GROUP BY EMP_CODE) U ON U.EMP_CODE = E.EMP_CODE
          UNION ALL
-         SELECT U.EMP_CODE, U.NAME, U.STATUS FROM BCS_USERS U
+         SELECT U.EMP_CODE, MAX(U.NAME), NVL(MAX(DECODE(U.STATUS, 'A', 'A')), MAX(U.STATUS)) FROM BCS_USERS U
           WHERE U.EMP_CODE IS NOT NULL AND NOT EXISTS (SELECT 1 FROM BCS_EMPLOYEE E WHERE E.EMP_CODE = U.EMP_CODE)
+          GROUP BY U.EMP_CODE
           ORDER BY 1"
     ) ?: []);
 }
@@ -102,9 +106,12 @@ function eppUsrValues(string $key, string $code): array
  */
 function eppUsrGet(string $code): ?array
 {
+    // Of two login rows (e.g. 00575 and 99999, 01423 and FRN06): the login named by the employee code, whose sites
+    // and profiles this page edits; else the active / latest one.
     $user = multiRec(
         "SELECT EMP_CODE, CODE, NAME, PASSWD_FREQ, STATUS, TO_CHAR(CHG_DATE, 'DD-Mon-YYYY') AS CHG_TXT, CHG_USER
-           FROM BCS_USERS WHERE EMP_CODE = :p_code",
+           FROM BCS_USERS WHERE EMP_CODE = :p_code
+          ORDER BY DECODE(TRIM(CODE), TRIM(EMP_CODE), 0, 1), DECODE(STATUS, 'A', 0, 1), CHG_DATE DESC NULLS LAST",
         [':p_code' => $code]
     )[0] ?? null;
     $name = eppUsrEmpName($code);

@@ -144,6 +144,11 @@ try {
         require_once __DIR__ . "/../sales/despCommon.php";
         eppSdpCheckDecide($loaded['tranCode'], $decision);
     }
+    // Sale Return: only while pending, from the return's company.
+    if ($loaded && $loaded['group'] === 'sale_return') {
+        require_once __DIR__ . "/../sales/sretCommon.php";
+        eppSrtCheckDecide($loaded['tranCode']);
+    }
     // Scheme: only while pending.
     if ($loaded && $loaded['group'] === 'scheme') {
         require_once __DIR__ . "/../sales/schemeCommon.php";
@@ -328,6 +333,11 @@ try {
     // made from a purchase order also the goods receipt, voucher and despatch at the other company); rejecting sets it back to New.
     if ($loaded && $loaded['group'] === 'sales_despatch') {
         eppSdpDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Sale Return: authorizing takes the stock back and makes the credit note (with its task), the S-RET posting, the cash
+    // discount debit note and the S4 total; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'sale_return') {
+        eppSrtDecided($loaded['tranCode'], $decision, $empCode, $loaded['id']);
     }
     // Scheme: authorizing sets it Authorized and confirmed (sales orders offer it); rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'scheme') {

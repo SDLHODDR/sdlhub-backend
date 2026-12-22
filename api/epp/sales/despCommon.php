@@ -937,13 +937,13 @@ function eppSdpStock(string $kind, string $dateIso, string $item, string $site, 
  * the amounts, on the order date. Returns the tax, or null when it couldn't be worked out.
  */
 function eppSdpTaxIns(string $despId, string $orderIso, string $item, string $lot, string $fe, string $chap, string $class, string $env,
-                      float $taxable, float $clgAmt, string $detId, string $by): ?float
+                      float $taxable, float $clgAmt, string $detId, string $by, string $ser = 'S-INV'): ?float
 {
     $num = fn($b) => eppItemNumSql($b);
     $res = eppPurPlsql(
         "DECLARE vtax NUMBER; vamt NUMBER; vedit VARCHAR2(10); vret NUMBER;
          BEGIN
-           utility_proc.get_tax_inv_ins(:p_id, TO_DATE(:p_date, 'YYYY-MM-DD'), :p_item, :p_lot, :p_fin, 'S-INV', :p_chap, :p_class,
+           utility_proc.get_tax_inv_ins(:p_id, TO_DATE(:p_date, 'YYYY-MM-DD'), :p_item, :p_lot, :p_fin, '{$ser}', :p_chap, :p_class,
                                         :p_env, 1, {$num(':p_amt')}, {$num(':p_clg')}, :p_user, :p_det, vtax, vamt, vedit, vret);
            :o_ret := TO_CHAR(vret);
            :o_tax := TO_CHAR(NVL(vtax, 0), 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
