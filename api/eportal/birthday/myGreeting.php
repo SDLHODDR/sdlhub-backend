@@ -1,10 +1,11 @@
 <?php
 /*
- * "Happy Birthday" popup for the logged-in employee (Maintenance > Birthday Greetings sets the text).
- * GET  -> null when it is not their birthday or they have already clicked "Thank you!";
- *         else { title, message (HTML), signedBy, firstName, wishCount }
- *         wishCount: colleagues' wishes for this birthday (EPT_USER_MESSAGES, the header cake icon).
- * POST -> "Thank you!": not shown again for this birthday.
+ * Birthday / work anniversary popup for the logged-in employee
+ * (Maintenance > Birthday & Anniversary Greetings sets the text).
+ * GET  -> { greetings: [ { type: B|W, title, message (HTML), signedBy, firstName, years, wishCount } ] }
+ *         today's occasions not yet thanked, birthday first; empty when none.
+ *         wishCount (birthday): colleagues' wishes (EPT_USER_MESSAGES, the header cake icon).
+ * POST { type: B|W } -> "Thank you!": that greeting is not shown again for this occasion.
  */
 require_once __DIR__ . "/../../config/session.php";
 require_once __DIR__ . "/../../cors.php";
@@ -26,58 +27,88 @@ $empCode = trim((string)$_SESSION["emp_code"]);
 // Only reads the session: release its lock so the page's other calls do not wait.
 session_write_close();
 
+/* "Y" when $type has not been thanked today, per kind */
+function bdgSeenSql(string $type): string
+{
+    return "CASE WHEN EXISTS (SELECT 1 FROM EPT_BDAY_GREETING_SEEN S
+                               WHERE S.EMP_CODE = E.EMP_CODE AND S.GREETING_TYPE = '$type'
+                                 AND S.BDAY_DATE = TRUNC(SYSDATE)) THEN 'Y' ELSE 'N' END";
+}
+
 try {
+    // Which occasions are today, and which are already thanked (one row, or none)
     $me = singRec("
         SELECT E.EMP_FNAME, E.EMP_LNAME,
-               CASE WHEN EXISTS (SELECT 1 FROM EPT_BDAY_GREETING_SEEN S
-                                  WHERE S.EMP_CODE = E.EMP_CODE AND S.BDAY_DATE = TRUNC(SYSDATE)) THEN 'Y' ELSE 'N' END AS SEEN
+               CASE WHEN " . bdgIsTodaySql(BDG_BIRTHDAY, 'E') . " THEN 'Y' ELSE 'N' END AS IS_B,
+               CASE WHEN " . bdgIsTodaySql(BDG_ANNIVERSARY, 'E') . " THEN 'Y' ELSE 'N' END AS IS_W,
+               " . bdgSeenSql(BDG_BIRTHDAY) . " AS SEEN_B,
+               " . bdgSeenSql(BDG_ANNIVERSARY) . " AS SEEN_W,
+               " . bdgYearsSql('E') . " AS YEARS
           FROM EPT_BCS_EMPLOYEE E
-         WHERE E.EMP_CODE = :emp AND " . bdgIsBirthdayTodaySql('E'), [':emp' => $empCode]);
-    $isBirthday = !empty($me['EMP_FNAME']) || !empty($me['EMP_LNAME']);
+         WHERE E.EMP_CODE = :emp", [':emp' => $empCode]);
+    $today = [
+        BDG_BIRTHDAY    => ($me['IS_B'] ?? 'N') === 'Y',
+        BDG_ANNIVERSARY => ($me['IS_W'] ?? 'N') === 'Y',
+    ];
 
     if ($_SERVER["REQUEST_METHOD"] === "GET") {
-        if (!$isBirthday || $me['SEEN'] === 'Y') {
-            apiResponse(true, "No birthday greeting.", null);
+        $greetings = [];
+        if ($today[BDG_BIRTHDAY] || $today[BDG_ANNIVERSARY]) {
+            $me = plainRec($me);
+            [$first, $full] = bdgNames($me['EMP_FNAME'], $me['EMP_LNAME']);
+            $years = (int)$me['YEARS'];
+            foreach ([BDG_BIRTHDAY, BDG_ANNIVERSARY] as $type) {
+                if (!$today[$type] || $me['SEEN_' . $type] === 'Y') continue;
+                $g = bdgTodayGreeting($type);
+                $wishCount = 0;
+                if ($type === BDG_BIRTHDAY) {
+                    // Colleagues' wishes for this birthday, the advance ones included (as birthdayWishes.php)
+                    $w = singRec("
+                        SELECT COUNT(*) AS N FROM EPT_USER_MESSAGES M
+                         WHERE M.CREATED_FOR = :emp AND M.CREATED_ON >= TRUNC(SYSDATE) - " . WISH_ADVANCE_DAYS,
+                        [':emp' => $empCode]);
+                    $wishCount = (int)($w['N'] ?? 0);
+                }
+                $greetings[] = [
+                    'type'      => $type,
+                    'title'     => bdgPersonalise((string)$g['TITLE'], $first, $full, false, $years),
+                    'message'   => bdgPersonalise((string)$g['MESSAGE'], $first, $full, true, $years),
+                    'signedBy'  => (string)$g['SIGNED_BY'],
+                    'firstName' => $first,
+                    'years'     => $type === BDG_ANNIVERSARY ? $years : null,
+                    'wishCount' => $wishCount,
+                ];
+            }
         }
-        $me = plainRec($me);
-        [$first, $full] = bdgNames($me['EMP_FNAME'], $me['EMP_LNAME']);
-        $g = bdgTodayGreeting();
-
-        // Colleagues' wishes for this birthday, the advance ones included (as birthdayWishes.php)
-        $wishes = singRec("
-            SELECT COUNT(*) AS N FROM EPT_USER_MESSAGES M
-             WHERE M.CREATED_FOR = :emp AND M.CREATED_ON >= TRUNC(SYSDATE) - " . WISH_ADVANCE_DAYS,
-            [':emp' => $empCode]);
-
-        apiResponse(true, "Birthday greeting loaded.", [
-            'title'     => bdgPersonalise((string)$g['TITLE'], $first, $full, false),
-            'message'   => bdgPersonalise((string)$g['MESSAGE'], $first, $full, true),
-            'signedBy'  => (string)$g['SIGNED_BY'],
-            'firstName' => $first,
-            'wishCount' => (int)($wishes['N'] ?? 0),
-        ]);
+        apiResponse(true, $greetings ? "Greetings loaded." : "No greeting today.", ['greetings' => $greetings]);
     }
 
     if ($_SERVER["REQUEST_METHOD"] !== "POST") {
         apiResponse(false, "Invalid request method.", null, 405);
     }
-    if (!$isBirthday) {
+    $data = json_decode(file_get_contents("php://input"), true);
+    $type = (string)($data['type'] ?? BDG_BIRTHDAY);
+    if (!isset(BDG_TYPES[$type])) {
+        apiResponse(false, "Invalid greeting.", null, 422);
+    }
+    if (!$today[$type]) {
         apiResponse(true, "Noted.");   // the day is over: nothing to record
     }
 
-    $g = bdgTodayGreeting();
-    // Once per birthday (unique key); a second click or a second tab changes nothing.
+    $g = bdgTodayGreeting($type);
+    // Once per employee, kind and day (unique key); a second click or tab changes nothing.
     startQry();
     executeQry("
-        INSERT INTO EPT_BDAY_GREETING_SEEN (EMP_CODE, BDAY_DATE, GREETING_ID, SEEN_ON)
-        SELECT :emp, TRUNC(SYSDATE), :gid, SYSDATE FROM DUAL
-         WHERE NOT EXISTS (SELECT 1 FROM EPT_BDAY_GREETING_SEEN S WHERE S.EMP_CODE = :emp AND S.BDAY_DATE = TRUNC(SYSDATE))",
-        '', '', [':emp' => $empCode, ':gid' => $g['ID']]);
+        INSERT INTO EPT_BDAY_GREETING_SEEN (EMP_CODE, GREETING_TYPE, BDAY_DATE, GREETING_ID, SEEN_ON)
+        SELECT :emp, :typ, TRUNC(SYSDATE), :gid, SYSDATE FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM EPT_BDAY_GREETING_SEEN S
+                            WHERE S.EMP_CODE = :emp AND S.GREETING_TYPE = :typ AND S.BDAY_DATE = TRUNC(SYSDATE))",
+        '', '', [':emp' => $empCode, ':typ' => $type, ':gid' => $g['ID']]);
     if (!endQry()) {
         apiResponse(false, "Unable to save. Please try again.", null, 500);
     }
     apiResponse(true, "Noted.");
 } catch (Throwable $e) {
     logOracleError(['message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()], 'myGreeting.php');
-    apiResponse(false, "Unable to load the birthday greeting.", null, 500);
+    apiResponse(false, "Unable to load the greeting.", null, 500);
 }
