@@ -2,10 +2,12 @@
 /*
  * Header quick search (every logged-in employee): find a colleague's extension fast.
  *
- * GET ?q=TEXT  -> JSON: { results: [{ empCode, empName, designation, department, extension, email, manager }], more }
+ * GET ?q=TEXT  -> JSON: { results: [{ id, empName, designation, department, extension, email, manager }], more }
  *
- * TEXT: at least 2 characters; every word must match the name, employee code, department
- * or extension (e.g. "pra acc" = Prasanna in Accounts). Active employees only, at most
+ * The employee code is the login ID, so it is kept private: it is neither searched nor returned
+ * (id is only the row's position in this answer).
+ *
+ * TEXT: at least 2 characters; every word must match the name, department or extension (e.g. "pra acc" = Prasanna in Accounts). Active employees only, at most
  * QS_MAX_ROWS, names starting with the text first.
  * Office details only (no mobile number or address): this is open to every employee,
  * unlike Reports > Telephone Extension List.
@@ -43,7 +45,6 @@ try {
         // LIKE wildcards typed by the user are taken literally.
         $binds[":w$i"] = '%' . strtr(mb_strtoupper($w), ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']) . '%';
         $conds[] = "(UPPER(X.EMP_NAME) LIKE :w$i ESCAPE '\\'
-                     OR X.EMP_CODE LIKE :w$i ESCAPE '\\'
                      OR UPPER(X.DEPT_DESC) LIKE :w$i ESCAPE '\\'
                      OR UPPER(X.TEL_EXTN) LIKE :w$i ESCAPE '\\')";
     }
@@ -80,7 +81,7 @@ try {
         if (isset($seen[$code])) continue; // two current office rows: list the employee once
         $seen[$code] = true;
         $list[] = [
-            'empCode'     => $code,
+            'id'          => count($list) + 1,
             'empName'     => ucwords(mb_strtolower(qsText($r['EMP_NAME']))),
             'designation' => qsText($r['DESIG']),
             'department'  => qsText($r['DEPT_DESC']),
