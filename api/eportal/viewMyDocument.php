@@ -4,10 +4,11 @@
  *
  * GET ?id=<HR_EMP_DOCS.ID>
  *
- * Only the employee's own documents. DOC_PATH is relative, e.g.
- * input/emp_docs/Relieving_Letter_231.pdf or input/emp_docs/05510/05510_PAN.pdf.
- *  1. Documents generated / uploaded through SDL Hub are on this server under
- *     HRMS_DOC_ROOT: streamed from there.
+ * Only the employee's own documents. DOC_PATH (EPT_HR_EMP_DOCS, the HRMS table) holds a
+ * path in the old HRMS layout, e.g. input/emp_docs/Increment_Letter_F25_04238.pdf
+ * (some FY 25-26 rows say input/emp_docs26/...).
+ *  1. On this server every file is in HRMS_DOC_ROOT/input/emp_docs, i.e.
+ *     /mnt/eportal/documents/input/emp_docs: streamed from there.
  *  2. Older ones are on the legacy HRMS server under the same relative path:
  *     fetched from there and passed through (the browser never sees that URL).
  *  3. Not on either server (e.g. the FY 22-23 bulk increment letters, whose
@@ -68,17 +69,27 @@ if ($path === "") {
     notAvailable(404, "Document not found", "This document is not in your documents list.");
 }
 
-// Only files under input/emp_docs (sub-folders allowed), plain names, no "..".
-$prefix = EMP_DOCS_DIR . "/";
-$rel = substr(ltrim($path, "/"), strlen($prefix));
-if (strpos(ltrim($path, "/"), $prefix) !== 0 || $rel === "" || strpos($rel, "..") !== false
+// Only files under input/emp_docs, or input/emp_docs26 (the FY 25-26 increment letters were
+// stored there on the old HRMS server), sub-folders allowed, plain names, no "..".
+$folders = [EMP_DOCS_DIR, EMP_DOCS_DIR . "26"];
+$folder = "";
+$rel = "";
+foreach ($folders as $f) {
+    if (strpos(ltrim($path, "/"), $f . "/") === 0) {
+        $folder = $f;
+        $rel = substr(ltrim($path, "/"), strlen($f) + 1);
+        break;
+    }
+}
+if ($folder === "" || $rel === "" || strpos($rel, "..") !== false
     || !preg_match('#^[A-Za-z0-9 _.()/-]+$#', $rel)) {
     notAvailable(400, "Invalid document", "The document path is not valid.");
 }
+$prefix = $folder . "/";
 
 $fileName = basename($rel);
 
-/* ---------- 1. On this server ---------- */
+/* ---------- 1. On this server: always input/emp_docs, whichever folder the row names ---------- */
 
 $base = realpath(hrmsDocPath(EMP_DOCS_DIR));
 $full = $base ? realpath($base . "/" . $rel) : false;
@@ -92,7 +103,7 @@ if ($full !== false && strpos($full, $base . "/") === 0 && is_file($full)) {
     exit;
 }
 
-/* ---------- 2. On the legacy HRMS server ---------- */
+/* ---------- 2. On the legacy HRMS server (in the folder the row names) ---------- */
 
 $url = HRMS_LEGACY_DOC_URL . $prefix . implode("/", array_map("rawurlencode", explode("/", $rel)));
 
@@ -120,6 +131,7 @@ if ($body !== false && $code === 200 && stripos($type, "text/html") === false) {
 
 /* ---------- 3. Nowhere ---------- */
 
-error_log("viewMyDocument: {$path} not found here or on legacy HRMS (HTTP {$code}" . ($err ? ", {$err}" : "") . ")");
+error_log("viewMyDocument: {$path} not found here (looked for " . hrmsDocPath(EMP_DOCS_DIR . "/" . $rel)
+    . ($base ? "" : ", folder missing or not readable") . ") or on legacy HRMS (HTTP {$code}" . ($err ? ", {$err}" : "") . ")");
 notAvailable(404, "Document not available",
     "The file for this document could not be found on the server. Please contact HR for a copy.");
