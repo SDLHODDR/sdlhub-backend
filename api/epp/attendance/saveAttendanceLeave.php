@@ -5,10 +5,11 @@
  * Response: { message }; field errors in errors.
  *
  * In one transaction, with the employee locked:
- *  - When the employee has leave on the dates: approved (N) leave is authorized (A) with the
- *    chosen code; when the code differs from the employee's request (BCS_EMP_LEAVES_TEMP), the
- *    days move from the requested code's balance to the new one. Authorized leave already there
- *    stops the save ("already exists").
+ *  - When the employee has leave on the dates: every approved (N) leave from fr to to is
+ *    authorized (A) with the chosen code (the popup's Upto Date may take in the following days);
+ *    when the code differs from the employee's request (BCS_EMP_LEAVES_TEMP), the days move from
+ *    the requested code's balance to the new one. Authorized leave in the range is left as it is
+ *    (named in the message); only authorized leave there stops the save ("already exists").
  *  - Otherwise a new authorized leave is added, one row per day (half day: a single day only).
  *    Codes other than the system ones (sys param LEAVE) need the balance (and the company's
  *    min / max days); each day consumes the balance covering it. The day's attendance work days
@@ -71,13 +72,16 @@ try {
     $existing = eppApLeavesIn($emp, $fr, $to);
 
     if ($existing) {
-        $done = array_filter($existing, fn($l) => trim((string)$l['STATUS']) === 'A');
-        if ($done) {
-            $list = implode(', ', array_map(fn($l) => eppApShow($l['FR']) . ($l['TOD'] !== $l['FR'] ? ' to ' . eppApShow($l['TOD']) : ''), $done));
+        $span = fn($l) => eppApShow($l['FR']) . ($l['TOD'] !== $l['FR'] ? ' to ' . eppApShow($l['TOD']) : '');
+        $done = array_values(array_filter($existing, fn($l) => trim((string)$l['STATUS']) === 'A'));
+        $pending = array_values(array_filter($existing, fn($l) => trim((string)$l['STATUS']) === 'N'));
+        if (!$pending) {
+            $list = implode(', ', array_map($span, $done));
             eppApFail("Leave already exists for {$list}.", ['fr' => "Leave already exists for {$list}."], 409);
         }
-        // Authorize the approved leave.
-        foreach ($existing as $l) {
+        // Authorize the approved leave in the range (the Upto Date may take in the following
+        // days); leave already authorized there is left as it is, as on the old page.
+        foreach ($pending as $l) {
             $old = multiRec(
                 "SELECT TRIM(LVE_CODE) AS LVE_CODE FROM BCS_EMP_LEAVES_TEMP
                   WHERE EMP_CODE = :p_emp
@@ -102,7 +106,11 @@ try {
             }
         }
         oci_commit($sql___func___con);
-        apiResponse(true, "Leave authorized.");
+        $message = count($pending) === 1 ? "Leave authorized." : count($pending) . " leaves authorized.";
+        if ($done) {
+            $message .= " Already authorized: " . implode(', ', array_map($span, $done)) . ".";
+        }
+        apiResponse(true, $message);
     }
 
     // New leave.

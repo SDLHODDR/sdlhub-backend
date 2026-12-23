@@ -61,15 +61,21 @@ if (!defined('DB_CALL_TIMEOUT_MS')) {
 }
 
 /** Opens a connection for a config section; the password never leaves this function. */
-function dbConnect(string $name, bool $persistent = false)
+function dbConnect(string $name, bool $persistent = false, bool $separate = false)
 {
     $c = dbConfig($name);
     // Talk UTF-8 to Oracle. Without a charset OCI falls back to NLS_LANG, which is not
     // set for Apache, i.e. US7ASCII: every emoji / Marathi / Hindi letter was saved and
     // read back as "?". The databases are AL32UTF8, so nothing is converted or lost.
-    $con = $persistent
-        ? @oci_pconnect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET)
-        : @oci_connect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET);
+    // $separate: a session of its own. oci_connect() with the same login returns the SAME
+    // connection within a request, so a commit on it also commits the page's open work.
+    if ($separate) {
+        $con = @oci_new_connect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET);
+    } else {
+        $con = $persistent
+            ? @oci_pconnect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET)
+            : @oci_connect($c['user'], $c['pass'], $c['conn'], DB_CLIENT_CHARSET);
+    }
 
     // No database call may wait forever (e.g. on a network connection that was
     // silently dropped): give up after DB_CALL_TIMEOUT_MS and return an error.
@@ -122,7 +128,17 @@ function getDBConnection($dbName) {
     // waited forever (and held the user's session lock, freezing the portal).
     // On failure return false (writeErrorLog then skips the log): failing to log
     // an error must never end the user's request.
-    $con = dbConnect((string)$dbName);
+    // A separate session: the log entry is committed on its own. On the page's own
+    // connection that commit also saved the half-done work of a save that then failed
+    // (e.g. a helpdesk ticket without its history row), instead of rolling it back.
+    // Opened once per request and database.
+    static $cons = [];
+    $dbName = (string)$dbName;
+    if (array_key_exists($dbName, $cons)) {
+        return $cons[$dbName];
+    }
+    $con = dbConnect($dbName, false, true);
+    $cons[$dbName] = $con;
 
     if (!$con) {
         $e = oci_error();

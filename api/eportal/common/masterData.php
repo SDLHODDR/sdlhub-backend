@@ -23,6 +23,8 @@ const MASTER_TRAVEL_CLASS = 'TRAVEL_CLASS';
 const MASTER_TASK_STATUS = 'TIMESHEET_TASK_STATUS';
 const MASTER_BROADCAST_TYPE = 'BROADCAST_TYPE'; // I Information, A Important, U Urgent (popup colour by code)
 const MASTER_BROADCAST_STATUS = 'BROADCAST_STATUS'; // A Active (shown), C Closed (not shown)
+const MASTER_HD_CATEGORY = 'HELPDESK_CATEGORY';
+const MASTER_HD_PRIORITY = 'HELPDESK_PRIORITY'; // U Urgent, H High, M Medium, L Low (due hours by code)
 
 /* Lists whose NAME is stored in the records: where, and how many bytes the column holds.
    'fixed': names the program itself relies on; they cannot be deleted, renamed or made inactive. */
@@ -34,6 +36,8 @@ const MASTER_CODE_LISTS = [
     MASTER_TASK_STATUS        => ['table' => 'EPT_TIMESHEET_TASK',      'column' => 'TASK_STATUS',   'max' => 1,  'record' => 'timesheet task', 'fixed' => ['C']],
     MASTER_BROADCAST_TYPE     => ['table' => 'EPT_BROADCAST',           'column' => 'MSG_TYPE',      'max' => 1,  'record' => 'broadcast message', 'fixed' => ['I', 'A', 'U']],
     MASTER_BROADCAST_STATUS   => ['table' => 'EPT_BROADCAST',           'column' => 'STATUS',        'max' => 1,  'record' => 'broadcast message', 'fixed' => ['A', 'C']],
+    MASTER_HD_CATEGORY        => ['table' => 'EPT_HD_TICKET',           'column' => 'CATEGORY',      'max' => 50, 'record' => 'helpdesk ticket'],
+    MASTER_HD_PRIORITY        => ['table' => 'EPT_HD_TICKET',           'column' => 'PRIORITY',      'max' => 1,  'record' => 'helpdesk ticket', 'fixed' => ['U', 'H', 'M', 'L']],
 ];
 
 /* Rows with this CATEGORY are the lists themselves (left side of Maintenance > Masters). */
