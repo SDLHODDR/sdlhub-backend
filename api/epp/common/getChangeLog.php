@@ -65,6 +65,8 @@ const EPP_CHG_SCREENS = [
     'uom'         => [['uom'], ['BCS_UOM']],
     'packing'     => [['packing'], ['BCS_PACKING']],
     'stock_transfer_ctrl' => [['stock_transfer_ctrl'], ['BCS_STOCK_TRANSFER_CTRL']],
+    // Accounts masters
+    'accounts'    => [['accounts'], ['BCS_ACCOUNTS', 'BCS_ACCTGRP', 'BCS_ACCTSGRP', 'BCS_ACCT_CCTR', 'BCS_ACCT_ANALYSIS']],
     // Production masters
     'bom'         => [['bom', 'edit_bom'], ['BCS_BOM', 'BCS_BOMDET', 'BCS_BOM_ALT', 'BCS_BOM_BY', 'BCS_BOM_TIMESPAN', 'BCS_BOM_INTRM_TEST', 'BCS_BOM_PROCESS_MAP'], 'bom'],
     'bom_std'     => [['bom_std', 'edit_bom_std'], ['BCS_BOM_STD', 'BCS_BOMDET_STD', 'BCS_BOM_ALT_STD', 'BCS_BOM_BY_STD', 'BCS_BOM_TIMESPAN_STD', 'BCS_BOM_INTRM_TEST_STD']],

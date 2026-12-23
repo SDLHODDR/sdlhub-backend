@@ -129,6 +129,10 @@ $_ENV["HRMS_LEGACY_DOC_URL"] = sdlhubEnvSetting("HRMS_LEGACY_DOC_URL", "https://
 
 $_ENV["EPORTAL_LEGACY_URL"] = sdlhubEnvSetting("EPORTAL_LEGACY_URL", "https://eportal.sdlindia.com/");
 
+// The old EPP site: its uploaded documents (assets/tran_doc/...) are fetched from here when they
+// aren't on this server. "" = don't fetch them.
+$_ENV["EPP_OLD_URL"] = sdlhubEnvSetting("EPP_OLD_URL", "https://epp.sdlindia.com/");
+
 $_ENV["EPP_PAYSLIP_URL"] = sdlhubEnvSetting("EPP_PAYSLIP_URL", "https://epp.sdlindia.com/reports/pdfReport/payslip.php");
 
 /*

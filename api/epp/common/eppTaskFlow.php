@@ -29,6 +29,14 @@ const EPP_TASK_TAX_ENV_CODES = "SELECT S.TAX_CODE FROM BCS_TAX_ENV_SEQ S WHERE S
     UNION SELECT B.TAX_CODE FROM BCS_TAX_BASED_SEQ B
            WHERE B.TAX_BASE IN (SELECT S2.TAX_CODE FROM BCS_TAX_ENV_SEQ S2 WHERE S2.TAX_ENV = :p_code)";
 
+/**
+ * Voucher tasks authorized (and posted, bcs_gentran.manual_gentran) in the old EPP only, for now:
+ * the new Voucher screens raise them, decideEppTask.php refuses them.
+ */
+const EPP_TASK_OLD_EPP_ONLY = [
+    'journal_voucher', 'misc_voucher_det', 'misc_voucher_adv', 'fund_tran', 'fund_tran_reverse', 'ibca_pay', 'ibca_rcp',
+    'po_voucher', 'jv_netting', 'jv_netting_ac', 'expense_vouch', 'incentive_vouch',
+];
 const EPP_TASK_RECORDS = [
     'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer', 'reject' => 'N'],
     // A site's item (item/siteItemCommon.php): one row per site, so the task's site is part of the key.
@@ -49,6 +57,8 @@ const EPP_TASK_RECORDS = [
     'transporter' => ['table' => 'BCS_TRANSPORTER', 'key' => 'TRAN_CODE', 'label' => 'Transporter', 'reject' => 'N'],
     'bank' => ['table' => 'BCS_BANK', 'key' => 'BANK_CODE', 'label' => 'Bank', 'reject' => 'N'],
     'salesperson' => ['table' => 'BCS_SALES_PERS', 'key' => 'SALES_PERS', 'label' => 'Sales Person', 'status' => 'ACTIVE', 'reject' => 'N'],
+    // A customer's post-dated cheques at a site (accounts/pdcCommon.php): every pending one is decided.
+    'pdc' => ['table' => 'BCS_CUST_PDC', 'key' => 'CUST_CODE', 'siteKey' => 'SITE_CODE', 'label' => 'PDC', 'reject' => 'N'],
 ];
 
 /** Runs one bound statement without committing; returns the rows changed. Throws on failure. */
@@ -91,16 +101,17 @@ function eppTaskMaster(string $group): ?array
 }
 
 /** Writes one line to BCS_USER_TASKS_LOG. */
-function eppTaskLog(string $userTaskId, string $taskId, string $tranCode, string $site, string $status, ?string $remarks, string $empCode): void
+function eppTaskLog(string $userTaskId, string $taskId, string $tranCode, string $site, string $status, ?string $remarks, string $empCode, ?string $empCodeFor = null): void
 {
     $binds = [
+        ':p_for' => $empCodeFor === null || $empCodeFor === '' ? null : mb_substr($empCodeFor, 0, 10),
         ':p_utid' => $userTaskId, ':p_tid' => $taskId, ':p_code' => $tranCode, ':p_site' => $site,
         ':p_status' => $status, ':p_rem' => $remarks, ':p_ip' => mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100),
         ':p_by' => mb_substr($empCode, 0, 10),
     ];
     eppTaskExec(
         "INSERT INTO BCS_USER_TASKS_LOG (USER_TASKID, TASK_ID, TRAN_CODE, SITE_CODE, STATUS, REMARKS, EMP_CODE_FOR, IP_ADDR, CHG_ON, CHG_BY)
-         VALUES (TO_NUMBER(:p_utid), TO_NUMBER(:p_tid), :p_code, :p_site, :p_status, :p_rem, NULL, :p_ip, SYSDATE, :p_by)",
+         VALUES (TO_NUMBER(:p_utid), TO_NUMBER(:p_tid), :p_code, :p_site, :p_status, :p_rem, :p_for, :p_ip, SYSDATE, :p_by)",
         $binds
     );
 }
@@ -108,8 +119,10 @@ function eppTaskLog(string $userTaskId, string $taskId, string $tranCode, string
 /**
  * A change of a record was saved: opens its task again (the same task type, record and site),
  * or creates it. Returns the task's ID, or null when the task type isn't set up.
+ * $empCodeFor: the one employee the task is for (EMP_CODE_FOR, as the old generateTask's
+ * approver picked by amount); null = anyone whose profile holds the task.
  */
-function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string $empCode): ?string
+function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string $empCode, ?string $empCodeFor = null): ?string
 {
     $master = eppTaskMaster($group);
     if (!$master) {
@@ -121,6 +134,7 @@ function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string 
     $desc = mb_substr(mb_strtoupper(trim($tranDesc)), 0, 120);
     $days = (int)($master['EXPIRY_DAYS'] ?? 0);
     $by = mb_substr(mb_strtoupper($empCode), 0, 10);
+    $for = $empCodeFor === null || trim($empCodeFor) === '' ? null : mb_substr(trim($empCodeFor), 0, 10);
 
     $existing = multiRec(
         "SELECT MAX(ID) AS ID FROM BCS_USER_TASKS WHERE TASK_ID = :p_tid AND TRAN_CODE = :p_code AND SITE_CODE = :p_site",
@@ -129,29 +143,29 @@ function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string 
     $id = (string)($existing[0]['ID'] ?? '');
 
     if ($id !== '') {
-        $binds = [':p_by' => $by, ':p_days' => $days, ':p_desc' => $desc, ':p_id' => $id];
+        $binds = [':p_by' => $by, ':p_days' => $days, ':p_desc' => $desc, ':p_for' => $for, ':p_id' => $id];
         eppTaskExec(
             "UPDATE BCS_USER_TASKS
                 SET CREATED_ON = SYSDATE, CREATED_BY = :p_by, EXPIRE_ON = TRUNC(SYSDATE) + :p_days, STATUS = 'O',
-                    TRAN_DESC = :p_desc, REF_TASK_ID = NULL, EMP_CODE_FOR = NULL, REMARKS = NULL
+                    TRAN_DESC = :p_desc, REF_TASK_ID = NULL, EMP_CODE_FOR = :p_for, REMARKS = NULL
               WHERE ID = TO_NUMBER(:p_id)",
             $binds
         );
     } else {
         $binds = [
             ':p_tid' => $master['ID'], ':p_by' => $by, ':p_days' => $days, ':p_code' => $tranCode,
-            ':p_desc' => $desc, ':p_site' => $site, ':p_new' => '',
+            ':p_desc' => $desc, ':p_site' => $site, ':p_for' => $for, ':p_new' => '',
         ];
         eppTaskExec(
-            "INSERT INTO BCS_USER_TASKS (TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, TRAN_CODE, TASK_TYPE, TRAN_DESC, SITE_CODE)
-             VALUES (:p_tid, SYSDATE, :p_by, TRUNC(SYSDATE) + :p_days, 'O', :p_code, 'A', :p_desc, :p_site)
+            "INSERT INTO BCS_USER_TASKS (TASK_ID, CREATED_ON, CREATED_BY, EXPIRE_ON, STATUS, TRAN_CODE, TASK_TYPE, TRAN_DESC, SITE_CODE, EMP_CODE_FOR)
+             VALUES (:p_tid, SYSDATE, :p_by, TRUNC(SYSDATE) + :p_days, 'O', :p_code, 'A', :p_desc, :p_site, :p_for)
              RETURNING TO_CHAR(ID) INTO :p_new",
             $binds,
             [':p_new']
         );
         $id = (string)$binds[':p_new'];
     }
-    eppTaskLog($id, (string)$master['ID'], $tranCode, $site, 'O', null, $empCode);
+    eppTaskLog($id, (string)$master['ID'], $tranCode, $site, 'O', null, $empCode, $for);
 
     return $id;
 }
