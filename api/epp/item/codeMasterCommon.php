@@ -42,6 +42,17 @@ const EPP_CODE_MASTERS = [
             'STATUS'    => ['Status', 'select', true, 'statuses'],
         ],
     ],
+    // Sales > Pricelist > Pricelist Trades (old price_trade.php, "Units"): the same BCS_PACKING list, from that menu.
+    'pricetrade' => [
+        'table' => 'BCS_PACKING', 'key' => 'PACK_CODE', 'proc' => 'price_trade.php', 'name' => 'Pricelist Trades', 'what' => 'trade',
+        'fields' => [
+            'PACK_CODE' => ['Pack Code', 'key', true, null],
+            'DESCR'     => ['Description', 'text', true, null],
+            'CAPACITY'  => ['Capacity', 'num', true, null],
+            'UNIT'      => ['Unit', 'select', true, 'units'],
+            'STATUS'    => ['Status', 'select', true, 'statuses'],
+        ],
+    ],
 ];
 
 $eppCmScreen = strtolower(trim((string)($_GET['screen'] ?? $data['screen'] ?? '')));
@@ -93,10 +104,11 @@ function eppCmList(array $cm, ?string $code = null): array
             'status'    => $values['STATUS'],
             'changedOn' => (string)($r['CHG_TXT'] ?? ''),
             'changedBy' => trim((string)($r['CHG_BY'] ?? '')),
+            'changedKey' => (string)($r['CHG_KEY'] ?? ''), // sorts the table view, last changed first
             'values'    => $values,
         ];
     }, multiRec(
-        "SELECT " . implode(', ', $cols) . ", TO_CHAR(CHG_ON, 'DD-Mon-YYYY HH24:MI') AS CHG_TXT, CHG_BY
+        "SELECT " . implode(', ', $cols) . ", TO_CHAR(CHG_ON, 'DD-Mon-YYYY HH24:MI') AS CHG_TXT, TO_CHAR(CHG_ON, 'YYYYMMDDHH24MISS') AS CHG_KEY, CHG_BY
            FROM {$cm['table']} {$where} ORDER BY {$cm['key']}",
         $binds
     ) ?: []);
