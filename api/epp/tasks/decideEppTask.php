@@ -240,6 +240,16 @@ try {
         eppPvrCheckDecide($loaded['tranCode'], $decision);
     }
 
+    // Claims: only at the task's step; Release needs the store employee, Close Task the credit note(s).
+    $clmChecked = null;
+    if ($loaded && in_array($loaded['group'], ['stk_claim', 'stk_claim_item', 'stk_claim_item_conf', 'stk_claim_cr_note'], true)) {
+        require_once __DIR__ . "/../sales/claimCommon.php";
+        $clmChecked = eppClmCheckDecide($loaded, $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+        if ($remarks === '') {
+            apiResponse(false, "Please enter the remarks.", null, 400, ['remarks' => "Please enter the remarks."]);
+        }
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
@@ -406,11 +416,18 @@ try {
     if ($loaded && $loaded['group'] === 'misc_voucher_rev') {
         eppPvrDecided($loaded['tranCode'], $loaded['id'], $decision, $remarks, $empCode);
     }
+    // Claims: the claim moves to its next step (store verification, store confirmation, HO confirmation, credit note).
+    if ($clmChecked !== null) {
+        eppClmDecided($clmChecked, $decision, $loaded, $empCode);
+    }
     oci_commit($sql___func___con);
 
     $task = eppTaskLoad($id, $empCode);
     unset($task['taskTypeId']);
     $done = ($loaded['group'] ?? '') === 'employee' ? "Task closed." : "Authorized successfully.";
+    if ($clmChecked !== null) {
+        apiResponse(true, eppClmDoneText($clmChecked['step'], $decision), $task);
+    }
     apiResponse(true, $decision === 'C' ? $done : "Rejected.", $task);
 } catch (Throwable $e) {
     if (isset($sql___func___con)) {

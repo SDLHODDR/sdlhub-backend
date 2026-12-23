@@ -121,15 +121,19 @@ function eppTaskLog(string $userTaskId, string $taskId, string $tranCode, string
  * or creates it. Returns the task's ID, or null when the task type isn't set up.
  * $empCodeFor: the one employee the task is for (EMP_CODE_FOR, as the old generateTask's
  * approver picked by amount); null = anyone whose profile holds the task.
+ * $site: the site the task is raised at (default: the login site). $fresh: always a new task row, even when the record
+ * already has one of this type (a record that comes back to the same task type at a later step, e.g. a claim's
+ * "stk_claim_item_conf" for the store authorizer and then the HO).
  */
-function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string $empCode, ?string $empCodeFor = null): ?string
+function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string $empCode, ?string $empCodeFor = null,
+                      ?string $site = null, bool $fresh = false): ?string
 {
     $master = eppTaskMaster($group);
     if (!$master) {
         error_log("eppTaskRaise: no BCS_TASK_MASTER row for task group '{$group}'");
         return null;
     }
-    $site = eppTaskSite();
+    $site = $site === null || trim($site) === '' ? eppTaskSite() : trim($site);
     $tranCode = mb_strtoupper(trim($tranCode));
     $desc = mb_substr(mb_strtoupper(trim($tranDesc)), 0, 120);
     $days = (int)($master['EXPIRY_DAYS'] ?? 0);
@@ -140,7 +144,7 @@ function eppTaskRaise(string $group, string $tranCode, string $tranDesc, string 
         "SELECT MAX(ID) AS ID FROM BCS_USER_TASKS WHERE TASK_ID = :p_tid AND TRAN_CODE = :p_code AND SITE_CODE = :p_site",
         [':p_tid' => $master['ID'], ':p_code' => $tranCode, ':p_site' => $site]
     );
-    $id = (string)($existing[0]['ID'] ?? '');
+    $id = $fresh ? '' : (string)($existing[0]['ID'] ?? '');
 
     if ($id !== '') {
         $binds = [':p_by' => $by, ':p_days' => $days, ':p_desc' => $desc, ':p_for' => $for, ':p_id' => $id];
