@@ -149,6 +149,11 @@ try {
         require_once __DIR__ . "/../sales/sretCommon.php";
         eppSrtCheckDecide($loaded['tranCode']);
     }
+    // SO Amendment: only while pending, from the order's company; authorizing needs the order open and every line still valid.
+    if ($loaded && $loaded['group'] === 'so_amd') {
+        require_once __DIR__ . "/../sales/soAmdCommon.php";
+        eppSamCheckDecide($loaded['tranCode'], $decision);
+    }
     // Scheme: only while pending.
     if ($loaded && $loaded['group'] === 'scheme') {
         require_once __DIR__ . "/../sales/schemeCommon.php";
@@ -338,6 +343,11 @@ try {
     // discount debit note and the S4 total; rejecting sets it back to New.
     if ($loaded && $loaded['group'] === 'sale_return') {
         eppSrtDecided($loaded['tranCode'], $decision, $empCode, $loaded['id']);
+    }
+    // SO Amendment: authorizing sets the order lines' new quantity / scheme / tax environment, their chargeable and free
+    // rows, S4, and the SO-PO-SO purchase order and second sale order; rejecting sets it back to New.
+    if ($loaded && $loaded['group'] === 'so_amd') {
+        eppSamDecided($loaded['tranCode'], $decision, $empCode);
     }
     // Scheme: authorizing sets it Authorized and confirmed (sales orders offer it); rejecting sets it back to not sent.
     if ($loaded && $loaded['group'] === 'scheme') {
