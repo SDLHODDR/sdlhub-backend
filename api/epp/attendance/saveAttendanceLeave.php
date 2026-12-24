@@ -56,8 +56,8 @@ if (!in_array($dayType, ['F', 'H'], true)) {
 }
 if ($remarks === '') {
     $errors['remarks'] = "Please enter the description.";
-} elseif (mb_strlen($remarks) > 60) {
-    $errors['remarks'] = "Description can be at most 60 characters.";
+} elseif (mb_strlen($remarks) > ($remarksMax = eppApRemarksMax())) {
+    $errors['remarks'] = "Description can be at most {$remarksMax} characters.";
 }
 if ($errors) {
     apiResponse(false, reset($errors), null, 400, $errors);

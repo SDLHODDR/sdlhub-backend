@@ -61,7 +61,7 @@ function eppEmpAccess(string $empCode, bool $needEdit = false): string
 function eppEmpOptions(): array
 {
     return [
-        'sites'         => eppVndOpts(multiRec("SELECT SITE_CODE AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE")),
+        'sites'         => eppVndOpts(multiRec("SELECT SITE_CODE AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE")),
         'cadres'        => eppVndOpts(multiRec("SELECT CADRE_CODE AS V, SH_DESCR AS D FROM BCS_CADRE WHERE STATUS = 'A' ORDER BY CADRE_CODE")),
         'accounts'      => eppVndOpts(multiRec("SELECT ACCT_CODE AS V, DESCR AS D FROM BCS_ACCOUNTS WHERE STATUS = 'A' ORDER BY ACCT_CODE")),
         'cctrs'         => eppVndOpts(multiRec("SELECT CCTR_CODE AS V, DESCR AS D FROM BCS_COSTCTR WHERE STATUS = 'A' ORDER BY CCTR_CODE")),

@@ -73,7 +73,7 @@ function eppBankCompany(): string
 function eppBankSiteOptions(): array
 {
     return eppVndOpts(multiRec(
-        "SELECT SITE_CODE AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' AND FIN_ENTITY = :p_fin ORDER BY SITE_CODE",
+        "SELECT SITE_CODE AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' AND FIN_ENTITY = :p_fin ORDER BY SITE_CODE",
         [':p_fin' => eppBankCompany()]
     ));
 }

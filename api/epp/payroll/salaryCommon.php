@@ -43,7 +43,7 @@ function eppSalNum($value): string
 /** Active sites: [{value, label}]. */
 function eppSalSites(): array
 {
-    return eppVndOpts(multiRec("SELECT TRIM(SITE_CODE) AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE") ?: []);
+    return eppVndOpts(multiRec("SELECT TRIM(SITE_CODE) AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE") ?: []);
 }
 
 /** Active employees paid at the site: [{value, label}]. */

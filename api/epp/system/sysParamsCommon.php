@@ -50,7 +50,7 @@ function eppSysParamSizes(): array
 function eppSysParamSites(): array
 {
     $rows = multiRec(
-        "SELECT SITE_CODE, NVL(SH_DESCR, DESCR) AS NAME
+        "SELECT SITE_CODE, NVL(DESCR, SH_DESCR) AS NAME
            FROM BCS_SITE
           WHERE STATUS = 'A'
           ORDER BY SITE_CODE"
