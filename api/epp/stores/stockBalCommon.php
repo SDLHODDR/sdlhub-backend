@@ -54,7 +54,7 @@ function eppSblAccounts(): array
 
 function eppSblSites(): array
 {
-    return eppSblOpts(multiRec("SELECT SITE_CODE AS V, SH_DESCR AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SH_DESCR") ?: []);
+    return eppSblOpts(multiRec("SELECT SITE_CODE AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY 2") ?: []);
 }
 
 /** The site's active items of a series: [{value, label, unit, loc (the approved location)}]. */

@@ -238,7 +238,7 @@ function eppTermOptions(array $cfg): array
             'slabOptions' => eppVndFixed(['N' => 'Not Applicable', 'D' => 'Direct Slab', 'C' => 'Cumulative Slab']),
             'tranRefs'  => eppVndOpts(multiRec("SELECT TRAN_REF AS V, DESCR AS D FROM BCS_TRAN_REF WHERE STATUS = 'A' ORDER BY TRAN_REF")),
             'loginSite' => eppVndOpts(multiRec(
-                "SELECT TRIM(SITE_CODE) AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE TRIM(SITE_CODE) = :p_site AND STATUS = 'A'",
+                "SELECT TRIM(SITE_CODE) AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE TRIM(SITE_CODE) = :p_site AND STATUS = 'A'",
                 [':p_site' => trim(eppTaskSite())]
             )),
             default     => [],

@@ -48,7 +48,7 @@ function eppUsrOptions(): array
 {
     return [
         'frequencies'   => eppVndFixed(EPP_USR_FREQ),
-        'sites'         => eppVndOpts(multiRec("SELECT SITE_CODE AS V, NVL(SH_DESCR, DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE")),
+        'sites'         => eppVndOpts(multiRec("SELECT SITE_CODE AS V, NVL(DESCR, SH_DESCR) AS D FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE")),
         'profiles'      => eppVndOpts(multiRec(
             "SELECT TO_CHAR(PROFILE_ID) AS V, PROFILE_DESC || ' - ' || PROFILE_DETAIL AS D FROM BCS_PROFILES ORDER BY PROFILE_DESC"
         ), true),

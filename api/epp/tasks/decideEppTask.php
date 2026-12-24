@@ -250,7 +250,29 @@ try {
         }
     }
 
+    // Add Asset: "add_asset" closes when sent from the page; "add_asset_conf" only while the GRN's rows are sent.
+    if ($loaded && $loaded['group'] === 'add_asset') {
+        apiResponse(false, "Please send it from the Add Asset page; this task closes once it is sent.", null, 400);
+    }
+    if ($loaded && $loaded['group'] === 'add_asset_conf') {
+        require_once __DIR__ . "/../accounts/assetAddCommon.php";
+        eppAadCheckDecide($loaded['tranCode']);
+    }
+    // Asset Register: only while sent.
+    if ($loaded && $loaded['group'] === 'asset_register') {
+        require_once __DIR__ . "/../accounts/assetRegCommon.php";
+        eppAsrCheckDecide($loaded['tranCode']);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
+    // Add Asset: authorizing makes the assets; rejecting sends the rows back to the add_asset task.
+    if ($loaded && $loaded['group'] === 'add_asset_conf') {
+        eppAadDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Asset Register: authorizing sets the asset Active; rejecting sets it back to Not Authorized.
+    if ($loaded && $loaded['group'] === 'asset_register') {
+        eppAsrDecided($loaded['tranCode'], $decision);
+    }
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
         require_once __DIR__ . "/../payroll/salaryCommon.php";

@@ -203,7 +203,7 @@ function eppVndAssign(array $sets): string
 function eppVndUserSites(string $empCode): array
 {
     return eppVndOpts(multiRec(
-        "SELECT S.SITE_CODE AS V, NVL(S.SH_DESCR, S.DESCR) AS D
+        "SELECT S.SITE_CODE AS V, NVL(S.DESCR, S.SH_DESCR) AS D
            FROM BCS_USER_SITE U JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
           WHERE TRIM(U.USER_ID) = :p_emp_code AND U.STATUS = 'A' AND S.STATUS = 'A'
           ORDER BY S.SITE_CODE",

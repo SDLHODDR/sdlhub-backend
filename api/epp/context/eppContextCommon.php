@@ -33,7 +33,7 @@ function eppYearOptions(): array
 function eppSiteOptions(string $empCode): array
 {
     $rows = multiRec(
-        "SELECT S.SITE_CODE, NVL(S.SH_DESCR, S.DESCR) AS NAME
+        "SELECT S.SITE_CODE, NVL(S.DESCR, S.SH_DESCR) AS NAME
            FROM BCS_USER_SITE U
            JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
           WHERE TRIM(U.USER_ID) = :p_emp_code
