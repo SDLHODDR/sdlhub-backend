@@ -52,7 +52,9 @@ try {
             'EMP_CODE' => $rowNoti['EMP_CODE'],
             'ASON_DATE' => $rowNoti['ASON_DATE'],
             'ATTN_TYPE' => $rowNoti['ATTN_TYPE'],
-            'DESCR' => $rowNoti['DESCR'],
+            // Characters the live database cannot hold are saved as HTML number codes
+            // (dbNotificationText()); multiRec() escaped their "&": undo that, the popup shows them.
+            'DESCR' => preg_replace('/&amp;#(\d{2,7});/', '&#$1;', (string)$rowNoti['DESCR']),
             'VIEWED_ON' => $rowNoti['VIEWED_ON'],
         ];
     }
