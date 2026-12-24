@@ -9,9 +9,11 @@ require_once 'config/db.php';
 require_once 'config/session.php';
 require_once 'config/path.php'; // also loads env.php; profileImageUrl()
 require_once 'config/utils.php';
+require_once 'config/functions.php'; // logOracleError()
 require_once 'config/captcha.php';
 require_once 'config/eppAccess.php';
 require_once 'config/portalAccess.php';
+require_once 'config/loginSession.php';
 
 header('Content-Type: application/json');
 
@@ -194,44 +196,14 @@ try {
     recordUserAuthLog($conn, $user['EMP_CODE'], 'Y', $appId);
 
     /* ===========================================
-       CREATE SESSION
+       CREATE SESSION (new session id, session values, profile image, CSRF token)
     =========================================== */
 
-    session_regenerate_id(true);
-
-    // This session is now the user's only valid one (see config/session.php).
-    setActiveSession((string)$user['EMP_CODE'], session_id());
-    unset($_SESSION['ended_reason']);
-
-    // EPP year / site are chosen once per login: a new login asks again.
-    unset($_SESSION['epp_context']);
-    // The first portal opened after this login is written to the login log (portalVisit.php).
-    unset($_SESSION['portal_current']);
-
-    $_SESSION['emp_code'] = $user['EMP_CODE'];
-    $_SESSION['name'] = $user['NAME'];
-    $_SESSION['last_activity'] = time();
-
-    /* ===========================================
-       PROFILE IMAGE
-    =========================================== */
-
-    $profileImage = profileImageUrl($user['EMP_CODE']);
-
-    $user['profile_image'] = $profileImage;
-    $_SESSION['profile_image'] = $profileImage;
+    $user['profile_image'] = loginOpenSession($user);
 
     // Whether the EPP portal is offered to this user (config/eppAccess.php).
     $user['epp_access'] = eppAccessAllowed((string)$user['EMP_CODE']);
     $user['hrms_access'] = hasHrmsPortalAccess($user['EMP_CODE']);
-
-    /* ===========================================
-       CSRF TOKEN
-    =========================================== */
-
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    }
 
     session_write_close();
 
