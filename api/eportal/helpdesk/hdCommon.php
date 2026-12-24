@@ -327,7 +327,7 @@ function hdNotify(array $empCodes, string $by, array $t, string $text, string $e
         executeQry(
             "INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
              VALUES (NULL, :emp_code, SYSDATE, 'HELPDESK', :descr, NULL)", '', '',
-            [':emp_code' => $code, ':descr' => mb_strcut("Helpdesk {$no} ({$title}): {$text}", 0, 4000, 'UTF-8')]
+            [':emp_code' => $code, ':descr' => dbNotificationText("Helpdesk {$no} ({$title}): {$text}")]
         );
         $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         $body = "<p>Dear " . $e(hdName($code)) . ",</p>"

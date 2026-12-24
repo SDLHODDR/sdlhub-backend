@@ -375,4 +375,29 @@ function taskDescDates(string $text): string
     return preg_replace_callback('/\b(\d{2})-(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)-(\d{4})\b/', fn($m) => $m[1] . '-' . ucfirst(strtolower($m[2])) . '-' . $m[3], $text);
 }
 
+/**
+ * Notification text (EPT_NOTIFICATION.DESCR) for the live database, whose character set is
+ * Windows-1252 (WE8MSWIN1252; test is AL32UTF8). A plain VARCHAR2 column there cannot hold
+ * emojis, ₹ and other such characters: Oracle stored each one as "¿". So they are written as
+ * HTML number codes instead (e.g. &#127881;), which are plain ASCII; getNotifications.php
+ * turns them back, and the notification popup shows the real character.
+ * Cut to $maxBytes without breaking a code in two.
+ */
+function dbNotificationText($text, int $maxBytes = 4000): string
+{
+    $text = (string)$text;
+    if (preg_match('/[^\x00-\x7F]/', $text)) {
+        $text = preg_replace_callback('/[^\x00-\x7F]/u', function ($m) {
+            // Kept as it is when Windows-1252 has it (accents, €, curly quotes, dashes).
+            $back = @mb_convert_encoding(@mb_convert_encoding($m[0], 'Windows-1252', 'UTF-8'), 'UTF-8', 'Windows-1252');
+            return $back === $m[0] ? $m[0] : '&#' . mb_ord($m[0], 'UTF-8') . ';';
+        }, $text);
+    }
+    if (strlen($text) > $maxBytes) {
+        $text = mb_strcut($text, 0, $maxBytes, 'UTF-8');
+        $text = preg_replace('/&#\d*$/', '', $text); // a code cut in two
+    }
+    return $text;
+}
+
 ?>

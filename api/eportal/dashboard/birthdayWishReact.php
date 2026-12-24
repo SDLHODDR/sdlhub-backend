@@ -142,7 +142,7 @@ try {
             VALUES (NULL, :emp_code, SYSDATE, :attn_type, :descr, NULL)", [
             ":emp_code"  => $sender,
             ":attn_type" => $notify[0],                         // the column holds 10 characters
-            ":descr"     => mb_strcut($notify[1], 0, 4000, "UTF-8"),
+            ":descr"     => dbNotificationText($notify[1]), // emojis kept as codes: see dbNotificationText()
         ]);
     }
 
