@@ -133,7 +133,13 @@ $_ENV["EPORTAL_LEGACY_URL"] = sdlhubEnvSetting("EPORTAL_LEGACY_URL", "https://ep
 // aren't on this server. "" = don't fetch them.
 $_ENV["EPP_OLD_URL"] = sdlhubEnvSetting("EPP_OLD_URL", "https://epp.sdlindia.com/");
 
-$_ENV["EPP_PAYSLIP_URL"] = sdlhubEnvSetting("EPP_PAYSLIP_URL", "https://epp.sdlindia.com/reports/pdfReport/payslip.php");
+// The SFM system the SFM Expense / Incentive Voucher screens read from and report voucher numbers
+// to (old EPP: https://teamsdl.in). "" = off: those screens refuse Get Data / Create / Reject.
+// Off by default so a test server never changes the live SFM data; set it on the live API server's
+// /etc/sdlhub/db.ini [env]:  EPP_SFM_URL = https://teamsdl.in
+$_ENV["EPP_SFM_URL"] = sdlhubEnvSetting("EPP_SFM_URL", "");
+
+$_ENV["EPP_PAYSLIP_URL"] =sdlhubEnvSetting("EPP_PAYSLIP_URL", "https://epp.sdlindia.com/reports/pdfReport/payslip.php");
 
 /*
 |--------------------------------------------------------------------------
