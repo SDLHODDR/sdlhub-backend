@@ -1,7 +1,7 @@
 <?php
 /*
  * Forgot password: shared helpers for forgot_password.php, verify_otp.php and
- * reset_password.php.
+ * reset_password.php; the password save is also used by change_password.php.
  *
  * The OTP and its expiry are kept in SDL_USERS (RESET_OTP, OTP_EXPIRES_AT) on
  * db_login(). The OTP is emailed to the official email (EPT_HR_EMPLOYEE_INFO.COM_EMAIL)
@@ -85,6 +85,7 @@ function maskEmail(string $email): string
 /*
  * Saves the new password in SDL_USERS and in BCS_USERS, as the old ePortal did
  * (login.php, changePassword). The caller commits, or rolls back on false.
+ * Forgot password: saveResetPassword(); change password while logged in: saveUserPassword().
  *
  * Both are saved on the EPP connection, in one transaction. On live, the trigger
  * BI_SYNC_BCS_USERS copies every BCS_USERS update to SDL_USERS:
@@ -93,7 +94,20 @@ function maskEmail(string $email): string
  */
 function saveResetPassword($eppConn, string $empCode, string $otp, string $encoded): bool
 {
-    // The OTP is checked and used up here.
+    return saveUserPassword($eppConn, $empCode, $encoded, $otp);
+}
+
+/*
+ * The save itself, for forgot password (with the OTP, checked and used up here) and for
+ * change password while logged in (change_password.php: no OTP, the current password was
+ * checked instead; any OTP still pending is cleared too).
+ */
+function saveUserPassword($eppConn, string $empCode, string $encoded, ?string $otp = null): bool
+{
+    $binds = [":pass_wd" => $encoded, ":emp_code" => $empCode];
+    if ($otp !== null) {
+        $binds[":otp"] = $otp;
+    }
     $stmt = otpExec($eppConn, "
         UPDATE SDLUSERS.SDL_USERS
         SET PASS_WD = :pass_wd,
@@ -102,9 +116,9 @@ function saveResetPassword($eppConn, string $empCode, string $otp, string $encod
             LAST_PWD_CHGDATE = SYSDATE
         WHERE EMP_CODE = :emp_code
           AND LOGIN_CODE = EMP_CODE
-          AND STATUS = 'A'
-          AND RESET_OTP = :otp
-    ", [":pass_wd" => $encoded, ":emp_code" => $empCode, ":otp" => $otp]);
+          AND STATUS = 'A'" . ($otp !== null ? "
+          AND RESET_OTP = :otp" : "") . "
+    ", $binds);
     if (!$stmt || oci_num_rows($stmt) !== 1) {
         return false;
     }
