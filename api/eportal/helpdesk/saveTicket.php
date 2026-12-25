@@ -52,7 +52,7 @@ try {
     $stored = hdStoreFiles($files, (string)$id, $logId, false, $me);
 
     $t = hdTicket((string)$id) ?: ['ID' => $id, 'TITLE' => $title, 'MANAGER_CODE' => ''];
-    hdNotify([$t['MANAGER_CODE']], $me, $t,
+    hdNotify([$t['MANAGER_CODE']], $me, $t, 'New',
         "New ticket from " . hdName($me) . " (" . masterDataLabel(MASTER_HD_PRIORITY, $priority) . " priority). Please assign it.",
         $descrText);
 

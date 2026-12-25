@@ -304,6 +304,12 @@ function hdAllowedActions(array $t, array $roles): array
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/* Mail subject words per step (hdNotify's $event). */
+const HD_MAIL_EVENTS = [
+    'New', 'Assigned', 'In Progress', 'Information Needed', 'Reply', 'Internal Note', 'Resolved',
+    'Closed', 'Reopened', 'Cancelled', 'Transferred', 'Priority Changed',
+];
+
 /** Official e-mail address of an employee ('' when none). */
 function hdEmail(string $empCode): string
 {
@@ -313,9 +319,11 @@ function hdEmail(string $empCode): string
 
 /*
  * Bell notification and mail to each employee (not to $by). Call inside the caller's transaction.
- * $text: one line, e.g. "HD000123 Printer not working: assigned to you by Asha Patil."
+ * $event: what happened, one of HD_MAIL_EVENTS, for the mail subject "HelpDesk HD000123 - Assigned"
+ *         (the ticket's title is only in the body, so the subject shows the step at a glance).
+ * $text:  one line, e.g. "Assigned to you by Asha Patil."
  */
-function hdNotify(array $empCodes, string $by, array $t, string $text, string $extra = ''): void
+function hdNotify(array $empCodes, string $by, array $t, string $event, string $text, string $extra = ''): void
 {
     $empCodes = array_unique(array_filter(array_map(fn($c) => trim((string)$c), $empCodes), 'strlen'));
     $no = hdNo($t['ID']);
@@ -336,7 +344,7 @@ function hdNotify(array $empCodes, string $by, array $t, string $text, string $e
             . ($extra !== '' ? "<p style=\"white-space:pre-line;border-left:3px solid #ff9f43;padding-left:8px\">" . $e($extra) . "</p>" : "")
             . "<p>Open SDL Hub &gt; ePortal &gt; My Activities &gt; Helpdesk to see the ticket.</p>"
             . "<p style=\"color:#888\">This is an automatic mail; please do not reply to it.</p>";
-        queueEportalMail("Helpdesk {$no}: {$title}", $body, hdEmail($code), null, 'HELPDESK', $by);
+        queueEportalMail("HelpDesk {$no} - {$event}", $body, hdEmail($code), null, 'HELPDESK', $by);
     }
 }
 

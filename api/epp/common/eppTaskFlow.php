@@ -35,7 +35,8 @@ const EPP_TASK_TAX_ENV_CODES = "SELECT S.TAX_CODE FROM BCS_TAX_ENV_SEQ S WHERE S
  */
 const EPP_TASK_OLD_EPP_ONLY = [
     'journal_voucher', 'misc_voucher_det', 'misc_voucher_adv', 'fund_tran', 'fund_tran_reverse', 'ibca_pay', 'ibca_rcp',
-    'po_voucher', 'jv_netting', 'jv_netting_ac', 'expense_vouch', 'incentive_vouch',
+    'po_voucher', 'jv_netting', 'jv_netting_ac', 'expense_vouch', 'incentive_vouch', 'misc_pay', 'direct_pay',
+    'misc_dr_note_pay', 'misc_cr_note_pay', 'payment_dishonor', 'sal_pay',
 ];
 const EPP_TASK_RECORDS = [
     'customer' => ['table' => 'BCS_CUSTOMER', 'key' => 'CUST_CODE', 'label' => 'Customer', 'reject' => 'N'],
