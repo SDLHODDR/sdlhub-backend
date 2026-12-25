@@ -31,7 +31,9 @@ const EPP_DE_SECRET = '/(^|_)(PASSWD|PASS_WD|USER_PASS|PWD|PASSWORD|OTP|SECRET)(
 const EPP_DE_NUM_FMT = "'TM9', 'NLS_NUMERIC_CHARACTERS=''.,'''";
 
 // Access check. Run here rather than with multiRec, which returns [] on a database error
-// too: a network drop to the database must not be reported as "no access".
+// too: a network drop to the database must not be reported as "no access". A screen built on
+// these functions (Dynamic Form) defines EPP_DE_ACCESS_PROC / EPP_DE_ACCESS_TITLE first, and is
+// checked for its own menu entry.
 (function () use ($empCode) {
     global $sql___func___con;
     $down = fn() => apiResponse(false, "The database can't be reached right now. Please try again in a moment.", null, 503);
@@ -48,7 +50,7 @@ const EPP_DE_NUM_FMT = "'TM9', 'NLS_NUMERIC_CHARACTERS=''.,'''";
             AND LOWER(TRIM(F.PROC)) LIKE :p_proc AND ROWNUM = 1"
     );
     $emp = (string)$empCode;
-    $proc = EPP_DE_PROC . '%';
+    $proc = (defined('EPP_DE_ACCESS_PROC') ? EPP_DE_ACCESS_PROC : EPP_DE_PROC) . '%';
     if (!$s || !oci_bind_by_name($s, ':p_emp_code', $emp) || !oci_bind_by_name($s, ':p_proc', $proc)
         || !@oci_execute($s, OCI_NO_AUTO_COMMIT)) {
         $e = $s ? oci_error($s) : oci_error($sql___func___con);
@@ -58,7 +60,8 @@ const EPP_DE_NUM_FMT = "'TM9', 'NLS_NUMERIC_CHARACTERS=''.,'''";
     $ok = oci_fetch_assoc($s);
     oci_free_statement($s);
     if (!$ok) {
-        apiResponse(false, "You don't have access to the Editable screen.", null, 403);
+        $title = defined('EPP_DE_ACCESS_TITLE') ? EPP_DE_ACCESS_TITLE : 'Editable';
+        apiResponse(false, "You don't have access to the {$title} screen.", null, 403);
     }
 })();
 

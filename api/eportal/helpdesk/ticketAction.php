@@ -77,9 +77,9 @@ try {
             $update("STATUS = :st" . $firstResponse, [':st' => $newStatus]);
             $logId = hdLog($id, 'COMMENT', $status, $newStatus !== $status ? $newStatus : null, $remarks, false, $me);
             if ($roles['raiser']) {
-                hdNotify([$assignee ?: $manager], $me, $t, "{$myName} replied" . ($newStatus !== $status ? " (back In Progress)." : "."), $remarks);
+                hdNotify([$assignee ?: $manager], $me, $t, 'Reply', "{$myName} replied" . ($newStatus !== $status ? " (back In Progress)." : "."), $remarks);
             } else {
-                hdNotify([$raiser], $me, $t, "{$myName} replied on your ticket.", $remarks);
+                hdNotify([$raiser], $me, $t, 'Reply', "{$myName} replied on your ticket.", $remarks);
             }
             $message = "Reply added.";
             break;
@@ -87,7 +87,7 @@ try {
         case 'note':
             $update("STATUS = STATUS", []);
             $logId = hdLog($id, 'NOTE', null, null, $remarks, true, $me);
-            hdNotify([$assignee, $manager], $me, $t, "{$myName} added an internal note.", $remarks);
+            hdNotify([$assignee, $manager], $me, $t, 'Internal Note', "{$myName} added an internal note.", $remarks);
             $message = "Internal note added.";
             break;
 
@@ -119,29 +119,29 @@ try {
             $logId = hdLog($id, 'ASSIGN', $status, 'A', $text . ($remarks !== '' ? ". " . $remarks : ""), false, $me);
             $due = $newPriority ? singRec("SELECT TO_CHAR(DUE_ON, 'DD-Mon-YYYY HH24:MI') AS D FROM EPT_HD_TICKET WHERE ID = :id", [':id' => $id])['D'] ?? '' : $t['DUE_TXT'];
             $priText = masterDataLabel(MASTER_HD_PRIORITY, $newPriority ? $priority : $t['PRIORITY']);
-            hdNotify([$to], $me, $t, "Assigned to you by {$myName} ({$priText} priority). Due by " . ($due ?: '-') . ".", $remarks);
-            hdNotify([$raiser], $me, $t, "Your ticket is assigned to " . hdName($to) . ".");
+            hdNotify([$to], $me, $t, 'Assigned', "Assigned to you by {$myName} ({$priText} priority). Due by " . ($due ?: '-') . ".", $remarks);
+            hdNotify([$raiser], $me, $t, 'Assigned', "Your ticket is assigned to " . hdName($to) . ".");
             $message = $text . ".";
             break;
 
         case 'start':
             $update("STATUS = 'P'" . $firstResponse, []);
             $logId = hdLog($id, 'START', $status, 'P', $remarks, false, $me);
-            hdNotify([$raiser], $me, $t, "{$myName} has started working on your ticket.");
+            hdNotify([$raiser], $me, $t, 'In Progress', "{$myName} has started working on your ticket.");
             $message = "Ticket is In Progress.";
             break;
 
         case 'wait':
             $update("STATUS = 'W'" . $firstResponse, []);
             $logId = hdLog($id, 'WAIT', $status, 'W', $remarks, false, $me);
-            hdNotify([$raiser], $me, $t, "{$myName} needs information from you. Please reply on the ticket.", $remarks);
+            hdNotify([$raiser], $me, $t, 'Information Needed', "{$myName} needs information from you. Please reply on the ticket.", $remarks);
             $message = "Asked the raiser for information.";
             break;
 
         case 'resolve':
             $update("STATUS = 'R', RESOLVED_ON = SYSDATE, RESOLVED_BY = :me, RESOLUTION = :res" . $firstResponse, [':res' => $remarks]);
             $logId = hdLog($id, 'RESOLVE', $status, 'R', $remarks, false, $me);
-            hdNotify([$raiser], $me, $t,
+            hdNotify([$raiser], $me, $t, 'Resolved',
                 "Resolved by {$myName}. Please confirm and rate it, or reopen it if the problem is still there. It closes by itself after " . HD_AUTO_CLOSE_DAYS . " days.",
                 $remarks);
             $message = "Ticket resolved. The raiser is asked to confirm it.";
@@ -157,7 +157,7 @@ try {
             $update("STATUS = 'C', CLOSED_ON = SYSDATE, CLOSED_BY = :me, RATING = :rating, FEEDBACK = :fb",
                 [':rating' => (string)$rating, ':fb' => $feedback !== '' ? $feedback : null]);
             $logId = hdLog($id, 'CONFIRM', 'R', 'C', "Rated {$rating} of 5." . ($feedback !== '' ? " " . $feedback : ""), false, $me);
-            hdNotify([$assignee, $manager], $me, $t, "{$myName} confirmed the resolution and rated it {$rating} of 5.", $feedback);
+            hdNotify([$assignee, $manager], $me, $t, 'Closed', "{$myName} confirmed the resolution and rated it {$rating} of 5.", $feedback);
             $message = "Thank you. The ticket is closed.";
             break;
 
@@ -167,14 +167,14 @@ try {
             $update("STATUS = :st, RESOLVED_ON = NULL, RESOLVED_BY = NULL, REOPEN_COUNT = REOPEN_COUNT + 1, DUE_ON = SYSDATE + :hours / 24",
                 [':st' => $newStatus, ':hours' => (string)$hours]);
             $logId = hdLog($id, 'REOPEN', 'R', $newStatus, $remarks, false, $me);
-            hdNotify([$assignee ?: $manager, $manager], $me, $t, "{$myName} reopened the ticket: the problem is not solved.", $remarks);
+            hdNotify([$assignee ?: $manager, $manager], $me, $t, 'Reopened', "{$myName} reopened the ticket: the problem is not solved.", $remarks);
             $message = "Ticket reopened.";
             break;
 
         case 'cancel':
             $update("STATUS = 'X', CLOSED_ON = SYSDATE, CLOSED_BY = :me", []);
             $logId = hdLog($id, 'CANCEL', $status, 'X', $remarks, false, $me);
-            hdNotify([$assignee, $manager], $me, $t, "{$myName} cancelled the ticket. No action is needed.", $remarks);
+            hdNotify([$assignee, $manager], $me, $t, 'Cancelled', "{$myName} cancelled the ticket. No action is needed.", $remarks);
             $message = "Ticket cancelled.";
             break;
 
@@ -189,9 +189,9 @@ try {
             $logId = hdLog($id, 'TRANSFER', $status, 'N', "Transferred from " . $t['DESK_NAME'] . " to " . $desks[$deskId] . ". " . $remarks, false, $me);
             $newDesk = singRec("SELECT MANAGER_CODE FROM EPT_HD_DESK WHERE ID = :d", [':d' => $deskId]);
             $t2 = $t;
-            hdNotify([trim((string)($newDesk['MANAGER_CODE'] ?? ''))], $me, $t2,
+            hdNotify([trim((string)($newDesk['MANAGER_CODE'] ?? ''))], $me, $t2, 'Transferred',
                 "Transferred to your department by {$myName} (from " . $t['DESK_NAME'] . "). Please assign it.", $remarks);
-            hdNotify([$raiser, $assignee], $me, $t, "Your ticket was moved to the " . $desks[$deskId] . " helpdesk.", $remarks);
+            hdNotify([$raiser, $assignee], $me, $t, 'Transferred', "Your ticket was moved to the " . $desks[$deskId] . " helpdesk.", $remarks);
             $message = "Ticket transferred to " . $desks[$deskId] . ".";
             break;
 
@@ -208,7 +208,7 @@ try {
             $update("PRIORITY = :pri, DUE_ON = RAISED_ON + :hours / 24", [':pri' => $priority, ':hours' => (string)HD_DUE_HOURS[$priority]]);
             $text = "Priority changed from " . masterDataLabel(MASTER_HD_PRIORITY, $t['PRIORITY']) . " to " . masterDataLabel(MASTER_HD_PRIORITY, $priority);
             $logId = hdLog($id, 'PRIORITY', null, null, $text . ($remarks !== '' ? ". " . $remarks : ""), false, $me);
-            hdNotify([$assignee], $me, $t, $text . " by {$myName}.", $remarks);
+            hdNotify([$assignee], $me, $t, 'Priority Changed', $text . " by {$myName}.", $remarks);
             $message = $text . ".";
             break;
     }
