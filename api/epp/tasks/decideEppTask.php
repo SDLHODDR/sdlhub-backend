@@ -37,6 +37,11 @@ try {
     if ($loaded && in_array($loaded['group'], EPP_TASK_OLD_EPP_ONLY, true)) {
         apiResponse(false, "Please authorize this voucher in the old EPP; it is posted from there.", null, 400);
     }
+    // Receipts, misc and other receipts too (chosen with the user, 2026-12-25): the old EPP posts them (and turns proformas
+    // into invoices, recovers employee loans).
+    if ($loaded && in_array($loaded['group'], ['receipt', 'misc_receipt', 'other_receipt', 'misc_cr_note_rcp', 'misc_dr_note_rcp', 'recp_dishnr'], true)) {
+        apiResponse(false, "Please authorize this receipt in the old EPP; it is posted from there.", null, 400);
+    }
     if ($loaded && $loaded['group'] === 'employee') {
         require_once __DIR__ . "/../employee/employeeCommon.php";
         if ($decision !== 'C') {
@@ -264,6 +269,13 @@ try {
         eppAsrCheckDecide($loaded['tranCode']);
     }
 
+    // Dr/Cr Note List: a sale return's credit note, only authorized (with the customer's debit note), at its company.
+    $dcnChecked = null;
+    if ($loaded && $loaded['group'] === 'so_cr_note') {
+        require_once __DIR__ . "/../accounts/drcrNoteCommon.php";
+        $dcnChecked = eppDcnCheckDecide($loaded, $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
     // Add Asset: authorizing makes the assets; rejecting sends the rows back to the add_asset task.
     if ($loaded && $loaded['group'] === 'add_asset_conf') {
@@ -441,6 +453,10 @@ try {
     // Claims: the claim moves to its next step (store verification, store confirmation, HO confirmation, credit note).
     if ($clmChecked !== null) {
         eppClmDecided($clmChecked, $decision, $loaded, $empCode);
+    }
+    // Dr/Cr Note List: on to the next approver, or (the last one) the credit note's postings.
+    if ($dcnChecked !== null) {
+        eppDcnDecided($loaded, $dcnChecked, $empCode);
     }
     oci_commit($sql___func___con);
 
