@@ -8,7 +8,9 @@
  *  - When the employee has leave on the dates: every approved (N) leave from fr to to is
  *    authorized (A) with the chosen code (the popup's Upto Date may take in the following days);
  *    when the code differs from the employee's request (BCS_EMP_LEAVES_TEMP), the days move from
- *    the requested code's balance to the new one. Authorized leave in the range is left as it is
+ *    the requested code's balance to the new one (the leave's own days, so 0.5 for a half day). A
+ *    one-date save of a one-date leave also takes the Day field: Full <-> Half changes NO_DAYS and
+ *    the balance by the difference (the old page showed the field but ignored it). Authorized leave in the range is left as it is
  *    (named in the message); only authorized leave there stops the save ("already exists").
  *  - Otherwise a new authorized leave is added, one row per day (half day: a single day only).
  *    Codes other than the system ones (sys param LEAVE) need the balance (and the company's
@@ -91,18 +93,25 @@ try {
                   ORDER BY ID",
                 [':p_emp' => $emp, ':p_fr' => $l['FR'], ':p_to' => $l['TOD']]
             );
-            $ub = [':p_code' => $code, ':p_by' => $by, ':p_id' => (string)$l['ID']];
+            // E-Portal's approval already took the row's NO_DAYS off the requested code's balance.
+            $oldDays = (float)$l['NO_DAYS'] ?: (float)count(eppDaDates($l['FR'], $l['TOD']));
+            // A one-date save may change a one-date leave between Full and Half day (Day field).
+            $newDays = $fr === $to && $l['FR'] === $l['TOD'] ? ($dayType === 'H' ? 0.5 : 1.0) : $oldDays;
+            $ub = [':p_code' => $code, ':p_by' => $by, ':p_days' => (string)$newDays, ':p_id' => (string)$l['ID']];
             eppItemExec(
-                "UPDATE BCS_EMP_LEAVES SET LVE_CODE = :p_code, STATUS = 'A', STATUS_DATE = SYSDATE, CHG_BY = :p_by
+                "UPDATE BCS_EMP_LEAVES SET LVE_CODE = :p_code, NO_DAYS = " . eppItemNumSql(':p_days') . ", STATUS = 'A',
+                        STATUS_DATE = SYSDATE, CHG_BY = :p_by
                   WHERE ID = TO_NUMBER(:p_id) AND STATUS = 'N'",
                 $ub
             );
-            $oldCode = trim((string)($old[0]['LVE_CODE'] ?? ''));
+            $oldCode = trim((string)($old[0]['LVE_CODE'] ?? '')) ?: trim((string)$l['LVE_CODE']);
             if ($oldCode !== '' && $oldCode !== $code) {
-                // The requested code's days move to the chosen code (whole calendar days, as before).
-                $n = (float)count(eppDaDates($l['FR'], $l['TOD']));
-                eppApConsume($emp, $oldCode, $l['FR'], -$n);
-                eppApConsume($emp, $code, $l['FR'], $n, true);
+                // The requested code's days move to the chosen code (the leave's own days, so 0.5 for a half day).
+                eppApConsume($emp, $oldCode, $l['FR'], -$oldDays);
+                eppApConsume($emp, $code, $l['FR'], $newDays, true);
+            } elseif ($newDays != $oldDays) {
+                // Same code, Full <-> Half day: only the difference.
+                eppApConsume($emp, $code, $l['FR'], $newDays - $oldDays);
             }
         }
         oci_commit($sql___func___con);

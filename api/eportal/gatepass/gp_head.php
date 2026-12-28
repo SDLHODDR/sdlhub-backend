@@ -93,6 +93,39 @@ function gpCreatePostRemarksTask(array $gpass, string $approver)
         'Outdoor DATED ' . $gpass['GPASS_DATE'] . ' Post Meeting Remarks');
 }
 
+/* Close the employee's open post meeting remarks tasks (22) of a request. Returns how many. */
+function gpClosePostRemarksTasks(string $requestId, string $empCode, string $remark): int
+{
+    $tasks = multiRec("SELECT ID FROM EPT_USER_TASKS
+                        WHERE TASK_ID = :task_id AND TRAN_CODE = :id AND EMP_CODE_FOR = :emp_code AND STATUS = 'O'",
+        [':task_id' => GP_TASK_POST_REMARKS, ':id' => $requestId, ':emp_code' => $empCode]) ?: [];
+    foreach ($tasks as $t) {
+        taskUpdate('C', $remark, $t['ID']);
+    }
+    return count($tasks);
+}
+
+/* Header bell notification (EPT_NOTIFICATION, OD_CLOSE) to the manager: the employee closed the
+   outdoor, with the post meeting remarks ($remarksHtml) or without them (''). */
+function gpNotifyManagerClosed(array $gpass, string $manager, string $remarksHtml): void
+{
+    if ($manager === '' || $manager === (string)$gpass['EMP_CODE']) {
+        return;
+    }
+    $plain = fn($v) => trim(html_entity_decode((string)$v, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $text = $plain(gpHtmlText($remarksHtml));
+    $descr = 'Outdoor Duty closed: ' . ucwords(strtolower($plain(getEmpInfoByCode($gpass['EMP_CODE']))))
+        . ' (' . $plain($gpass['EMP_CODE']) . ') has closed the Outdoor Duty dated ' . $plain($gpass['GPASS_DATE'])
+        . ' (' . masterDataLabel(MASTER_OUTDOOR_DUTY_TYPE, $plain($gpass['OUT_TYPE'])) . ')'
+        . ($text !== '' ? '. Post meeting remarks: ' . $text : ' without post meeting remarks (no outcome).');
+    executeQry("
+        INSERT INTO EPT_NOTIFICATION (ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON)
+        VALUES (NULL, :emp_code, SYSDATE, 'OD_CLOSE', :descr, NULL)", '', '', [
+        ':emp_code' => $manager,
+        ':descr'    => mb_strcut($descr, 0, 4000, 'UTF-8'),
+    ]);
+}
+
 /* Step 3: the approver's review task for the submitted post meeting remarks (once). */
 function gpCreateReviewTask(array $gpass, string $reviewer, string $createdBy)
 {

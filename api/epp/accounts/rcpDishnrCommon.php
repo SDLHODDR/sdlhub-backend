@@ -7,8 +7,8 @@
  *   Receipt No      an authorized receipt of the site: a customer receipt (BCS_RECEIPT, CONFIRMED Y, STATUS C) or a
  *                   misc / other receipt (BCS_MISC_RECEIPT RCP / ORC, CONFIRMED Y), not on another dishonour.
  *   Save            TRAN_ID utility_proc.get_tranId(site, year, 'RD'); the receipt's party, bank, cheque (REF_NO /
- *                   REF_DATE), amount, mode, currency and rate are copied; TRAN_TYPE 'C', TRAN_SER = the misc
- *                   receipt's type (null for a customer receipt), CONFIRMED 'N'. The details are the receipt's
+ *                   REF_DATE), amount, mode, currency and rate are copied; TRAN_TYPE 'C', TRAN_SER = the receipt's
+ *                   TRAN_TYPE (RCP for customer and misc receipts, ORC; NOT NULL), CONFIRMED 'N'. The details are the receipt's
  *                   bills (BCS_RECEIPT_DETAILS), its lines (BCS_MISC_RCPDET, REF_SER 'RCP') or the other receipt
  *                   itself (REF_SER 'ORC'); recopied only when the receipt changes.
  *   Details         the receipt's bills, Dr / Cr totals and the advance left (customer receipts).
@@ -41,7 +41,7 @@ function eppRdhStatus($confirmed): string
 function eppRdhSizes(): array
 {
     $s = eppAcSizes(['BCS_RECEIPT_DISHNR'])['BCS_RECEIPT_DISHNR'] ?? [];
-    return ['remarks' => is_int($s['REMARKS'] ?? null) && $s['REMARKS'] > 0 ? $s['REMARKS'] : 100];
+    return ['remarks' => is_int($s['REMARKS'] ?? null) && $s['REMARKS'] > 0 ? $s['REMARKS'] : 60];
 }
 
 /** The site's dishonours of the EPP year (picker, table view), latest first. */
@@ -79,7 +79,8 @@ function eppRdhRow(string $tranId, string $site): ?array
     $r = multiRec(
         "SELECT A.TRAN_ID, TO_CHAR(A.TRAN_DATE, 'YYYY-MM-DD') AS TRAN_DATE, TRIM(A.RECEIPT_NO) AS RECEIPT_NO, TRIM(A.RCP_MODE) AS RCP_MODE,
                 TO_CHAR(A.NET_AMT, {$n}) AS NET_AMT, TRIM(A.BANK_CODE) AS BANK_CODE, B.BANK_NAME, A.REMARKS, TRIM(A.CONFIRMED) AS CONFIRMED,
-                TRIM(A.TRAN_SER) AS TRAN_SER, " . eppVchPartySql('A') . " AS PARTY, TRIM(A.SITE_CODE) AS SITE_CODE
+                TRIM(A.TRAN_SER) AS TRAN_SER, (SELECT COUNT(*) FROM BCS_RECEIPT R WHERE R.TRAN_ID = A.RECEIPT_NO) AS IS_CUST,
+                " . eppVchPartySql('A') . " AS PARTY, TRIM(A.SITE_CODE) AS SITE_CODE
            FROM BCS_RECEIPT_DISHNR A
            LEFT JOIN BCS_BANK B ON TRIM(B.BANK_CODE) = TRIM(A.BANK_CODE)
            " . eppVchPartyJoins('A') . "
@@ -95,7 +96,7 @@ function eppRdhRow(string $tranId, string $site): ?array
         'id' => $t('TRAN_ID'), 'date' => $t('TRAN_DATE'), 'receiptNo' => $t('RECEIPT_NO'), 'mode' => $t('RCP_MODE'),
         'modeText' => EPP_RDH_MODES[$t('RCP_MODE')] ?? $t('RCP_MODE'), 'amount' => $t('NET_AMT'), 'bank' => $t('BANK_CODE'),
         'bankText' => $t('BANK_CODE') . ($t('BANK_NAME') !== '' ? ' - ' . $t('BANK_NAME') : ''), 'remarks' => $t('REMARKS'),
-        'series' => $t('TRAN_SER'), 'party' => $t('PARTY') ?: 'OTHER', 'site' => $t('SITE_CODE'),
+        'series' => $t('TRAN_SER'), 'kind' => (int)$t('IS_CUST') > 0 ? 'R' : 'M', 'party' => $t('PARTY') ?: 'OTHER', 'site' => $t('SITE_CODE'),
         'status' => $status, 'statusText' => EPP_RDH_STATUS[$status],
     ];
 }
@@ -136,13 +137,14 @@ function eppRdhReceipts(string $site, string $ownId = ''): array
 
 /**
  * The receipt the dishonour copies, as the old save read it (SELECT *, so a column a table lacks is just null):
- * a customer receipt first, then a misc / other one. Adds SERIES (null | RCP | ORC), PARTY_TYPE, PARTY_CODE.
+ * a customer receipt first, then a misc / other one. Adds KIND (R customer | M misc), SERIES (the TRAN_TYPE: RCP | ORC),
+ * PARTY_TYPE, PARTY_CODE.
  */
 function eppRdhSource(string $receiptNo): ?array
 {
     $r = multiRec("SELECT A.*, TO_CHAR(A.TRAN_DATE, 'YYYY-MM-DD') AS DT_ISO, TO_CHAR(A.REF_DATE, 'YYYY-MM-DD') AS REF_ISO FROM BCS_RECEIPT A WHERE A.TRAN_ID = :p_id", [':p_id' => $receiptNo]);
     if (!empty($r)) {
-        return $r[0] + ['SERIES' => null, 'PARTY_TYPE' => 'C', 'PARTY_CODE' => eppRcpT($r[0]['CUST_CODE'] ?? '')];
+        return $r[0] + ['KIND' => 'R', 'SERIES' => eppRcpT($r[0]['TRAN_TYPE'] ?? '') ?: 'RCP', 'PARTY_TYPE' => 'C', 'PARTY_CODE' => eppRcpT($r[0]['CUST_CODE'] ?? '')];
     }
     $r = multiRec(
         "SELECT A.*, TO_CHAR(A.TRAN_DATE, 'YYYY-MM-DD') AS DT_ISO, TO_CHAR(A.REF_DATE, 'YYYY-MM-DD') AS REF_ISO FROM BCS_MISC_RECEIPT A WHERE A.TRAN_ID = :p_id AND A.TRAN_TYPE IN ('RCP', 'ORC')",
@@ -152,7 +154,7 @@ function eppRdhSource(string $receiptNo): ?array
         return null;
     }
     return $r[0] + [
-        'SERIES' => eppRcpT($r[0]['TRAN_TYPE'] ?? ''), 'PARTY_TYPE' => eppRcpT($r[0]['SUNDRY_TYPE'] ?? '') ?: 'C',
+        'KIND' => 'M', 'SERIES' => eppRcpT($r[0]['TRAN_TYPE'] ?? ''), 'PARTY_TYPE' => eppRcpT($r[0]['SUNDRY_TYPE'] ?? '') ?: 'C',
         'PARTY_CODE' => eppRcpT($r[0]['SUNDRY_CODE'] ?? ''),
     ];
 }
@@ -166,7 +168,7 @@ function eppRdhLines(?array $rdh): array
     if (!$rdh) {
         return ['rows' => [], 'dr' => '0.00', 'cr' => '0.00', 'advance' => ''];
     }
-    if ($rdh['series'] === '') {
+    if ($rdh['kind'] === 'R') {
         return eppRcpLines($rdh['receiptNo']);
     }
     $n = EPP_RCP_NUM;
@@ -232,17 +234,20 @@ function eppRdhMustBeNew(?array $rdh): void
 }
 
 /** Copies the receipt's details into BCS_RECEIPT_DISHNR_DET (old save, without its RCP overwrite). */
-function eppRdhCopyDetails(string $id, string $receiptNo, ?string $series): void
+function eppRdhCopyDetails(string $id, string $receiptNo, string $kind, string $series): void
 {
     $d = [':p_id' => $id];
     eppTaskExec("DELETE FROM BCS_RECEIPT_DISHNR_DET WHERE TRAN_ID = :p_id", $d);
     $b = [':p_id' => $id, ':p_rcp' => $receiptNo];
-    if ($series === 'RCP') {
-        $sql = "SELECT :p_id, 'RCP', REF_NO, AMOUNT, NULL FROM BCS_MISC_RCPDET WHERE TRAN_ID = :p_rcp";
+    if ($kind === 'R') {
+        $sql = "SELECT :p_id, REF_SER, REF_NO, NVL(RCP_AMT, 0), REF_DATE FROM BCS_RECEIPT_DETAILS
+                 WHERE TRAN_ID = :p_rcp AND REF_SER IS NOT NULL AND REF_NO IS NOT NULL";
+    } elseif ($series === 'RCP') {
+        $sql = "SELECT :p_id, 'RCP', REF_NO, NVL(AMOUNT, 0), NULL FROM BCS_MISC_RCPDET WHERE TRAN_ID = :p_rcp AND REF_NO IS NOT NULL";
     } elseif ($series === 'ORC') {
-        $sql = "SELECT :p_id, 'ORC', TRAN_ID, NET_AMT, NULL FROM BCS_MISC_RECEIPT WHERE TRAN_ID = :p_rcp";
+        $sql = "SELECT :p_id, 'ORC', TRAN_ID, NVL(NET_AMT, 0), NULL FROM BCS_MISC_RECEIPT WHERE TRAN_ID = :p_rcp";
     } else {
-        $sql = "SELECT :p_id, REF_SER, REF_NO, RCP_AMT, REF_DATE FROM BCS_RECEIPT_DETAILS WHERE TRAN_ID = :p_rcp";
+        return;
     }
     eppTaskExec("INSERT INTO BCS_RECEIPT_DISHNR_DET (TRAN_ID, REF_SER, REF_NO, RCP_AMT, REF_DATE) {$sql}", $b);
 }
@@ -263,6 +268,9 @@ function eppRdhSave(?array $rdh, array $in, array $ctx, string $empCode): string
         $src = eppRdhSource($receiptNo);
         if (!$src) {
             $errors['receiptNo'] = "This receipt wasn't found. Please reload the page.";
+        } elseif ($src['PARTY_CODE'] === '') {
+            // CUST_CODE is NOT NULL.
+            $errors['receiptNo'] = "This receipt has no party code, so it can't be dishonoured here.";
         }
     }
     $date = eppTsDate($v('date'));
@@ -287,9 +295,9 @@ function eppRdhSave(?array $rdh, array $in, array $ctx, string $empCode): string
     $b = [
         ':p_date' => $date, ':p_rcp' => $receiptNo, ':p_cust' => $src['PARTY_CODE'] ?: null, ':p_bank' => $s('BANK_CODE'),
         ':p_ref' => $s('REF_NO'), ':p_refdt' => $s('REF_ISO'), ':p_amt' => $s('NET_AMT'), ':p_curr' => $ctx['curr'],
-        ':p_mode' => $s('RCP_MODE'), ':p_currbc' => $s('CURR_CODE'), ':p_rem' => $v('remarks'), ':p_rate' => $s('EXCH_RATE'),
-        ':p_site' => $ctx['site'], ':p_site2' => $ctx['site'], ':p_ratebc' => $s('EXCH_RATE'), ':p_fin' => $ctx['fin'],
-        ':p_acf' => $s('ACCT_CODE_CF'), ':p_ccf' => $s('CCTR_CODE_CF'), ':p_diff' => $s('DIFF_AMT_EXCH'), ':p_ser' => $src['SERIES'] ?: null,
+        ':p_mode' => $s('RCP_MODE'), ':p_currbc' => $s('CURR_CODE') ?? $ctx['curr'], ':p_rem' => $v('remarks'), ':p_rate' => $s('EXCH_RATE') ?? (string)$ctx['rate'],
+        ':p_site' => $ctx['site'], ':p_site2' => $ctx['site'], ':p_ratebc' => $s('EXCH_RATE') ?? (string)$ctx['rate'], ':p_fin' => $ctx['fin'],
+        ':p_acf' => $s('ACCT_CODE_CF'), ':p_ccf' => $s('CCTR_CODE_CF'), ':p_diff' => $s('DIFF_AMT_EXCH'), ':p_ser' => $src['SERIES'],
         ':p_stype' => $src['PARTY_TYPE'], ':p_scode' => $src['PARTY_CODE'] ?: null,
         ':p_by' => eppItemBy($empCode, 'BCS_RECEIPT_DISHNR', 'CHG_BY'),
     ];
@@ -313,7 +321,7 @@ function eppRdhSave(?array $rdh, array $in, array $ctx, string $empCode): string
             eppRcpFail("Dishonour {$rdh['id']} was just sent or changed by someone else. Please reload the page.", [], 409);
         }
         if ($rdh['receiptNo'] !== $receiptNo) {
-            eppRdhCopyDetails($rdh['id'], $receiptNo, $src['SERIES']);
+            eppRdhCopyDetails($rdh['id'], $receiptNo, $src['KIND'], $src['SERIES']);
         }
         return $rdh['id'];
     }
@@ -321,7 +329,7 @@ function eppRdhSave(?array $rdh, array $in, array $ctx, string $empCode): string
     $b[':p_id'] = $id;
     $set = ['TRAN_ID' => ':p_id'] + $set;
     eppTaskExec("INSERT INTO BCS_RECEIPT_DISHNR (" . implode(', ', array_keys($set)) . ") VALUES (" . implode(', ', $set) . ")", $b);
-    eppRdhCopyDetails($id, $receiptNo, $src['SERIES']);
+    eppRdhCopyDetails($id, $receiptNo, $src['KIND'], $src['SERIES']);
     return $id;
 }
 

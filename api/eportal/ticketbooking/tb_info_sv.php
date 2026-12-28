@@ -36,52 +36,54 @@ try {
         $name1 = findParentOrgEmp($empCode);
         $manager = !empty($name['EMP_CODE']) ? $name['EMP_CODE'] : $name1;
         
-        // Step 2: who can be booked for: Self, My Manager, My Team (direct reports)
+        // Step 2: who can be booked for (old EPP ticket_book.php rule): Self, My Manager, My Team,
+        // then every active employee whose pay site starts with the booker's first three letters
+        // (SHLHO -> all SHL sites). The employee already on the ticket stays listed when editing.
         $fetOPtions = multiRec("
             SELECT emp_code, emp_name, category
             FROM (
+                SELECT emp_code, emp_name, category, rnk,
+                       ROW_NUMBER() OVER (PARTITION BY emp_code ORDER BY rnk) AS rn
+                FROM (
+                    -- Self
+                    SELECT :emp_code AS emp_code, EPT_get_emp_name(:emp_code) AS emp_name, 'Self' AS category, 1 AS rnk
+                    FROM dual
 
-                -- Self
-                SELECT 
-                    :emp_code AS emp_code,
-                    EPT_get_emp_name(:emp_code) AS emp_name,
-                    'Self' AS category
-                FROM dual
+                    UNION ALL
 
-                UNION
+                    -- My Manager
+                    SELECT emp_code, EPT_get_emp_name(emp_code), 'My Manager', 2
+                    FROM EPT_bcs_employee
+                    WHERE status = 'A'
+                    AND emp_code = :manager
 
-                -- My Manager
-                SELECT 
-                    emp_code,
-                    EPT_get_emp_name(emp_code),
-                    'My Manager'
-                FROM EPT_bcs_employee
-                WHERE status = 'A'
-                AND emp_code = :manager
+                    UNION ALL
 
-                -- No colleagues (others reporting to the same manager): for a manager
-                -- such as 00152 that listed every department head, e.g. Rasayan for I.T.
+                    -- My Team
+                    SELECT emp_code, EPT_get_emp_name(emp_code), 'My Team', 3
+                    FROM EPT_bcs_employee
+                    WHERE status = 'A'
+                    AND report_to = :emp_code
 
-                UNION
+                    UNION ALL
 
-                -- My Team
-                SELECT 
-                    emp_code,
-                    EPT_get_emp_name(emp_code),
-                    'My Team'
-                FROM EPT_bcs_employee
-                WHERE status = 'A'
-                AND report_to = :emp_code
+                    -- Same company sites
+                    SELECT e.emp_code, EPT_get_emp_name(e.emp_code), 'Employees', 4
+                    FROM EPT_bcs_employee e
+                    WHERE e.status = 'A'
+                    AND SUBSTR(e.pay_site, 1, 3) = (SELECT SUBSTR(m.pay_site, 1, 3) FROM EPT_bcs_employee m WHERE m.emp_code = :emp_code)
 
+                    UNION ALL
+
+                    -- Employee on the ticket being edited
+                    SELECT emp_code, EPT_get_emp_name(emp_code), 'Employees', 5
+                    FROM EPT_bcs_employee
+                    WHERE emp_code = :cur_emp
+                )
             )
-            ORDER BY 
-                CASE category
-                    WHEN 'Self' THEN 1
-                    WHEN 'My Manager' THEN 2
-                    WHEN 'My Team' THEN 3
-                END,
-                emp_name
-        ", [':emp_code' => (string)$empCode, ':manager' => (string)$manager]);
+            WHERE rn = 1
+            ORDER BY rnk, emp_name
+        ", [':emp_code' => (string)$empCode, ':manager' => (string)$manager, ':cur_emp' => (string)($res['EMP_CODE'] ?? '')]);
         
         /* ---------------------------------
             COMMON CLASS DEFINITIONS

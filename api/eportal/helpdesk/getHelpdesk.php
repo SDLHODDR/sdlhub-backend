@@ -6,6 +6,7 @@
  *   mine   tickets the employee raised (all of them, newest first)
  *   queue  tickets of the desks they manage and tickets assigned to them (admins: every desk);
  *          open tickets always, closed / cancelled ones raised from..to (default: the last 90 days)
+ *          order: open by status, priority, due; then closed / cancelled, last closed first
  */
 
 require_once __DIR__ . "/hdCommon.php";
@@ -59,6 +60,7 @@ try {
                 AND (T.STATUS IN ('N', 'A', 'P', 'W', 'R')
                      OR T.RAISED_ON BETWEEN TO_DATE(:d_from, 'YYYY-MM-DD') AND TO_DATE(:d_to, 'YYYY-MM-DD') + 1 - 1 / 86400)
               ORDER BY CASE T.STATUS WHEN 'N' THEN 0 WHEN 'A' THEN 1 WHEN 'P' THEN 2 WHEN 'W' THEN 3 WHEN 'R' THEN 4 ELSE 5 END,
+                       CASE WHEN T.STATUS IN ('C', 'X') THEN T.CLOSED_ON END DESC NULLS LAST,
                        CASE T.PRIORITY WHEN 'U' THEN 0 WHEN 'H' THEN 1 WHEN 'M' THEN 2 ELSE 3 END,
                        T.DUE_ON NULLS LAST, T.ID DESC",
             $binds

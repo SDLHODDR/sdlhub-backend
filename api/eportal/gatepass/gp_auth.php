@@ -86,6 +86,52 @@ if (!empty($data['sendAuth'])) {
         logOracleError(["message" => $e->getMessage()], "gp_auth.php closePostTask");
         apiResponse(false, "Unable to close the task.", null, 500);
     }
+} else if (!empty($data['closeNoRemarks'])) {
+    /* The meeting had no outcome: the employee closes the approved outdoor without post meeting
+       remarks (on or after the duty date). Closes task 22; the manager gets a bell notification and a mail. */
+    try {
+        $gpass = gpRequest($requestId);
+        if (empty($gpass['ID']) || (string)$gpass['EMP_CODE'] !== (string)$empCode) {
+            apiResponse(false, "Outdoor Duty request not found.", null, 404);
+        }
+        if (trim((string)($gpass['STATUS'] ?? '')) !== 'A') {
+            apiResponse(false, "Only an approved Outdoor Duty can be closed.", null, 409);
+        }
+        if (trim((string)($gpass['POST_REMARKS'] ?? '')) !== '') {
+            apiResponse(false, "The Post Meeting Remarks are already sent.", null, 409);
+        }
+        $due = singRec("SELECT CASE WHEN TRUNC(GPASS_DATE) <= TRUNC(SYSDATE) THEN 1 ELSE 0 END DUE FROM EPT_EMPLOYEE_GPASS WHERE ID = :id",
+            [':id' => $requestId]);
+        if ((int)($due['DUE'] ?? 0) !== 1) {
+            apiResponse(false, "You can close the Outdoor Duty on or after the duty date.", null, 409);
+        }
+
+        startQry();
+        if (gpClosePostRemarksTasks($requestId, (string)$empCode, 'Closed without post meeting remarks') === 0) {
+            endQry();
+            apiResponse(false, "This Outdoor Duty has no open Post Meeting Remarks task to close.", null, 409);
+        }
+        $manager = gpManagerOf($gpass['EMP_CODE']);
+        gpNotifyManagerClosed($gpass, $manager, '');
+        gpMailManager(
+            $gpass,
+            $manager,
+            (string)$empCode,
+            'Hi ' . htmlspecialchars(ucwords(strtolower(getEmpInfoByCode($manager))), ENT_QUOTES, 'UTF-8') . ',<br><br>'
+                . htmlspecialchars(ucwords(strtolower(getEmpInfoByCode($empCode))), ENT_QUOTES, 'UTF-8')
+                . ' has closed the outdoor without post meeting remarks (no outcome).',
+            [],
+            'Closed'
+        );
+        if (!endQry()) {
+            apiResponse(false, "Unable to close the Outdoor Duty.", null, 500);
+        }
+        apiResponse(true, "Outdoor Duty closed. Your manager has been notified.");
+    } catch (Throwable $e) {
+        oci_rollback($sql___func___con);
+        logOracleError(["message" => $e->getMessage()], "gp_auth.php closeNoRemarks");
+        apiResponse(false, "Unable to close the Outdoor Duty.", null, 500);
+    }
 } else if (!empty($data['resendAuth'])) {
     /*
      * Only the employee (or whoever raised it for them) can resend, and only a rejected
