@@ -63,7 +63,7 @@ try {
 
     $message = "Task deleted successfully." . ($wasCarried ? " It will no longer be carried forward." : "");
     if ($day['STATUS'] === 'S' && (int)($left[0]['N'] ?? 0) > 0) {
-        $message .= " Please submit the timesheet again before " . TS_CUTOFF_LABEL . ".";
+        $message .= " Please submit the timesheet again before " . tsCutoffLabel($day['TS_DATE']) . ".";
     }
     apiResponse(true, $message);
 } catch (Throwable $e) {

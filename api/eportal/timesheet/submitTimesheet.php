@@ -1,7 +1,7 @@
 <?php
 /*
- * Submits the employee's timesheet for today. It can still be changed until the
- * cut-off (7:30 PM); any change puts it back to Draft, to be submitted again.
+ * Submits the employee's timesheet for a day (today, or yesterday before 10:30 AM). It can still be
+ * changed until the cut-off (10:30 AM the next day); any change puts it back to Draft, to be submitted again.
  * Request: { "date": "YYYY-MM-DD" }
  */
 

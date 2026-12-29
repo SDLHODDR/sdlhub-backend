@@ -45,7 +45,7 @@ try {
         "date"       => $date,
         "editable"   => $lockReason === "",
         "lockReason" => $lockReason,
-        "cutoff"     => TS_CUTOFF_LABEL,
+        "cutoff"     => tsCutoffLabel($date),
         "carried"    => $carried,
         "totalTime"  => tsTimeText(array_sum(array_map(fn($t) => (int)$t['TIME_MINUTES'], $tasks))),
         "day"        => $day ? [
