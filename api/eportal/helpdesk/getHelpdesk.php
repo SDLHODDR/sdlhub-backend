@@ -5,7 +5,8 @@
  * Response: { view, rows[], roles { admin, manages[], hasQueue }, desks[], categories[], priorities[], statuses[] }
  *   mine   tickets the employee raised (all of them)
  *   queue  tickets of the desks they manage and tickets assigned to them (admins: every desk);
- *          open tickets always, closed / cancelled ones raised from..to (default: the last 90 days)
+ *          open tickets always, closed / cancelled ones raised from..to (default: the last 90 days;
+ *          noFrom: 1 = no lower limit, everything raised up to "to")
  *   both lists: last changed first (raised, reply, note, assign, status change...; NVL(CHG_ON, RAISED_ON))
  */
 
@@ -42,12 +43,18 @@ try {
             return ($d && $d->format('Y-m-d') === $v) ? $v : '';
         };
         $to = $isoDate($data['to'] ?? '') ?: date('Y-m-d');
-        $from = $isoDate($data['from'] ?? '') ?: date('Y-m-d', strtotime($to . ' -89 days'));
-        if ($from > $to) {
+        $noFrom = !empty($data['noFrom']);
+        $from = $noFrom ? '' : ($isoDate($data['from'] ?? '') ?: date('Y-m-d', strtotime($to . ' -89 days')));
+        if ($from !== '' && $from > $to) {
             hdFail("The From date must be on or before the To date.");
         }
         $scope = $admin ? "1 = 1" : "(K.MANAGER_CODE = :me OR T.ASSIGNED_TO = :me)";
-        $binds = [':d_from' => $from, ':d_to' => $to];
+        $binds = [':d_to' => $to];
+        $raisedFrom = '';
+        if ($from !== '') {
+            $binds[':d_from'] = $from;
+            $raisedFrom = "T.RAISED_ON >= TO_DATE(:d_from, 'YYYY-MM-DD') AND ";
+        }
         if (!$admin) {
             $binds[':me'] = $me;
         }
@@ -58,7 +65,7 @@ try {
                JOIN EPT_HR_DEPARTMENT D ON D.DEPT_ID = K.DEPT_ID
               WHERE {$scope}
                 AND (T.STATUS IN ('N', 'A', 'P', 'W', 'R')
-                     OR T.RAISED_ON BETWEEN TO_DATE(:d_from, 'YYYY-MM-DD') AND TO_DATE(:d_to, 'YYYY-MM-DD') + 1 - 1 / 86400)
+                     OR ({$raisedFrom}T.RAISED_ON < TO_DATE(:d_to, 'YYYY-MM-DD') + 1))
               ORDER BY NVL(T.CHG_ON, T.RAISED_ON) DESC, T.ID DESC",
             $binds
         ) ?: [];
