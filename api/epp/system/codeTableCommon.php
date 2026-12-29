@@ -12,7 +12,11 @@
  *   finent     Companies (old finent.php, "Company Maintenance")  BCS_FINENT, key FIN_ENTITY
  *   site       Sites (old site.php, "Site Maintenance")           BCS_SITE,   key SITE_CODE
  *   location   Production > Masters > Location (old location.php) BCS_LOCATION, key LOC_CODE
+ *   pricecat   Sales > Pricelist > Pricelist Category (old price_cat.php, "Price Category Maintenance")
+ *                                                 BCS_PRICE_CATEGORY, key CAT_ID (automatic)
+ *   assetloc   Accounts > Asset > Asset Location (old asset_location.php) BCS_ASSET_LOCATION, key ID (automatic)
  *
+ * Config insertSite: columns set once when adding, to the EPP site chosen for this login.
  * Field options beyond type / required: section (heading the field sits under), wide (a
  * double-width box), keepCase (saved as typed, not in capitals), format (pin: digits only;
  * email: one address), readonly (shown, never saved). Columns that aren't on the form are
@@ -212,6 +216,38 @@ const EPP_CT_CONFIG = [
             ['col' => 'USABLE',   'label' => 'Usable',           'type' => 'select', 'required' => true, 'options' => 'yesNo'],
         ],
     ],
+    'pricecat' => [
+        'title'    => 'Pricelist Category',
+        'proc'     => 'price_cat.php',
+        'table'    => 'BCS_PRICE_CATEGORY',
+        'key'      => 'CAT_ID',
+        'autoKey'  => true,
+        'listCols' => ['CAT_CODE', 'CAT_DESCR'],
+        'chgName'  => true,
+        // As the old page: the code is unique (its checkExist), and can be changed (the pricelists use CAT_ID).
+        'fields'   => [
+            ['col' => 'CAT_CODE',  'label' => 'Category Code', 'type' => 'text', 'required' => true, 'unique' => true],
+            ['col' => 'CAT_DESCR', 'label' => 'Description',   'type' => 'text', 'required' => true, 'keepCase' => true],
+        ],
+    ],
+    'assetloc' => [
+        'title'      => 'Asset Location',
+        'proc'       => 'asset_location.php',
+        'table'      => 'BCS_ASSET_LOCATION',
+        'key'        => 'ID',
+        'autoKey'    => true,
+        'listCols'   => ['ALOC_CODE', 'DESCR'],
+        'chgName'    => true,
+        // As the old page: new locations are saved 'N' at the EPP site chosen (changes keep both). The asset pages
+        // pick a location by its ALOC_CODE, so the code is unique here (the old page didn't check).
+        'newStatus'  => 'N',
+        'insertSite' => ['SITE_CODE'],
+        'fields'     => [
+            ['col' => 'ALOC_CODE', 'label' => 'Asset Location', 'type' => 'text', 'required' => true, 'unique' => true],
+            ['col' => 'ALOC_TYPE', 'label' => 'Location Type',  'type' => 'text', 'required' => true],
+            ['col' => 'DESCR',     'label' => 'Description',    'type' => 'text', 'required' => true, 'keepCase' => true, 'wide' => true],
+        ],
+    ],
 ];
 
 /** The kind the request names; 400 when unknown, 403 without the screen. Returns its config. */
@@ -224,7 +260,7 @@ function eppCtKind($kind, string $empCode): array
     $cfg = EPP_CT_CONFIG[$kind] + [
         'kind' => $kind, 'autoKey' => false, 'listCols' => null,
         'chgOn' => 'CHG_ON', 'chgBy' => 'CHG_BY', 'newStatus' => 'A', 'insertFromCode' => [], 'insertSysdate' => [],
-        'insertFixed' => [], 'chgName' => false,
+        'insertFixed' => [], 'chgName' => false, 'insertSite' => [],
     ];
 
     // The screen's menu proc (or any of them, when more than one name is possible).
@@ -295,6 +331,7 @@ function eppCtWithColumns(array $cfg): array
     $cfg['insertFromCode'] = array_values(array_filter($cfg['insertFromCode'], fn($c) => isset($cols[$c])));
     $cfg['insertFixed'] = array_intersect_key($cfg['insertFixed'], $cols);
     $cfg['insertSysdate'] = array_values(array_filter($cfg['insertSysdate'], fn($c) => isset($cols[$c])));
+    $cfg['insertSite'] = array_values(array_filter($cfg['insertSite'], fn($c) => isset($cols[$c])));
 
     // List label: the configured columns that exist (else the key and DESCR).
     $listCols = array_values(array_filter($cfg['listCols'] ?? [], fn($c) => isset($cols[$c])));

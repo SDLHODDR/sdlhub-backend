@@ -97,6 +97,17 @@ function eppApLeaveBalance(string $emp, string $date, string $code): array
 }
 
 /** Leaves (N or A) of the employee touching [fr, to] (the old overlap test). */
+/** Size of the leave description (BCS_EMP_LEAVES.REMARKS); 60 if it can't be read, as the old page. */
+function eppApRemarksMax(): int
+{
+    $r = multiRec(
+        "SELECT CHAR_LENGTH FROM ALL_TAB_COLUMNS
+          WHERE TABLE_NAME = 'BCS_EMP_LEAVES' AND COLUMN_NAME = 'REMARKS'
+            AND OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
+    );
+    return (int)($r[0]['CHAR_LENGTH'] ?? 0) ?: 60;
+}
+
 function eppApLeavesIn(string $emp, string $fr, string $to): array
 {
     return multiRec(

@@ -203,7 +203,7 @@ function eppPoOrderTypes(string $site, string $itemSer): array
 function eppPoSites(string $site): array
 {
     return eppPoOptions(
-        "SELECT S.SITE_CODE AS V, S.SITE_CODE || ' - ' || NVL(S.SH_DESCR, S.DESCR) AS D
+        "SELECT S.SITE_CODE AS V, S.SITE_CODE || ' - ' || NVL(S.DESCR, S.SH_DESCR) AS D
            FROM BCS_SITE S
           WHERE S.STATUS = 'A' AND S.FIN_ENTITY = (SELECT X.FIN_ENTITY FROM BCS_SITE X WHERE X.SITE_CODE = :p_site)
           ORDER BY 1",

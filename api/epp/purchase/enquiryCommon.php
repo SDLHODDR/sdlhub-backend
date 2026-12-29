@@ -98,7 +98,7 @@ function eppEnqItemSeries(string $site): array
 function eppEnqDlvSites(string $site): array
 {
     return array_map(fn($r) => ['value' => trim((string)$r['V']), 'label' => trim((string)$r['V']) . ' - ' . trim((string)$r['D'])], multiRec(
-        "SELECT S.SITE_CODE AS V, NVL(S.SH_DESCR, S.DESCR) AS D
+        "SELECT S.SITE_CODE AS V, NVL(S.DESCR, S.SH_DESCR) AS D
            FROM BCS_SITE S
           WHERE S.STATUS = 'A' AND S.FIN_ENTITY = (SELECT X.FIN_ENTITY FROM BCS_SITE X WHERE X.SITE_CODE = :p_site)
           ORDER BY S.SITE_CODE",

@@ -50,6 +50,15 @@ try {
             'codes'    => eppApLeaveCodes($emp),
             'dayTypes' => EPP_AP_DAY_TYPES,
             'balance'  => eppApLeaveBalance($emp, $leave['fr'] ?? $date, $leave['code'] ?? ''),
+            'remarksMax' => eppApRemarksMax(),
+            // Approved (not authorized) leave from the day on: Save authorizes those up to the Upto Date.
+            'pending'  => array_values(array_map(
+                fn($l) => ['fr' => $l['FR'], 'to' => $l['TOD'], 'days' => (float)$l['NO_DAYS'] ?: 1.0],
+                array_filter(
+                    eppApLeavesIn($emp, $date, date('Y-m-d', strtotime($date . ' +366 days'))),
+                    fn($l) => trim((string)$l['STATUS']) === 'N'
+                )
+            )),
         ]);
     }
 

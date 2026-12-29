@@ -22,7 +22,7 @@ const EPP_DA_EMPS = "SELECT E.EMP_CODE FROM BCS_EMPLOYEE E
 
 /** Row colours by status, as the old page. */
 const EPP_DA_COLORS = [
-    'A' => '#ffd1d5', 'T' => '#78E8BB', 'L' => '#c6dfff', 'W' => '#D8D0F3', 'H' => '#D8D0F3', 'R' => '#FFDB99',
+    'A' => '#ffd1d5', 'T' => '#78E8BB', 'L' => '#c6dfff', 'W' => '#BFBFBF', 'H' => '#BFBFBF', 'R' => '#FFDB99',
     'N' => '#80BA9D', 'I' => '#FFFF99', 'O' => '#E2E297', 'TO' => '#66B3B3',
 ];
 

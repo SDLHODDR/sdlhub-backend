@@ -201,11 +201,12 @@ try {
         if ($leaves > 0) $parts[] = $leaves . " leave request" . ($leaves > 1 ? "s" : "");
         if ($ods > 0) $parts[] = $ods . " outdoor duty request" . ($ods > 1 ? "s" : "");
 
+        // Nothing pending: a plain information note, not a warning.
         $alerts[] = [
-            "type" => "warning",
+            "type" => $parts ? "warning" : "info",
             "message" => $parts
                 ? "Month end: you have " . implode(" and ", $parts) . " of this month not sent or not yet approved. Kindly check their status to ensure approval."
-                : "Kindly check the status of your leave or OD request to ensure approval.",
+                : "Kind attention: please apply any pending leave or outdoor duty for this month before month end.",
             "actionText" => $leaves > 0 || !$ods ? "My Leaves" : "My Outdoor Duty",
             "actionUrl" => $leaves > 0 || !$ods ? "/eportal/leave" : "/eportal/gatepass"
         ];

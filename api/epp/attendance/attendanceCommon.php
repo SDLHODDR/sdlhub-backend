@@ -29,7 +29,7 @@ function eppAttDate($value): string
 function eppAttUserSites(string $empCode, bool $all = false): array
 {
     return eppItemOpts(multiRec(
-        "SELECT U.SITE_CODE AS V, S.SH_DESCR AS D FROM BCS_USER_SITE U LEFT JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
+        "SELECT U.SITE_CODE AS V, NVL(S.DESCR, S.SH_DESCR) AS D FROM BCS_USER_SITE U LEFT JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
           WHERE TRIM(U.USER_ID) = :p_emp" . ($all ? '' : " AND U.STATUS = 'A'") . "
           ORDER BY U.SITE_CODE",
         [':p_emp' => $empCode]

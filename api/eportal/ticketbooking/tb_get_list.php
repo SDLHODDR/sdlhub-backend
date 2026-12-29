@@ -21,6 +21,9 @@ try {
     ORDER BY ID DESC";
 
     $TbrDetails = multiRec($query, [':emp_code' => (string)$empCode]);
+    // Defined once: an undefined $totalCount logged a PHP warning per row, and behind nginx
+    // (PHP-FPM stderr) an employee with many tickets got a 502 Bad Gateway instead of the list.
+    $totalCount = is_array($TbrDetails) ? count($TbrDetails) : 0;
 
     // ============================
     // FORMAT RESPONSE

@@ -156,6 +156,19 @@ try {
             $vals[] = ":p_f{$n}";
             $binds[":p_f{$n}"] = $cfg['insertFixed'][$col];
         }
+        if ($cfg['insertSite']) {
+            $site = (string)($_SESSION['epp_context']['site'] ?? '');
+            if ($site === '') {
+                apiResponse(false, "Please choose the EPP site first.", null, 400);
+            }
+            foreach ($cfg['insertSite'] as $n => $col) {
+                if (!isset($set[$col])) {
+                    $cols[] = $col;
+                    $vals[] = ':p_site';
+                    $binds[':p_site'] = $site;
+                }
+            }
+        }
         foreach ($cfg['insertSysdate'] as $col) {
             if (!isset($set[$col])) {
                 $cols[] = $col;

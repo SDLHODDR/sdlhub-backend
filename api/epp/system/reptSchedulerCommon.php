@@ -63,7 +63,7 @@ function eppRsSizes(): array
 function eppRsSites(): array
 {
     $rows = multiRec(
-        "SELECT SITE_CODE, NVL(SH_DESCR, DESCR) AS NAME FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE"
+        "SELECT SITE_CODE, NVL(DESCR, SH_DESCR) AS NAME FROM BCS_SITE WHERE STATUS = 'A' ORDER BY SITE_CODE"
     );
     $sites = array_map(fn($r) => [
         'value' => trim((string)$r['SITE_CODE']),

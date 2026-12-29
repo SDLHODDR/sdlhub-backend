@@ -35,13 +35,14 @@ function tsTimeText($minutes)
 }
 
 /*
- * A day's timesheet can be added to, changed and submitted only on that day,
- * until TS_CUTOFF (India time). Changing a submitted day puts it back to Draft,
- * so the employee submits it again; past days are read-only.
+ * A day's timesheet can be added to, changed and submitted on that day and the next morning,
+ * until TS_CUTOFF_HHMM of the next day (India time): people working late add their tasks the
+ * morning after. Earlier days are read-only. Changing a submitted day puts it back to Draft,
+ * so the employee submits it again. (Until 29-Dec-2026: only that day, until 7:30 PM.)
  */
 const TS_TIMEZONE = 'Asia/Kolkata';   // PHP on this server runs in UTC
-const TS_CUTOFF_HHMM = '19:30';      // 24-hour HH:MM, compared as text
-const TS_CUTOFF_LABEL = '7:30 PM';
+const TS_CUTOFF_HHMM = '10:30';      // of the next day; 24-hour HH:MM, compared as text
+const TS_CUTOFF_LABEL = '10:30 AM the next day';
 
 const TS_DAY_STATUS = [
     'D' => 'Draft',
@@ -368,27 +369,37 @@ function tsNow()
     return new DateTime('now', new DateTimeZone(TS_TIMEZONE));
 }
 
+/* When this date's timesheet locks, e.g. "10:00 AM on 30-Dec-2026". */
+function tsCutoffLabel($dateYmd)
+{
+    $next = (new DateTime($dateYmd, new DateTimeZone(TS_TIMEZONE)))->modify('+1 day');
+    return date('g:i A', strtotime(TS_CUTOFF_HHMM)) . ' on ' . $next->format('d-M-Y');
+}
+
 /*
  * Whether the employee may still change (add / edit / delete / submit) the
- * timesheet of this date: only today, before the cut-off time.
+ * timesheet of this date: today, and yesterday until the cut-off time this morning.
  * Returns "" when allowed, otherwise the reason.
  */
 function tsDateLockReason($dateYmd)
 {
     $now = tsNow();
     $today = $now->format('Y-m-d');
+    $yesterday = (clone $now)->modify('-1 day')->format('Y-m-d');
 
     if ($dateYmd > $today) {
         return "A timesheet cannot be filled for a future date.";
     }
-    if ($dateYmd < $today) {
-        return "Past timesheets can't be changed. A day's timesheet can be filled only on that day, until " . TS_CUTOFF_LABEL . ".";
+    if ($dateYmd === $today) {
+        return "";
     }
-    if ($now->format('H:i') >= TS_CUTOFF_HHMM) {
-        return "Today's timesheet could be changed only until " . TS_CUTOFF_LABEL . ".";
+    if ($dateYmd === $yesterday && $now->format('H:i') < TS_CUTOFF_HHMM) {
+        return "";
     }
-
-    return "";
+    if ($dateYmd === $yesterday) {
+        return "This timesheet could be changed only until " . tsCutoffLabel($dateYmd) . ".";
+    }
+    return "Past timesheets can't be changed. A day's timesheet can be filled on that day and until " . TS_CUTOFF_LABEL . ".";
 }
 
 /* Approved / Rejected days are final; Draft and Submitted can still change before the cut-off. */

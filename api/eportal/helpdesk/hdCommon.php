@@ -478,6 +478,7 @@ function hdRowOut(array $r): array
         'dueOn'        => (string)($r['DUE_TXT'] ?? ''),
         'overdue'      => ($r['OVERDUE'] ?? 'N') === 'Y',
         'updatedOn'    => (string)($r['CHG_TXT'] ?? ''),
+        'updatedIso'   => (string)($r['CHG_ISO'] ?? ''), // for sorting: last change (raised, reply, note, status...)
         'rating'       => $r['RATING'] !== null && $r['RATING'] !== '' ? (int)$r['RATING'] : null,
     ];
 }
@@ -489,4 +490,5 @@ const HD_LIST_COLUMNS = "T.ID, T.TITLE, T.DESK_ID, T.CATEGORY, T.PRIORITY, T.STA
                          TO_CHAR(T.RAISED_ON, 'YYYY-MM-DD') AS RAISED_ISO,
                          TO_CHAR(T.DUE_ON, 'DD-Mon-YYYY HH24:MI') AS DUE_TXT,
                          TO_CHAR(NVL(T.CHG_ON, T.RAISED_ON), 'DD-Mon-YYYY HH24:MI') AS CHG_TXT,
+                         TO_CHAR(NVL(T.CHG_ON, T.RAISED_ON), 'YYYY-MM-DD HH24:MI:SS') AS CHG_ISO,
                          CASE WHEN T.STATUS IN ('N', 'A', 'P', 'W') AND T.DUE_ON < SYSDATE THEN 'Y' ELSE 'N' END AS OVERDUE";

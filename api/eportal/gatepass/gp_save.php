@@ -260,14 +260,18 @@ else if ($isEdit) {
         'editId', '', $binds);
 
     if ($editedId && $postRemarks !== '') {
-        // The employee's post remarks task (22) stays open: the employee closes it after the
-        // approver has read the remarks. Step 3: open the approver's review task (21) now;
-        // for a request still pending, approving it opens the review (gpApproveRequest).
+        // Step 3: open the approver's review task (21) now; for a request still pending,
+        // approving it opens the review (gpApproveRequest). Sending the remarks closes the
+        // employee's post remarks task (22): the outdoor is done (28-Dec-2026; before, the
+        // employee closed it only after the approver had read the remarks).
         $gpass = gpRequest($requestId);
         $manager = gpManagerOf($gpass['EMP_CODE']);
         if (($gpass['STATUS'] ?? '') === 'A') {
             $reviewer = trim((string)($gpass['AUTH_BY'] ?? '')) ?: $manager;
             gpCreateReviewTask($gpass, $reviewer, (string)$empCode);
+            if (gpClosePostRemarksTasks($requestId, (string)$gpass['EMP_CODE'], 'Closed: post meeting remarks sent') > 0) {
+                gpNotifyManagerClosed($gpass, $manager, $postRemarks);
+            }
         }
 
         $extra = ['Post OD Remarks' => $postRemarks];
@@ -295,7 +299,7 @@ else if ($isEdit) {
         gpDeleteDocs($docPaths);
         apiResponse(false, "Unable to update Outdoor Duty.", null, 500);
     }
-    apiResponse(true, "Gatepass updated successfully");
+    apiResponse(true, $postRemarks !== '' ? "Post Meeting Remarks sent. Your manager has been notified." : "Gatepass updated successfully");
 }
 else if (!empty($data['closeTicket'])) {
     if ($requestId === '') {

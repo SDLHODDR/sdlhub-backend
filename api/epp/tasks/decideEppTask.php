@@ -37,6 +37,11 @@ try {
     if ($loaded && in_array($loaded['group'], EPP_TASK_OLD_EPP_ONLY, true)) {
         apiResponse(false, "Please authorize this voucher in the old EPP; it is posted from there.", null, 400);
     }
+    // Receipts, misc and other receipts too (chosen with the user, 2026-12-25): the old EPP posts them (and turns proformas
+    // into invoices, recovers employee loans).
+    if ($loaded && in_array($loaded['group'], ['receipt', 'misc_receipt', 'other_receipt', 'misc_cr_note_rcp', 'misc_dr_note_rcp', 'recp_dishnr'], true)) {
+        apiResponse(false, "Please authorize this receipt in the old EPP; it is posted from there.", null, 400);
+    }
     if ($loaded && $loaded['group'] === 'employee') {
         require_once __DIR__ . "/../employee/employeeCommon.php";
         if ($decision !== 'C') {
@@ -240,7 +245,46 @@ try {
         eppPvrCheckDecide($loaded['tranCode'], $decision);
     }
 
+    // Claims: only at the task's step; Release needs the store employee, Close Task the credit note(s).
+    $clmChecked = null;
+    if ($loaded && in_array($loaded['group'], ['stk_claim', 'stk_claim_item', 'stk_claim_item_conf', 'stk_claim_cr_note'], true)) {
+        require_once __DIR__ . "/../sales/claimCommon.php";
+        $clmChecked = eppClmCheckDecide($loaded, $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+        if ($remarks === '') {
+            apiResponse(false, "Please enter the remarks.", null, 400, ['remarks' => "Please enter the remarks."]);
+        }
+    }
+
+    // Add Asset: "add_asset" closes when sent from the page; "add_asset_conf" only while the GRN's rows are sent.
+    if ($loaded && $loaded['group'] === 'add_asset') {
+        apiResponse(false, "Please send it from the Add Asset page; this task closes once it is sent.", null, 400);
+    }
+    if ($loaded && $loaded['group'] === 'add_asset_conf') {
+        require_once __DIR__ . "/../accounts/assetAddCommon.php";
+        eppAadCheckDecide($loaded['tranCode']);
+    }
+    // Asset Register: only while sent.
+    if ($loaded && $loaded['group'] === 'asset_register') {
+        require_once __DIR__ . "/../accounts/assetRegCommon.php";
+        eppAsrCheckDecide($loaded['tranCode']);
+    }
+
+    // Dr/Cr Note List: a sale return's credit note, only authorized (with the customer's debit note), at its company.
+    $dcnChecked = null;
+    if ($loaded && $loaded['group'] === 'so_cr_note') {
+        require_once __DIR__ . "/../accounts/drcrNoteCommon.php";
+        $dcnChecked = eppDcnCheckDecide($loaded, $decision, is_array($data['extra'] ?? null) ? $data['extra'] : []);
+    }
+
     eppTaskDecide($id, $decision, $remarks, $empCode);
+    // Add Asset: authorizing makes the assets; rejecting sends the rows back to the add_asset task.
+    if ($loaded && $loaded['group'] === 'add_asset_conf') {
+        eppAadDecided($loaded['tranCode'], $decision, $empCode);
+    }
+    // Asset Register: authorizing sets the asset Active; rejecting sets it back to Not Authorized.
+    if ($loaded && $loaded['group'] === 'asset_register') {
+        eppAsrDecided($loaded['tranCode'], $decision);
+    }
     // Salary Structure: confirms the employee's in-process rows, or sets them back to un-authorized.
     if ($loaded && $loaded['group'] === 'emp_ad') {
         require_once __DIR__ . "/../payroll/salaryCommon.php";
@@ -406,11 +450,22 @@ try {
     if ($loaded && $loaded['group'] === 'misc_voucher_rev') {
         eppPvrDecided($loaded['tranCode'], $loaded['id'], $decision, $remarks, $empCode);
     }
+    // Claims: the claim moves to its next step (store verification, store confirmation, HO confirmation, credit note).
+    if ($clmChecked !== null) {
+        eppClmDecided($clmChecked, $decision, $loaded, $empCode);
+    }
+    // Dr/Cr Note List: on to the next approver, or (the last one) the credit note's postings.
+    if ($dcnChecked !== null) {
+        eppDcnDecided($loaded, $dcnChecked, $empCode);
+    }
     oci_commit($sql___func___con);
 
     $task = eppTaskLoad($id, $empCode);
     unset($task['taskTypeId']);
     $done = ($loaded['group'] ?? '') === 'employee' ? "Task closed." : "Authorized successfully.";
+    if ($clmChecked !== null) {
+        apiResponse(true, eppClmDoneText($clmChecked['step'], $decision), $task);
+    }
     apiResponse(true, $decision === 'C' ? $done : "Rejected.", $task);
 } catch (Throwable $e) {
     if (isset($sql___func___con)) {

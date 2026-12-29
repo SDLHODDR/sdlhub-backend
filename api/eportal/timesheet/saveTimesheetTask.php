@@ -199,7 +199,7 @@ try {
 
     $message = $taskId > 0 ? "Task updated successfully." : "Task added successfully.";
     if ($day['STATUS'] === 'S') {
-        $message .= " Please submit the timesheet again before " . TS_CUTOFF_LABEL . ".";
+        $message .= " Please submit the timesheet again before " . tsCutoffLabel($date) . ".";
     }
     apiResponse(true, $message);
 } catch (Throwable $e) {
