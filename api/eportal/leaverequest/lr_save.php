@@ -332,10 +332,16 @@ try {
         $available = lrAvailableBalance($empCode, $lveCode, $fromDate);
         if ($available === null || $available < $noDays) {
             endQry();
+            $days = fn($n) => rtrim(rtrim(number_format(max(0, (float)$n), 1, '.', ''), '0'), '.');
+            // Say why: days already applied and waiting for approval are counted.
+            $pending = $available === null ? 0 : lrPendingDays($empCode, $lveCode);
             apiResponse(false, $available === null
                 ? "No $lveCode balance is available for these dates."
-                : "Insufficient leave balance: " . rtrim(rtrim(number_format(max(0, $available), 1, '.', ''), '0'), '.')
-                    . " day(s) of $lveCode available.",
+                : ($pending > 0
+                    ? "Not enough $lveCode: " . $days($pending) . " of your " . $days($available + $pending)
+                        . " day(s) are already applied and waiting for approval, so " . $days($available)
+                        . " left to apply (this leave needs " . $days($noDays) . ")."
+                    : "Not enough $lveCode: " . $days($available) . " day(s) left to apply (this leave needs " . $days($noDays) . ")."),
                 ["validation" => "BALANCE"], 200);
             exit;
         }

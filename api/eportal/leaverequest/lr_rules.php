@@ -81,9 +81,15 @@ function lrAvailableBalance(string $empCode, string $leaveCode, string $onIso): 
         ) WHERE ROWNUM = 1
     ", [':p_emp' => $empCode, ':p_type' => $leaveCode, ':p_dt' => $onIso]);
     if (!$row) return null;
+    return (float)$row['BAL_DAYS'] - lrPendingDays($empCode, $leaveCode);
+}
+
+/** Days of the leave type already applied and still waiting for approval. */
+function lrPendingDays(string $empCode, string $leaveCode): float
+{
     $pending = singRec("
         SELECT NVL(SUM(TOTAL_DAYS), 0) D FROM EPT_BCS_EMP_LEAVES_TEMP
          WHERE EMP_CODE = :p_emp AND TRIM(LVE_CODE) = :p_type AND STATUS = 'T'
     ", [':p_emp' => $empCode, ':p_type' => $leaveCode]);
-    return (float)$row['BAL_DAYS'] - (float)($pending['D'] ?? 0);
+    return (float)($pending['D'] ?? 0);
 }
