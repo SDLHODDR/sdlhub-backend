@@ -33,6 +33,7 @@ const GUEST_ALLOWED_APIS = [
     'eportal/getCalendar.php',
     'hrms/notifications/getNotifications.php',
     'hrms/notifications/markNotificationRead.php',
+    'hrms/notifications/markAllNotificationsRead.php',
 ];
 
 /*
