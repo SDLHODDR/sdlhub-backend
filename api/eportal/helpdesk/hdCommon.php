@@ -39,7 +39,8 @@ const HD_OPEN = ['N', 'A', 'P', 'W'];
 /* Hours to resolve, by priority (MASTER_HD_PRIORITY in masterData.php, fixed codes). */
 const HD_DUE_HOURS = ['U' => 4, 'H' => 24, 'M' => 72, 'L' => 120];
 
-const HD_AUTO_CLOSE_DAYS = 3;   // a resolved ticket the raiser does not answer closes itself
+const HD_AUTO_CLOSE_DAYS = 3;   // working days: a resolved ticket the raiser does not answer closes itself (hdAutoCloseAt)
+const HD_OFF_DAY_TYPES = ['H', 'W', 'O'];   // EPT_BCS_HOLIDAYS: holiday, weekly off, optional holiday: not working days
 const HD_TITLE_MAX = 200;
 const HD_DESCR_MAX = 2000;      // visible characters (the column holds 4000 bytes of HTML)
 const HD_REMARKS_MAX = 2000;
@@ -165,16 +166,55 @@ function hdAssignables(string $deskId): array
 /* ---------------------------------------------------------------------------------------------- */
 
 /*
- * Resolved tickets nobody answered for HD_AUTO_CLOSE_DAYS close themselves. Run when the pages load
- * (no scheduler needed); its own transaction.
+ * When a resolved ticket closes itself: HD_AUTO_CLOSE_DAYS working days after the day it was
+ * resolved, at the same time of day. Working days follow the raiser's holiday calendar
+ * (EPT_BCS_HOLIDAYS of their HOL_TBLNO): holidays, weekly offs and optional holidays are skipped.
+ * E.g. resolved Friday 15:00, Saturday / Sunday off -> closes Wednesday 15:00.
+ * $resolved "YYYY-MM-DD HH24:MI:SS" (database time); returns the same format.
+ */
+function hdAutoCloseAt(string $resolved, string $holGrp): string
+{
+    static $offDays = [];   // holiday group => ['YYYY-MM-DD' => true] from the earliest day asked
+    $day = substr($resolved, 0, 10);
+    $key = $holGrp . '|' . $day;
+    if (!isset($offDays[$key])) {
+        $rows = $holGrp === '' ? [] : (multiRec(
+            "SELECT TO_CHAR(HOL_DATE, 'YYYY-MM-DD') AS D FROM EPT_BCS_HOLIDAYS
+              WHERE HOL_GRP = :grp AND HOL_TYPE IN ('" . implode("', '", HD_OFF_DAY_TYPES) . "')
+                AND HOL_DATE > TO_DATE(:d, 'YYYY-MM-DD') AND HOL_DATE <= TO_DATE(:d, 'YYYY-MM-DD') + 60",
+            [':grp' => $holGrp, ':d' => $day]
+        ) ?: []);
+        $offDays[$key] = array_fill_keys(array_column($rows, 'D'), true);
+    }
+    $d = new DateTime($day);
+    for ($left = HD_AUTO_CLOSE_DAYS, $guard = 0; $left > 0 && $guard < 60; $guard++) {
+        $d->modify('+1 day');
+        if (!isset($offDays[$key][$d->format('Y-m-d')])) {
+            $left--;
+        }
+    }
+    return $d->format('Y-m-d') . substr($resolved, 10);
+}
+
+/*
+ * Resolved tickets the raiser did not confirm or reopen within HD_AUTO_CLOSE_DAYS working days
+ * close themselves (hdAutoCloseAt). Run when the pages load (no scheduler needed); its own transaction.
  */
 function hdAutoClose(): void
 {
-    $days = HD_AUTO_CLOSE_DAYS;
-    $due = multiRec("SELECT ID, ASSIGNED_TO, RAISED_BY, TITLE FROM EPT_HD_TICKET WHERE STATUS = 'R' AND RESOLVED_ON < SYSDATE - {$days}") ?: [];
+    $resolved = multiRec(
+        "SELECT T.ID, TO_CHAR(T.RESOLVED_ON, 'YYYY-MM-DD HH24:MI:SS') AS RESOLVED_ISO, NVL(E.HOL_TBLNO, ' ') AS HOL_GRP,
+                TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS NOW_ISO
+           FROM EPT_HD_TICKET T
+           LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = T.RAISED_BY
+          WHERE T.STATUS = 'R' AND T.RESOLVED_ON < SYSDATE - " . HD_AUTO_CLOSE_DAYS
+    ) ?: [];   // fewer than N calendar days can't be N working days
+    $due = array_filter($resolved, fn($t) => $t['RESOLVED_ISO'] !== ''
+        && hdAutoCloseAt($t['RESOLVED_ISO'], trim((string)$t['HOL_GRP'])) <= $t['NOW_ISO']);
     if (!$due) {
         return;
     }
+    $days = HD_AUTO_CLOSE_DAYS;
     startQry();
     foreach ($due as $t) {
         $closed = executeQry(
@@ -183,7 +223,7 @@ function hdAutoClose(): void
              RETURNING ID INTO :rid", 'rid', '', [':id' => (string)$t['ID']]
         );
         if ($closed) {
-            hdLog((string)$t['ID'], 'AUTOCLOSE', 'R', 'C', "Closed automatically: no reply from the raiser for {$days} days after it was resolved.", false, 'SYSTEM');
+            hdLog((string)$t['ID'], 'AUTOCLOSE', 'R', 'C', "Closed automatically: no reply from the raiser for {$days} working days after it was resolved.", false, 'SYSTEM');
         }
     }
     endQry();
@@ -216,7 +256,8 @@ function hdTicket(string $id): array
                 TO_CHAR(T.ASSIGNED_ON, 'DD-Mon-YYYY HH24:MI') AS ASSIGNED_TXT,
                 TO_CHAR(T.RESOLVED_ON, 'DD-Mon-YYYY HH24:MI') AS RESOLVED_TXT,
                 TO_CHAR(T.CLOSED_ON, 'DD-Mon-YYYY HH24:MI') AS CLOSED_TXT,
-                TO_CHAR(T.RESOLVED_ON + " . HD_AUTO_CLOSE_DAYS . ", 'DD-Mon-YYYY HH24:MI') AS AUTO_CLOSE_TXT,
+                TO_CHAR(T.RESOLVED_ON, 'YYYY-MM-DD HH24:MI:SS') AS RESOLVED_ISO,
+                (SELECT E.HOL_TBLNO FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = T.RAISED_BY) AS RAISER_HOL_GRP,
                 CASE WHEN T.STATUS IN ('N', 'A', 'P', 'W') AND T.DUE_ON < SYSDATE THEN 'Y' ELSE 'N' END AS OVERDUE,
                 (SELECT MAX(RD.DEPT_DESC) FROM EPT_HR_DEPARTMENT RD WHERE RD.DEPT_ID = T.RAISED_DEPT) AS RAISED_DEPT_NAME
            FROM EPT_HD_TICKET T
@@ -225,7 +266,15 @@ function hdTicket(string $id): array
           WHERE T.ID = :id",
         [':id' => $id]
     );
-    return $row ? plainRec($row) : [];
+    if (!$row) {
+        return [];
+    }
+    $row = plainRec($row);
+    // When a resolved ticket will close itself (working days, hdAutoCloseAt): "DD-Mon-YYYY HH24:MI".
+    $row['AUTO_CLOSE_TXT'] = $row['STATUS'] === 'R' && $row['RESOLVED_ISO'] !== ''
+        ? date('d-M-Y H:i', strtotime(hdAutoCloseAt($row['RESOLVED_ISO'], trim((string)$row['RAISER_HOL_GRP']))))
+        : '';
+    return $row;
 }
 
 /** The employee's roles on a ticket: raiser, manager, assignee, admin. */

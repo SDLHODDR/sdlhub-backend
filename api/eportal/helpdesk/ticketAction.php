@@ -142,7 +142,7 @@ try {
             $update("STATUS = 'R', RESOLVED_ON = SYSDATE, RESOLVED_BY = :me, RESOLUTION = :res" . $firstResponse, [':res' => $remarks]);
             $logId = hdLog($id, 'RESOLVE', $status, 'R', $remarks, false, $me);
             hdNotify([$raiser], $me, $t, 'Resolved',
-                "Resolved by {$myName}. Please confirm and rate it, or reopen it if the problem is still there. It closes by itself after " . HD_AUTO_CLOSE_DAYS . " days.",
+                "Resolved by {$myName}. Please confirm and rate it, or reopen it if the problem is still there. It closes by itself after " . HD_AUTO_CLOSE_DAYS . " working days.",
                 $remarks);
             $message = "Ticket resolved. The raiser is asked to confirm it.";
             break;

@@ -426,10 +426,10 @@ function tsReopenDay($tsId, $empCode)
    CARRY_STOPPED = 'Y' when its carried copy was deleted (not carried again).
 --------------------------------------------------------------- */
 
-/* Holidays and weekly offs (EPT_BCS_HOLIDAYS types H / O) of the employee's holiday group. */
+/* Days off (EPT_BCS_HOLIDAYS of the employee's holiday group): H holiday, W weekly off, O optional holiday. */
 const TS_OFF_DAY_SQL = "EXISTS (SELECT 1 FROM EPT_BCS_HOLIDAYS BH
                                  WHERE BH.HOL_GRP = (SELECT E.HOL_TBLNO FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = :EMP_CODE)
-                                   AND BH.HOL_TYPE IN ('H', 'O')
+                                   AND BH.HOL_TYPE IN ('H', 'W', 'O')
                                    AND BH.HOL_DATE = %s)";
 
 function tsIsWorkingDay($empCode, $dateYmd)
