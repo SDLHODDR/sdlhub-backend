@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . "/tsCommon.php";
+require_once __DIR__ . "/tsHelpdesk.php";
 
 try {
     $taskId = (int)($data['id'] ?? 0);
@@ -17,7 +18,7 @@ try {
 
     // The task must belong to this employee.
     $rows = multiRec(
-        "SELECT H.ID AS TS_ID, H.STATUS, TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DATE, T.DOC_PATH, T.CARRIED_FROM
+        "SELECT H.ID AS TS_ID, H.STATUS, TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DATE, T.DOC_PATH, T.CARRIED_FROM, T.TASK_TITLE
            FROM EPT_TIMESHEET_TASK T
            JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
           WHERE T.ID = :ID AND H.EMP_CODE = :EMP_CODE",
@@ -37,6 +38,12 @@ try {
     $lockReason = tsDateLockReason($day['TS_DATE']);
     if ($lockReason !== "") {
         apiResponse(false, $lockReason, null, 400);
+    }
+
+    // An open Helpdesk ticket's task would only be added again (tsHelpdesk.php).
+    $helpdeskBlock = tsHdDeleteBlock($empCode, $day['TASK_TITLE'], $day['CARRIED_FROM'] ?? '');
+    if ($helpdeskBlock !== "") {
+        apiResponse(false, $helpdeskBlock, null, 400);
     }
 
     // Deleting a carried-forward task drops it: the earlier task it came from is not carried again.

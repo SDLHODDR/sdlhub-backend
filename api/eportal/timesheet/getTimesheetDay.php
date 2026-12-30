@@ -2,16 +2,19 @@
 /*
  * One day of the logged-in employee's timesheet.
  * Request:  { "date": "YYYY-MM-DD" }
- * Response: { date, editable, lockReason, day, tasks[], projects[], categories[], statuses[] }
+ * Response: { date, editable, lockReason, carried, helpdeskAdded, day, tasks[], projects[], categories[], statuses[] }
  */
 
 require_once __DIR__ . "/tsCommon.php";
+require_once __DIR__ . "/tsHelpdesk.php";   // open Helpdesk tickets assigned to the employee
 
 try {
     $date = tsRequestDate($data['date'] ?? '');
 
     // Today's timesheet picks up the unfinished (In Progress / On Hold) tasks of the last working day.
     $carried = tsDateLockReason($date) === "" ? tsCarryForward($empCode, $date) : 0;
+    // Today's timesheet also gets the open Helpdesk tickets assigned to the employee (tsHelpdesk.php).
+    $helpdeskAdded = $date === tsNow()->format('Y-m-d') ? tsAddHelpdeskTasks($empCode, $date) : 0;
 
     $day = tsFindDay($empCode, $date);
 
@@ -47,6 +50,7 @@ try {
         "lockReason" => $lockReason,
         "cutoff"     => tsCutoffLabel($date),
         "carried"    => $carried,
+        "helpdeskAdded" => $helpdeskAdded,
         "totalTime"  => tsTimeText(array_sum(array_map(fn($t) => (int)$t['TIME_MINUTES'], $tasks))),
         "day"        => $day ? [
             "id"          => (int)$day['ID'],
@@ -78,6 +82,8 @@ try {
             // Carried forward from an earlier day's In Progress / On Hold task (can't be deleted).
             "carriedFrom"     => (string)($t['CARRIED_FROM'] ?? '') !== '' ? (int)$t['CARRIED_FROM'] : null,
             "carriedFromDate" => $t['CARRIED_FROM_DATE'] ?? "",
+            // "HD000003" when the task is a Helpdesk ticket (title "HD000003 - ..."), else "".
+            "helpdeskNo"      => tsHdNoOfTitle($t['TASK_TITLE']),
         ], $tasks),
         "projects"   => masterDataOptions(MASTER_PROJECT),
         "categories" => masterDataOptions(MASTER_TIMESHEET_CATEGORY),
