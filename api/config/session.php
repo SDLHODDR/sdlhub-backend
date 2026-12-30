@@ -237,3 +237,9 @@ if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code'])) {
         }
     }
 }
+
+// Guest users (outside the company, config/guest.php): only the APIs of their menus answer.
+if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['emp_code']) && !empty($_SESSION['is_guest'])) {
+    require_once __DIR__ . '/guest.php';
+    guestGuardRequest();
+}

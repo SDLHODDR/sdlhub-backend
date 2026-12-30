@@ -21,6 +21,7 @@
 require_once __DIR__ . "/../common/moduleHead.php";   // session, CSRF, $data, $empCode
 require_once __DIR__ . "/../common/richText.php";     // gpCleanHtml, gpHtmlText
 require_once __DIR__ . "/../../config/path.php";       // documentRootPath()
+require_once __DIR__ . "/../../config/guest.php";      // guest users: name, email, department, holidays
 
 const HD_SETUP_ROUTE = 'eportal/helpdesk-setup';   // EPT_SUBMENU.PROG_URL of the setup page
 
@@ -74,7 +75,7 @@ function hdNo($id): string
     return 'HD' . str_pad((string)(int)$id, 6, '0', STR_PAD_LEFT);
 }
 
-/** Name of an employee code, "Name" case ('' when empty). */
+/** Name of an employee code, "Name" case, or a guest's "Name (Company)" ('' when empty). */
 function hdName($code): string
 {
     $code = trim((string)$code);
@@ -83,7 +84,7 @@ function hdName($code): string
     }
     static $cache = [];
     if (!isset($cache[$code])) {
-        $cache[$code] = trim(getEmpInfoByCode($code));
+        $cache[$code] = guestIsCode($code) ? guestName($code) : trim(getEmpInfoByCode($code));
     }
     return $cache[$code] ?: $code;
 }
@@ -129,9 +130,12 @@ function hdDeskOptions(): array
     return array_map(fn($r) => ['value' => (string)$r['ID'], 'label' => html_entity_decode((string)$r['DEPT_DESC'], ENT_QUOTES)], $rows);
 }
 
-/** Current department id of an employee ('' when HRMS has none). */
+/** Current department id of an employee ('' when HRMS has none); a guest's is their sponsor's. */
 function hdEmpDept(string $empCode): string
 {
+    if (guestIsCode($empCode)) {
+        return (string)(guestRow($empCode)['SPONSOR_DEPT_ID'] ?? '');
+    }
     $row = singRec(
         "SELECT MAX(O.DEPT_ID) AS DEPT_ID FROM EPT_HR_EMP_OFFICE_DET O WHERE O.EMP_CODE = :emp_code AND " . HD_CURRENT_POSTING,
         [':emp_code' => $empCode]
@@ -140,8 +144,8 @@ function hdEmpDept(string $empCode): string
 }
 
 /**
- * People a desk can assign to: its manager, the active staff of its department, and its extra members.
- * [{ value: empCode, label: name }] by name.
+ * People a desk can assign to: its manager, the active staff of its department, and its extra members
+ * (guests too: an outside vendor added to the desk in Helpdesk Setup). [{ value: empCode, label: name }] by name.
  */
 function hdAssignables(string $deskId): array
 {
@@ -157,10 +161,17 @@ function hdAssignables(string $deskId): array
           ORDER BY EMP_NAME",
         [':desk' => $deskId]
     ) ?: [];
-    return array_map(fn($r) => [
+    $out = array_map(fn($r) => [
         'value' => $r['EMP_CODE'],
         'label' => ucwords(strtolower(html_entity_decode((string)$r['EMP_NAME'], ENT_QUOTES))),
     ], $rows);
+
+    $members = multiRec("SELECT EMP_CODE FROM EPT_HD_DESK_MEMBER WHERE DESK_ID = :desk", [':desk' => $deskId]) ?: [];
+    foreach (guestActiveNames(array_column($members, 'EMP_CODE')) as $code => $name) {
+        $out[] = ['value' => $code, 'label' => $name];
+    }
+    usort($out, fn($a, $b) => strcasecmp($a['label'], $b['label']));
+    return $out;
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -203,14 +214,14 @@ function hdAutoCloseAt(string $resolved, string $holGrp): string
 function hdAutoClose(): void
 {
     $resolved = multiRec(
-        "SELECT T.ID, TO_CHAR(T.RESOLVED_ON, 'YYYY-MM-DD HH24:MI:SS') AS RESOLVED_ISO, NVL(E.HOL_TBLNO, ' ') AS HOL_GRP,
+        "SELECT T.ID, T.RAISED_BY, TO_CHAR(T.RESOLVED_ON, 'YYYY-MM-DD HH24:MI:SS') AS RESOLVED_ISO, NVL(E.HOL_TBLNO, ' ') AS HOL_GRP,
                 TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS NOW_ISO
            FROM EPT_HD_TICKET T
            LEFT JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = T.RAISED_BY
           WHERE T.STATUS = 'R' AND T.RESOLVED_ON < SYSDATE - " . HD_AUTO_CLOSE_DAYS
     ) ?: [];   // fewer than N calendar days can't be N working days
     $due = array_filter($resolved, fn($t) => $t['RESOLVED_ISO'] !== ''
-        && hdAutoCloseAt($t['RESOLVED_ISO'], trim((string)$t['HOL_GRP'])) <= $t['NOW_ISO']);
+        && hdAutoCloseAt($t['RESOLVED_ISO'], hdRaiserHolGrp($t['RAISED_BY'], $t['HOL_GRP'])) <= $t['NOW_ISO']);
     if (!$due) {
         return;
     }
@@ -227,6 +238,13 @@ function hdAutoClose(): void
         }
     }
     endQry();
+}
+
+/** The raiser's holiday group: $empGroup (from EPT_BCS_EMPLOYEE), or a guest raiser's sponsor's. */
+function hdRaiserHolGrp($raisedBy, $empGroup): string
+{
+    $raisedBy = trim((string)$raisedBy);
+    return guestIsCode($raisedBy) ? personHolidayGroup($raisedBy) : trim((string)$empGroup);
 }
 
 /** One history row. Returns its id. */
@@ -272,7 +290,7 @@ function hdTicket(string $id): array
     $row = plainRec($row);
     // When a resolved ticket will close itself (working days, hdAutoCloseAt): "DD-Mon-YYYY HH24:MI".
     $row['AUTO_CLOSE_TXT'] = $row['STATUS'] === 'R' && $row['RESOLVED_ISO'] !== ''
-        ? date('d-M-Y H:i', strtotime(hdAutoCloseAt($row['RESOLVED_ISO'], trim((string)$row['RAISER_HOL_GRP']))))
+        ? date('d-M-Y H:i', strtotime(hdAutoCloseAt($row['RESOLVED_ISO'], hdRaiserHolGrp($row['RAISED_BY'], $row['RAISER_HOL_GRP']))))
         : '';
     return $row;
 }
@@ -362,6 +380,9 @@ const HD_MAIL_EVENTS = [
 /** Official e-mail address of an employee ('' when none). */
 function hdEmail(string $empCode): string
 {
+    if (guestIsCode($empCode)) {
+        return trim((string)(guestRow($empCode)['EMAIL'] ?? ''));
+    }
     $row = singRec("SELECT EMAIL_ID_OFF FROM EPT_BCS_EMPLOYEE WHERE EMP_CODE = :emp_code", [':emp_code' => $empCode]);
     return trim(html_entity_decode((string)($row['EMAIL_ID_OFF'] ?? ''), ENT_QUOTES));
 }

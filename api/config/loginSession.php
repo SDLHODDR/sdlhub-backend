@@ -36,3 +36,19 @@ function loginOpenSession(array $user): ?string
 
     return $profileImage;
 }
+
+/**
+ * Marks the session just opened as a guest's (config/guest.php) or an employee's: config/session.php
+ * limits a guest to the APIs of their pages ($routes) and ends the session after $validTo (YYYY-MM-DD).
+ */
+function loginMarkGuest(bool $isGuest, ?string $validTo = null, array $routes = []): void
+{
+    if ($isGuest) {
+        $_SESSION['is_guest'] = true;
+        $_SESSION['guest_valid_to'] = (string)$validTo;
+        $_SESSION['guest_routes'] = $routes;   // pages of their menu profile they can use (config/guest.php)
+        $_SESSION['guest_checked_at'] = time();
+    } else {
+        unset($_SESSION['is_guest'], $_SESSION['guest_valid_to'], $_SESSION['guest_routes'], $_SESSION['guest_checked_at']);
+    }
+}

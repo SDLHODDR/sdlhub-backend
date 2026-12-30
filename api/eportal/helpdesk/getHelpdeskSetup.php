@@ -69,6 +69,8 @@ try {
         ], $desks),
         'departments' => $departments,
         'employees'   => $employees,
+        // Guest users who can log in today (config/guest.php): extra members only, never manager.
+        'guests'      => array_map(fn($g) => ['value' => $g['code'], 'label' => $g['name'] . ' - Guest'], guestActiveList()),
     ]);
 } catch (Throwable $e) {
     error_log("helpdesk getHelpdeskSetup: " . $e->getMessage());

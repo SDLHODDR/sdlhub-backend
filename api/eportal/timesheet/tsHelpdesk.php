@@ -48,7 +48,8 @@ function tsHdMasterId(string $category, string $name)
 function tsHdDescription(array $t): string
 {
     $esc = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
-    $raiser = trim((string)getEmpInfoByCode(trim((string)$t['RAISED_BY'])));
+    $raisedBy = trim((string)$t['RAISED_BY']);
+    $raiser = guestIsCode($raisedBy) ? guestName($raisedBy) : trim((string)getEmpInfoByCode($raisedBy));
     $head = "Helpdesk ticket " . tsHdNo($t['ID']) . " (" . trim((string)$t['DESK_NAME']) . " helpdesk), raised by "
         . ($raiser !== '' ? $raiser : trim((string)$t['RAISED_BY'])) . " on " . $t['RAISED_TXT'] . "."
         . " Priority: " . masterDataLabel(MASTER_HD_PRIORITY, $t['PRIORITY']) . ($t['DUE_TXT'] ? ", due " . $t['DUE_TXT'] : "") . ".";

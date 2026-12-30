@@ -14,6 +14,7 @@ require_once 'config/captcha.php';
 require_once 'config/eppAccess.php';
 require_once 'config/portalAccess.php';
 require_once 'config/loginSession.php';
+require_once 'config/guest.php';
 
 header('Content-Type: application/json');
 
@@ -154,6 +155,26 @@ try {
     }
 
     /* ===========================================
+       GUEST USERS (config/guest.php)
+       A guest code (G00001 ...) logs in only while its EPT_GUEST row is active and
+       today is within its valid dates.
+    =========================================== */
+    $isGuest = guestIsCode((string)$user['EMP_CODE']);
+    $guestValidTo = null;
+    $guestRoutes = [];
+    if ($isGuest) {
+        $refusal = guestLoginRefusal($eportalConn, (string)$user['EMP_CODE'], $guestValidTo);
+        $guestRoutes = $refusal === null ? guestMenuRoutes($eportalConn, (string)$user['EMP_CODE']) : [];
+        if ($refusal === null && !$guestRoutes) {
+            $refusal = 'No pages are given to your guest login yet. Please contact IT.';
+        }
+        if ($refusal !== null) {
+            recordUserAuthLog($conn, $user['EMP_CODE'], 'N', $appId);
+            apiResponse(false, $refusal, null, 403);
+        }
+    }
+
+    /* ===========================================
        ONE SESSION PER USER
        While the user's earlier session is still in use (not logged out, not idle
        past SESSION_IDLE_TIMEOUT), a login from another browser is refused, unless
@@ -200,6 +221,9 @@ try {
     =========================================== */
 
     $user['profile_image'] = loginOpenSession($user);
+    loginMarkGuest($isGuest, $guestValidTo, $guestRoutes);
+    $user['is_guest'] = $isGuest;
+    $user['guest_routes'] = $guestRoutes;
 
     // Whether the EPP portal is offered to this user (config/eppAccess.php).
     $user['epp_access'] = eppAccessAllowed((string)$user['EMP_CODE']);
