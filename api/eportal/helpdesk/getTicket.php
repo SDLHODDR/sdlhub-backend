@@ -52,6 +52,7 @@ try {
             'statusColor'   => HD_STATUS_COLOR[$s] ?? 'secondary',
             'raisedBy'      => hdName($t['RAISED_BY']),
             'raisedDept'    => (string)($t['RAISED_DEPT_NAME'] ?? ''),
+            'raisedDesig'   => hdPosting($t['RAISED_BY'])[1],
             'raisedOn'      => (string)$t['RAISED_TXT'],
             'dueOn'         => (string)$t['DUE_TXT'],
             'overdue'       => $t['OVERDUE'] === 'Y',

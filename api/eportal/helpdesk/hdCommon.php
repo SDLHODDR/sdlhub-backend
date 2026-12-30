@@ -471,6 +471,8 @@ function hdRowOut(array $r): array
         'statusText'   => HD_STATUS[$s] ?? $s,
         'statusColor'  => HD_STATUS_COLOR[$s] ?? 'secondary',
         'raisedBy'     => hdName($r['RAISED_BY']),
+        'raisedDept'   => hdPosting($r['RAISED_BY'])[0],
+        'raisedDesig'  => hdPosting($r['RAISED_BY'])[1],
         'raisedOn'     => (string)$r['RAISED_TXT'],
         'raisedIso'    => (string)$r['RAISED_ISO'],
         'assignedTo'   => hdName($r['ASSIGNED_TO']),
@@ -481,6 +483,34 @@ function hdRowOut(array $r): array
         'updatedIso'   => (string)($r['CHG_ISO'] ?? ''), // for sorting: last change (raised, reply, note, status...)
         'rating'       => $r['RATING'] !== null && $r['RATING'] !== '' ? (int)$r['RATING'] : null,
     ];
+}
+
+/** An employee's current department and designation: [dept, designation] ('' when unknown). Cached. */
+function hdPosting($code): array
+{
+    $code = trim((string)$code);
+    static $cache = [];
+    if ($code === '' || $code === 'SYSTEM') {
+        return ['', ''];
+    }
+    if (!isset($cache[$code])) {
+        $row = multiRec(
+            "SELECT MAX(D.DEPT_DESC) AS DEPT, MAX(O.DESI_ID) AS DESI_ID
+               FROM EPT_HR_EMP_OFFICE_DET O LEFT JOIN EPT_HR_DEPARTMENT D ON D.DEPT_ID = O.DEPT_ID
+              WHERE O.EMP_CODE = :emp_code AND " . HD_CURRENT_POSTING,
+            [':emp_code' => $code]
+        )[0] ?? [];
+        $desig = '';
+        if (trim((string)($row['DESI_ID'] ?? '')) !== '') {
+            // Separate, so a broken HR function can't hide the department.
+            $desig = (string)(multiRec("SELECT HR_GET_DESIGN_NAME(:desi) AS DESIG FROM DUAL", [':desi' => $row['DESI_ID']])[0]['DESIG'] ?? '');
+        }
+        $cache[$code] = [
+            trim(html_entity_decode((string)($row['DEPT'] ?? ''), ENT_QUOTES)),
+            trim(html_entity_decode($desig, ENT_QUOTES)),
+        ];
+    }
+    return $cache[$code];
 }
 
 /* Columns of a list row (alias T = ticket, K = desk, D = department). */
