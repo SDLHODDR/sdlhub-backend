@@ -45,6 +45,11 @@ function queueEportalMail(string $subject, string $body, ?string $to, ?string $c
 
 function getEmpInfoByCode($id)
 {
+	// Guest users (config/guest.php) are not in EPT_BCS_EMPLOYEE: "Name (Company)".
+	if (preg_match('/^G\d{5}$/', trim((string)$id))) {
+		require_once __DIR__ . '/guest.php';
+		return guestName($id);
+	}
 	$EmpName = singRec("SELECT EMP_FNAME, EMP_LNAME 
 								FROM EPT_bcs_employee
 								WHERE emp_code = :emp_code", [':emp_code' => (string)$id]);

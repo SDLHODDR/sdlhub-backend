@@ -40,8 +40,10 @@ try {
     if (!$active($manager)) $errors['managerCode'] = "Please select the helpdesk manager.";
     if (!in_array($status, ['A', 'I'], true)) $errors['status'] = "Please select the status.";
     if (count($members) > 50) $errors['members'] = "At most 50 extra members.";
+    // A guest (config/guest.php) can be an extra member while their login is valid.
+    $activeGuests = guestActiveNames($members);
     foreach ($members as $m) {
-        if (!$active($m)) { $errors['members'] = "An extra member is no longer an active employee. Please remove them."; break; }
+        if (!$active($m) && !isset($activeGuests[$m])) { $errors['members'] = "An extra member is no longer active. Please remove them."; break; }
     }
     if ($errors) apiResponse(false, reset($errors), null, 400, $errors);
 

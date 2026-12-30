@@ -1,6 +1,7 @@
 <?php
 
 require_once "gatepass/gp_head.php";
+require_once __DIR__ . "/../config/guest.php";   // personHolidayGroup(): a guest's holidays are their sponsor's
 
 try {
 
@@ -18,11 +19,8 @@ try {
         hol_type, 
         initcap(descr) descr
         from EPT_bcs_holidays 
-        where hol_grp=(
-            select hol_tblno 
-            from EPT_bcs_employee 
-            where emp_code = :emp_code )
-            and HOL_DATE between TRUNC(SYSDATE, 'YYYY') and ADD_MONTHS(TRUNC(SYSDATE, 'YYYY'), 12) - 1", [':emp_code' => (string)$empCode]);
+        where hol_grp = :hol_grp
+            and HOL_DATE between TRUNC(SYSDATE, 'YYYY') and ADD_MONTHS(TRUNC(SYSDATE, 'YYYY'), 12) - 1", [':hol_grp' => personHolidayGroup((string)$empCode)]);
 
     foreach($sqlHoliday as $res)
     {

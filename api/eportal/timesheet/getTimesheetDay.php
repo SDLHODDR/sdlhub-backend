@@ -2,7 +2,7 @@
 /*
  * One day of the logged-in employee's timesheet.
  * Request:  { "date": "YYYY-MM-DD" }
- * Response: { date, editable, lockReason, carried, helpdeskAdded, day, tasks[], projects[], categories[], statuses[] }
+ * Response: { date, editable, lockReason, carried, helpdeskAdded, helpdeskDone, day, tasks[], projects[], categories[], statuses[] }
  */
 
 require_once __DIR__ . "/tsCommon.php";
@@ -11,6 +11,8 @@ require_once __DIR__ . "/tsHelpdesk.php";   // open Helpdesk tickets assigned to
 try {
     $date = tsRequestDate($data['date'] ?? '');
 
+    // Helpdesk tasks of tickets now Resolved / Closed are marked Completed first (so they are not carried).
+    $helpdeskDone = tsCompleteHelpdeskTasks($empCode, tsNow()->format('Y-m-d'))[$date] ?? 0;
     // Today's timesheet picks up the unfinished (In Progress / On Hold) tasks of the last working day.
     $carried = tsDateLockReason($date) === "" ? tsCarryForward($empCode, $date) : 0;
     // Today's timesheet also gets the open Helpdesk tickets assigned to the employee (tsHelpdesk.php).
@@ -51,6 +53,7 @@ try {
         "cutoff"     => tsCutoffLabel($date),
         "carried"    => $carried,
         "helpdeskAdded" => $helpdeskAdded,
+        "helpdeskDone" => $helpdeskDone,
         "totalTime"  => tsTimeText(array_sum(array_map(fn($t) => (int)$t['TIME_MINUTES'], $tasks))),
         "day"        => $day ? [
             "id"          => (int)$day['ID'],

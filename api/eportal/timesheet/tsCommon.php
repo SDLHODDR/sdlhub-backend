@@ -13,6 +13,7 @@ require_once __DIR__ . "/../common/moduleHead.php";   // session, CSRF, $data, $
 require_once __DIR__ . "/../common/masterData.php";   // EPT_MASTER_DATA: projects, task categories
 require_once __DIR__ . "/../../config/path.php";       // DOCUMENT_ROOT, documentRootPath()
 require_once __DIR__ . "/tsManagerRule.php";            // reporting manager from HRMS
+require_once __DIR__ . "/../../config/guest.php";       // guest users: department, sponsor, holidays
 
 /* Limits: the column sizes in timesheet.sql (characters). */
 const TS_TITLE_MAX = 200;
@@ -426,17 +427,18 @@ function tsReopenDay($tsId, $empCode)
    CARRY_STOPPED = 'Y' when its carried copy was deleted (not carried again).
 --------------------------------------------------------------- */
 
-/* Holidays and weekly offs (EPT_BCS_HOLIDAYS types H / O) of the employee's holiday group. */
+/* Days off (EPT_BCS_HOLIDAYS of the person's holiday group, bound as :HOL_GRP = personHolidayGroup()):
+   H holiday, W weekly off, O optional holiday. A guest's group is their sponsor's (config/guest.php). */
 const TS_OFF_DAY_SQL = "EXISTS (SELECT 1 FROM EPT_BCS_HOLIDAYS BH
-                                 WHERE BH.HOL_GRP = (SELECT E.HOL_TBLNO FROM EPT_BCS_EMPLOYEE E WHERE E.EMP_CODE = :EMP_CODE)
-                                   AND BH.HOL_TYPE IN ('H', 'O')
+                                 WHERE BH.HOL_GRP = :HOL_GRP
+                                   AND BH.HOL_TYPE IN ('H', 'W', 'O')
                                    AND BH.HOL_DATE = %s)";
 
 function tsIsWorkingDay($empCode, $dateYmd)
 {
     $rows = multiRec(
         "SELECT 1 AS Y FROM DUAL WHERE " . sprintf(TS_OFF_DAY_SQL, "TO_DATE(:TS_DATE, 'YYYY-MM-DD')"),
-        [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd]
+        [':HOL_GRP' => personHolidayGroup($empCode), ':TS_DATE' => $dateYmd]
     );
     return empty($rows);
 }
@@ -461,7 +463,7 @@ function tsCarryForward($empCode, $dateYmd)
           WHERE H.EMP_CODE = :EMP_CODE
             AND H.TS_DATE < TO_DATE(:TS_DATE, 'YYYY-MM-DD')
             AND NOT " . sprintf(TS_OFF_DAY_SQL, "H.TS_DATE"),
-        [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd]
+        [':EMP_CODE' => $empCode, ':TS_DATE' => $dateYmd, ':HOL_GRP' => personHolidayGroup($empCode)]
     );
     $lastDay = $last[0]['LAST_DAY'] ?? null;
     if (!$lastDay) {
@@ -582,17 +584,26 @@ function tsFindDay($empCode, $dateYmd)
  * Reporting managers an employee may pick for a task: active employees of
  * their own department (EPT_BCS_EMPLOYEE.DEPT_CODE), plus the manager recorded
  * from HRMS (tsManagerOfSql) even when that person is in another department.
+ * A guest (config/guest.php): the department IT chose for them, plus their sponsor (the default).
  * Returns ['deptCode', 'deptName', 'defaultCode', 'options' => [[value, label]]].
  */
 function tsManagerOptions($empCode)
 {
-    $me = multiRec(
-        "SELECT E.DEPT_CODE, " . tsManagerOfSql('E') . " AS REPORT_TO,
-                (SELECT D.DESCR FROM EPT_BCS_DEPARTMENT D WHERE D.DEPT_CODE = E.DEPT_CODE) AS DEPT_NAME
-           FROM EPT_BCS_EMPLOYEE E
-          WHERE E.EMP_CODE = :EMP_CODE",
-        [':EMP_CODE' => $empCode]
-    );
+    if (guestIsCode($empCode)) {
+        $g = guestRow($empCode);
+        $me = multiRec(
+            "SELECT D.DEPT_CODE, D.DESCR AS DEPT_NAME, :SPONSOR AS REPORT_TO FROM EPT_BCS_DEPARTMENT D WHERE D.DEPT_CODE = :DEPT_CODE",
+            [':DEPT_CODE' => (string)($g['DEPT_CODE'] ?? ''), ':SPONSOR' => (string)($g['SPONSOR_CODE'] ?? '')]
+        );
+    } else {
+        $me = multiRec(
+            "SELECT E.DEPT_CODE, " . tsManagerOfSql('E') . " AS REPORT_TO,
+                    (SELECT D.DESCR FROM EPT_BCS_DEPARTMENT D WHERE D.DEPT_CODE = E.DEPT_CODE) AS DEPT_NAME
+               FROM EPT_BCS_EMPLOYEE E
+              WHERE E.EMP_CODE = :EMP_CODE",
+            [':EMP_CODE' => $empCode]
+        );
+    }
     $me = $me[0] ?? [];
     $deptCode = $me['DEPT_CODE'] ?? '';
     $reportTo = $me['REPORT_TO'] ?? '';
@@ -685,7 +696,7 @@ function tsReportFilters($input)
  */
 function tsReportRows($managerCode, $from, $to, $empCode = '')
 {
-    return multiRec(
+    $rows = multiRec(
         "SELECT TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DATE,
                 H.EMP_CODE,
                 TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS EMP_NAME,
@@ -706,13 +717,26 @@ function tsReportRows($managerCode, $from, $to, $empCode = '')
           ORDER BY H.TS_DATE DESC, EMP_NAME, T.ID",
         [':D_FROM' => $from, ':D_TO' => $to, ':MANAGER' => $managerCode, ':EMP_FILTER' => $empCode !== '' ? $empCode : null]
     );
+    return tsGuestNames($rows);
+}
+
+/* Rows of people not in EPT_BCS_EMPLOYEE get a guest's name (config/guest.php) in EMP_NAME. */
+function tsGuestNames(array $rows): array
+{
+    foreach ($rows as &$r) {
+        if (trim((string)($r['EMP_NAME'] ?? '')) === '' && guestIsCode($r['EMP_CODE'] ?? '')) {
+            $r['EMP_NAME'] = guestName($r['EMP_CODE']);
+        }
+    }
+    unset($r);
+    return $rows;
 }
 
 /* Employees for the report's filter: the manager, everyone who reports to them in HRMS,
    and anyone who has sent them a timesheet task. */
 function tsReportEmployees($managerCode)
 {
-    return multiRec(
+    $rows = multiRec(
         "SELECT E.EMP_CODE, TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS EMP_NAME
            FROM EPT_BCS_EMPLOYEE E
           WHERE E.EMP_CODE = :MANAGER
@@ -723,6 +747,21 @@ function tsReportEmployees($managerCode)
           ORDER BY EMP_NAME",
         [':MANAGER' => $managerCode]
     );
+
+    // Guests (not in EPT_BCS_EMPLOYEE) who have sent the manager a task.
+    $guests = multiRec(
+        "SELECT DISTINCT H.EMP_CODE FROM EPT_TIMESHEET H
+           JOIN EPT_TIMESHEET_TASK T ON T.TS_ID = H.ID
+          WHERE T.REPORT_TO = :MANAGER AND H.EMP_CODE LIKE 'G%'",
+        [':MANAGER' => $managerCode]
+    );
+    foreach ($guests as $g) {
+        if (guestIsCode($g['EMP_CODE']) && ($name = guestName($g['EMP_CODE'])) !== '') {
+            $rows[] = ['EMP_CODE' => $g['EMP_CODE'], 'EMP_NAME' => $name];
+        }
+    }
+    usort($rows, fn($a, $b) => strcasecmp((string)$a['EMP_NAME'], (string)$b['EMP_NAME']));
+    return $rows;
 }
 
 /* Ends the request with a logged, user-friendly error. */

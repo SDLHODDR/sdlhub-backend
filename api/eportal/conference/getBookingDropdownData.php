@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . "/../../config/session.php";
+require_once __DIR__ . "/../../config/guest.php";   // guestName(): guest users are not in the employee tables
 require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/db.php";
 
@@ -47,7 +48,10 @@ try {
         WHERE EMP_CODE = :emp_code
     ", [':emp_code' => (string)$empCode]);
 
-    if (empty($employee["ID"])) {
+    // A guest user (config/guest.php) books too: they are not in EPT_BCS_EMPLOYEE.
+    $guestName = guestName($empCode);
+    $isGuest = preg_match('/^G\d{5}$/', $empCode) && $guestName !== '';
+    if (empty($employee["ID"]) && !$isGuest) {
         apiResponse(false, "Employee not found.", null, 404);
     }
 
@@ -71,6 +75,9 @@ try {
         WHERE STATUS = 'A'
         ORDER BY EMP_NAME
     ");
+    if ($isGuest) {
+        array_unshift($employees, ["EMP_CODE" => $empCode, "EMP_NAME" => $empCode . " - " . $guestName]);
+    }
 
     /*
     |--------------------------------------------------------------------------

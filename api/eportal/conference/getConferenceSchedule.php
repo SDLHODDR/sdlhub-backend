@@ -13,6 +13,7 @@
  */
 
 require_once __DIR__ . "/../../config/session.php";
+require_once __DIR__ . "/../../config/guest.php";   // guestName(): guest users are not in the employee tables
 require_once __DIR__ . "/../../cors.php";
 require_once __DIR__ . "/../../config/db.php";
 
@@ -142,7 +143,7 @@ try {
             "startTime"  => $row["STARTTIME"],
             "endTime"    => $row["ENDTIME"],
             "status"     => $row["STATUS"],
-            "bookedBy"   => trim($row["BOOK_BY_NAME"] ?? "") ?: ($row["BOOK_BY_EMP"] ?? ""),
+            "bookedBy"   => trim($row["BOOK_BY_NAME"] ?? "") ?: (guestName($row["BOOK_BY_EMP"] ?? "") ?: ($row["BOOK_BY_EMP"] ?? "")),   // guests: config/guest.php
             "empCode"    => $row["BOOK_BY_EMP"] ?? "",
             "attendees"  => (int)($row["NOOF_ATTD"] ?? 0),
             "division"   => $row["DIVSN_DESC"] ?? "",

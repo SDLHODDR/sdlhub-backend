@@ -12,6 +12,10 @@
  * was last assigned to them or reopened. So a ticket assigned again later, or reopened,
  * comes back as a new task; one already completed in this assignment does not.
  *
+ * When the ticket is Resolved or Closed, its task is marked Completed by itself (tsCompleteHelpdeskTasks):
+ * on the day it was resolved and any later day it was carried to, so it is not carried again.
+ * A reopened ticket comes back as a new task (above).
+ *
  * Needs tsCommon.php (tsExec, tsFindDay, tsManagerOptions, ...).
  */
 
@@ -20,6 +24,8 @@ require_once __DIR__ . "/../common/richText.php";   // gpHtmlText: plain text of
 const TS_HD_CATEGORY = 'SUPPORT';      // EPT_MASTER_DATA TIMESHEET_CATEGORY NAME (Other when missing)
 const TS_HD_TASK_STATUS = 'P';         // In Progress
 const TS_HD_OPEN = ['A', 'P', 'W'];    // ticket statuses the assignee is working on
+const TS_HD_DONE = ['R', 'C'];         // Resolved, Closed: the ticket's task is Completed
+const TS_HD_DONE_DAYS = 31;            // how far back tasks of done tickets are marked Completed
 
 /* "HD000003": the ticket number shown in Helpdesk (hdNo). */
 function tsHdNo($ticketId): string
@@ -48,7 +54,8 @@ function tsHdMasterId(string $category, string $name)
 function tsHdDescription(array $t): string
 {
     $esc = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
-    $raiser = trim((string)getEmpInfoByCode(trim((string)$t['RAISED_BY'])));
+    $raisedBy = trim((string)$t['RAISED_BY']);
+    $raiser = guestIsCode($raisedBy) ? guestName($raisedBy) : trim((string)getEmpInfoByCode($raisedBy));
     $head = "Helpdesk ticket " . tsHdNo($t['ID']) . " (" . trim((string)$t['DESK_NAME']) . " helpdesk), raised by "
         . ($raiser !== '' ? $raiser : trim((string)$t['RAISED_BY'])) . " on " . $t['RAISED_TXT'] . "."
         . " Priority: " . masterDataLabel(MASTER_HD_PRIORITY, $t['PRIORITY']) . ($t['DUE_TXT'] ? ", due " . $t['DUE_TXT'] : "") . ".";
@@ -152,7 +159,57 @@ function tsAddHelpdeskTasks($empCode, $dateYmd)
 }
 
 /*
- * Why a task can't be deleted, or "": the first task of an open ticket still assigned to the
+ * Marks Completed the employee's Helpdesk tasks whose ticket is now Resolved or Closed, on every
+ * day since the ticket was resolved (closed, when it was closed without being resolved), up to
+ * $todayYmd. Run before carry forward, so a ticket resolved on the last working day is not carried
+ * into today. Approved / Rejected days are not changed; a Submitted day keeps its status (this
+ * is not the employee's own change). Only the last TS_HD_DONE_DAYS days are looked at.
+ * Commits its own changes. Returns [date YYYY-MM-DD => tasks marked]. Never stops the page: a
+ * failure is logged and [] returned.
+ */
+function tsCompleteHelpdeskTasks($empCode, $todayYmd)
+{
+    try {
+        $rows = multiRec(
+            "SELECT T.ID, TO_CHAR(H.TS_DATE, 'YYYY-MM-DD') AS TS_DAY
+               FROM EPT_TIMESHEET_TASK T
+               JOIN EPT_TIMESHEET H ON H.ID = T.TS_ID
+              WHERE H.EMP_CODE = :EMP_CODE
+                AND H.STATUS IN ('D', 'S')
+                AND H.TS_DATE BETWEEN TO_DATE(:TODAY, 'YYYY-MM-DD') - " . TS_HD_DONE_DAYS . " AND TO_DATE(:TODAY, 'YYYY-MM-DD')
+                AND T.TASK_STATUS <> '" . TS_TASK_COMPLETED . "'
+                AND T.TASK_TITLE LIKE 'HD%'
+                AND EXISTS (SELECT 1 FROM EPT_HD_TICKET K
+                             WHERE SUBSTR(T.TASK_TITLE, 1, 11) = 'HD' || LPAD(K.ID, 6, '0') || ' - '
+                               AND K.STATUS IN ('" . implode("', '", TS_HD_DONE) . "')
+                               AND TRUNC(NVL(K.RESOLVED_ON, K.CLOSED_ON)) <= H.TS_DATE)",
+            [':EMP_CODE' => $empCode, ':TODAY' => $todayYmd]
+        ) ?: [];
+        if (!$rows) {
+            return [];
+        }
+        $done = [];
+        foreach ($rows as $r) {
+            $n = tsExec(
+                "UPDATE EPT_TIMESHEET_TASK SET TASK_STATUS = :DONE, CHG_BY = 'SYSTEM', CHG_ON = SYSDATE
+                  WHERE ID = :ID AND TASK_STATUS <> :DONE",
+                [':ID' => $r['ID'], ':DONE' => TS_TASK_COMPLETED]
+            );
+            if ($n > 0) {
+                $done[$r['TS_DAY']] = ($done[$r['TS_DAY']] ?? 0) + $n;
+            }
+        }
+        tsCommit();
+        return $done;
+    } catch (Throwable $e) {
+        tsRollback();
+        logOracleError(["message" => $e->getMessage(), "file" => $e->getFile(), "line" => $e->getLine()], "timesheet");
+        return [];
+    }
+}
+
+/*
+ * Why a task can't be deleted, or ": the first task of an open ticket still assigned to the
  * employee (it would only be added again). Carried copies can be deleted (stops carrying).
  */
 function tsHdDeleteBlock($empCode, $title, $carriedFrom): string

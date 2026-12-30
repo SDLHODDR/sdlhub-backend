@@ -19,6 +19,9 @@ if (isset($_SESSION['emp_code'])) {
         "profile_image" => $_SESSION['profile_image'] ?? null,
         "epp_access" => eppAccessAllowed((string)$_SESSION['emp_code']),
         "hrms_access" => hasHrmsPortalAccess($_SESSION['emp_code']),
+        // Guest user (config/guest.php): only Helpdesk and Daily Timesheet.
+        "is_guest" => !empty($_SESSION['is_guest']),
+        "guest_routes" => array_values((array)($_SESSION['guest_routes'] ?? [])),
         "csrf_token" => $_SESSION['csrf_token'] ?? null
     ]);
 } else {

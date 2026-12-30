@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../config/functions.php";
 require_once __DIR__ . "/../config/utils.php";
+require_once __DIR__ . "/../config/guest.php";   // guest users: guestModuleRoute()
 
 header("Content-Type: application/json");
 
@@ -68,6 +69,7 @@ try {
     =========================================== */
 
     $menuData = [];
+    $isGuest = !empty($_SESSION['is_guest']);
 
     $menus = multiRec(
         "
@@ -127,12 +129,20 @@ try {
         $children = [];
 
         foreach ($subMenus as $sub) {
+            // Guest users (config/guest.php): only the pages guests can use.
+            if ($isGuest && guestModuleRoute($sub["PROG_URL"]) === '') {
+                continue;
+            }
 
             $children[] = [
                 "id"    => (int)$sub["ID"],
                 "label" => $sub["LABEL"],
                 "route" => menuRoute($sub["PROG_URL"])
             ];
+        }
+
+        if ($isGuest && !$children) {
+            continue;
         }
 
         $menuData[] = [

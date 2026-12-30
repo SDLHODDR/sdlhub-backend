@@ -58,7 +58,8 @@ $code = strtoupper(trim((string)($_GET['emp_code'] ?? '')));
 $password = str_replace(' ', '+', (string)($_GET['password'] ?? ''));
 $appId = SDL_AUTH_APP_ID;
 
-if ($code === '' || $password === '' || strlen($code) > 20 || strlen($password) > 500) {
+// Guest users (config/guest.php) are not SFM users: they log in on the login page only.
+if ($code === '' || $password === '' || strlen($code) > 20 || strlen($password) > 500 || preg_match('/^G\d{5}$/', $code)) {
     remoteLoginGo(false);
 }
 
@@ -108,6 +109,7 @@ try {
 
     recordUserAuthLog($conn, $empCode, 'Y', $appId);
     loginOpenSession($user);
+    loginMarkGuest(false);
     remoteLoginGo(true);
 } catch (Throwable $e) {
     logOracleError(['message' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()], 'remoteLogin.php');

@@ -9,6 +9,7 @@ $sql___func___con = db_eportal();
 
 require_once __DIR__ . "/../../config/functions.php";
 require_once __DIR__ . "/../../config/utils.php";
+require_once __DIR__ . "/../../config/guest.php";
 
 header('Content-Type: application/json');
 
@@ -36,19 +37,12 @@ try {
        Get Employee Holiday Group
        ======================== */
 
-    $empSql = "
-        SELECT HOL_TBLNO
-        FROM EPT_BCS_EMPLOYEE
-        WHERE EMP_CODE = :emp_code
-    ";
+    // Guests use their sponsor's holiday group (config/guest.php).
+    $holGrp = personHolidayGroup($empCode);
 
-    $employee = singRec($empSql, [':emp_code' => $empCode]);
-
-    if (empty($employee)) {
+    if ($holGrp === '') {
         apiResponse(false, "Employee holiday group not found", null, 404);
     }
-
-    $holGrp = $employee['HOL_TBLNO'];
 
     /* ========================
        Fetch Holiday Rules
