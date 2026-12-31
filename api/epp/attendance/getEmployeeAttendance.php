@@ -26,7 +26,7 @@ try {
                 S.SHFT_LABEL, S.START_TIME, S.END_TIME, S.FDAY_HRS, S.GRACE_HRS, S.GRACE_TIMES
            FROM BCS_EMPLOYEE E LEFT JOIN BCS_ATTD_SHIFT S ON S.SHFT_CODE = E.WORK_SHIFT
           WHERE E.EMP_CODE = :p_code
-            AND EXISTS (SELECT 1 FROM BCS_USER_SITE U WHERE U.SITE_CODE = E.WORK_SITE AND TRIM(U.USER_ID) = :p_emp AND U.STATUS = 'A')",
+            AND EXISTS (SELECT 1 FROM BCS_USER_SITE U WHERE U.SITE_CODE = E.WORK_SITE AND TRIM(U.USER_ID) = :p_emp AND NVL(U.STATUS, 'A') = 'A')",
         [':p_code' => $emp, ':p_emp' => $empCode]
     );
     if (empty($e)) {

@@ -181,7 +181,7 @@ function eppSchUserSites(string $empCode): array
         'label' => eppSchT($r['SITE_CODE']) . (eppSchT($r['D']) !== '' ? ' - ' . eppSchT($r['D']) : ''),
     ], multiRec(
         "SELECT DISTINCT U.SITE_CODE, NVL(S.DESCR, S.SH_DESCR) AS D FROM BCS_USER_SITE U LEFT JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
-          WHERE TRIM(U.USER_ID) = :p_emp AND U.STATUS = 'A' ORDER BY U.SITE_CODE",
+          WHERE TRIM(U.USER_ID) = :p_emp AND NVL(U.STATUS, 'A') = 'A' ORDER BY U.SITE_CODE",
         [':p_emp' => $empCode]
     ) ?: []);
 }

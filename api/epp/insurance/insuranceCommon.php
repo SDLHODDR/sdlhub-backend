@@ -155,7 +155,7 @@ function eppInsDocList(): array
 function eppInsSites(string $empCode): array
 {
     return array_map(fn($r) => ['value' => trim($r['S']), 'label' => trim($r['S'])], multiRec(
-        "SELECT DISTINCT TRIM(SITE_CODE) AS S FROM BCS_USER_SITE WHERE STATUS = 'A' AND TRIM(USER_ID) = :p_emp ORDER BY 1",
+        "SELECT DISTINCT TRIM(SITE_CODE) AS S FROM BCS_USER_SITE WHERE NVL(STATUS, 'A') = 'A' AND TRIM(USER_ID) = :p_emp ORDER BY 1",
         [':p_emp' => $empCode]
     ) ?: []);
 }

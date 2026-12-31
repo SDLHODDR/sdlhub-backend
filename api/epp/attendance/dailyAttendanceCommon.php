@@ -343,7 +343,7 @@ function eppDaEditableEmployee(string $empCode, string $emp, bool $payroll = fal
         "SELECT E.EMP_CODE, TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS NM, E.WORK_SITE, E.PROC_GROUP, E.WORK_SHIFT, E.COFF_OT_FLAG
            FROM BCS_EMPLOYEE E
           WHERE E.EMP_CODE = :p_code
-            AND EXISTS (SELECT 1 FROM BCS_USER_SITE U WHERE U.SITE_CODE = E.WORK_SITE AND TRIM(U.USER_ID) = :p_emp AND U.STATUS = 'A')
+            AND EXISTS (SELECT 1 FROM BCS_USER_SITE U WHERE U.SITE_CODE = E.WORK_SITE AND TRIM(U.USER_ID) = :p_emp AND NVL(U.STATUS, 'A') = 'A')
             AND (EXISTS (SELECT 1 FROM BCS_USER_ATTD_ACCESS A WHERE A.PGRP_CODE = E.PROC_GROUP AND TRIM(A.EMP_CODE) = :p_emp)"
             . ($payroll ? " OR EXISTS (SELECT 1 FROM BCS_USER_PAYROLL_ACCESS P WHERE P.PGRP_CODE = E.PROC_GROUP AND TRIM(P.EMP_CODE) = :p_emp)" : '') . ")",
         [':p_code' => $emp, ':p_emp' => $empCode]

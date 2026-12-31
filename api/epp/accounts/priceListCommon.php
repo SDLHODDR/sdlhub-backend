@@ -50,7 +50,7 @@ function eppPlUserSites(string $empCode): array
 {
     return array_map(fn($r) => trim((string)$r['SITE_CODE']), multiRec(
         "SELECT DISTINCT U.SITE_CODE FROM BCS_USER_SITE U JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
-          WHERE TRIM(U.USER_ID) = :p_emp AND U.STATUS = 'A' AND S.STATUS = 'A'",
+          WHERE TRIM(U.USER_ID) = :p_emp AND NVL(U.STATUS, 'A') = 'A' AND S.STATUS = 'A'",
         [':p_emp' => $empCode]
     ) ?: []);
 }

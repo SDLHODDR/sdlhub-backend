@@ -32,7 +32,7 @@ function eppCoEmployees(string $empCode): array
            FROM BCS_ATTD_COMPOFF C
            JOIN BCS_EMPLOYEE E ON E.EMP_CODE = C.EMP_CODE
            JOIN BCS_USER_SITE U ON U.SITE_CODE = E.PAY_SITE
-          WHERE TRIM(U.USER_ID) = :p_emp AND U.STATUS = 'A'
+          WHERE TRIM(U.USER_ID) = :p_emp AND NVL(U.STATUS, 'A') = 'A'
             AND C.CO_DATE BETWEEN TO_DATE(:p_fr, 'YYYY-MM-DD') AND TO_DATE(:p_to, 'YYYY-MM-DD')
           ORDER BY 1 DESC",
         [':p_emp' => $empCode, ':p_fr' => $fr, ':p_to' => $to]

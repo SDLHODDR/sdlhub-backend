@@ -30,7 +30,7 @@ function eppAttUserSites(string $empCode, bool $all = false): array
 {
     return eppItemOpts(multiRec(
         "SELECT U.SITE_CODE AS V, NVL(S.DESCR, S.SH_DESCR) AS D FROM BCS_USER_SITE U LEFT JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
-          WHERE TRIM(U.USER_ID) = :p_emp" . ($all ? '' : " AND U.STATUS = 'A'") . "
+          WHERE TRIM(U.USER_ID) = :p_emp" . ($all ? '' : " AND NVL(U.STATUS, 'A') = 'A'") . "
           ORDER BY U.SITE_CODE",
         [':p_emp' => $empCode]
     ));
@@ -74,7 +74,7 @@ function eppAttEmployee(string $empCode, string $emp, bool $allSites = false): ?
            FROM BCS_EMPLOYEE E
           WHERE E.EMP_CODE = :p_code
             AND EXISTS (SELECT 1 FROM BCS_USER_SITE U WHERE U.SITE_CODE = E.PAY_SITE AND TRIM(U.USER_ID) = :p_emp"
-            . ($allSites ? '' : " AND U.STATUS = 'A'") . ")",
+            . ($allSites ? '' : " AND NVL(U.STATUS, 'A') = 'A'") . ")",
         [':p_code' => $emp, ':p_emp' => $empCode]
     );
     if (empty($rows)) {

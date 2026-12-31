@@ -344,7 +344,7 @@ function eppAprIncRows(string $site, string $group): array
 function eppAprAsmSites(string $empCode): array
 {
     return array_map(fn($r) => ['value' => eppAprStr($r['V']), 'label' => eppAprStr($r['V'])], multiRec(
-        "SELECT DISTINCT SITE_CODE AS V FROM BCS_USER_SITE WHERE STATUS = 'A' AND USER_ID = :p_emp ORDER BY 1",
+        "SELECT DISTINCT SITE_CODE AS V FROM BCS_USER_SITE WHERE NVL(STATUS, 'A') = 'A' AND USER_ID = :p_emp ORDER BY 1",
         [':p_emp' => $empCode]
     ) ?: []);
 }

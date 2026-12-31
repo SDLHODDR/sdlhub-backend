@@ -30,6 +30,8 @@ function eppYearOptions(): array
 }
 
 /** Companies (sites) the employee may work in: [{value: "SDLHO", label: "SDLHO - ..."}]. */
+// Old EPP's Users screen adds BCS_USER_SITE (and BCS_USER_RIGHTS) rows without a STATUS and takes
+// access away by deleting the row, so an empty status is active; only 'N' turns a row off.
 function eppSiteOptions(string $empCode): array
 {
     $rows = multiRec(
@@ -37,7 +39,7 @@ function eppSiteOptions(string $empCode): array
            FROM BCS_USER_SITE U
            JOIN BCS_SITE S ON S.SITE_CODE = U.SITE_CODE
           WHERE TRIM(U.USER_ID) = :p_emp_code
-            AND U.STATUS = 'A'
+            AND NVL(U.STATUS, 'A') = 'A'
             AND S.STATUS = 'A'
           ORDER BY S.SITE_CODE",
         [':p_emp_code' => $empCode]

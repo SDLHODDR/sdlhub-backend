@@ -21,7 +21,7 @@ try {
     if ($site === '' && $dept === '') {
         $out['find'] = eppItemOpts(multiRec(
             "SELECT DISTINCT E.EMP_CODE AS V, TRIM(E.EMP_FNAME || ' ' || E.EMP_LNAME) AS D
-               FROM BCS_EMPLOYEE E JOIN BCS_USER_SITE U ON U.SITE_CODE = E.WORK_SITE AND U.STATUS = 'A'
+               FROM BCS_EMPLOYEE E JOIN BCS_USER_SITE U ON U.SITE_CODE = E.WORK_SITE AND NVL(U.STATUS, 'A') = 'A'
               WHERE TRIM(U.USER_ID) = :p_emp AND E.STATUS = 'A' ORDER BY 1",
             [':p_emp' => $empCode]
         ));
