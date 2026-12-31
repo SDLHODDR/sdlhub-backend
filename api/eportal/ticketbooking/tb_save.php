@@ -130,7 +130,10 @@ if (!empty($data['saveTbrData'])) {
     $binds = tbFormBinds($data);
 
     if ($binds[':trvl_emp'] === 'E') {
-        $checkTicket = singRec("SELECT ID FROM EPT_BCS_TRVLTKT_REQUEST WHERE EMP_CODE = :emp_code AND TRVL_DATE = :trvl_date",
+        // A cancelled (X) or rejected (R) request does not count: the employee may book that date again.
+        $checkTicket = singRec("SELECT ID FROM EPT_BCS_TRVLTKT_REQUEST
+                                 WHERE EMP_CODE = :emp_code AND TRVL_DATE = TO_DATE(:trvl_date, 'dd-Mon-yyyy')
+                                   AND NVL(STATUS, 'N') NOT IN ('X', 'R')",
             [':emp_code' => $binds[':emp_code'], ':trvl_date' => $binds[':trvl_date']]);
 
         if (!empty($checkTicket['ID'])) {
@@ -138,7 +141,7 @@ if (!empty($data['saveTbrData'])) {
             echo json_encode([
                 "status" => false,
                 "status_code" => 200,
-                "message" => "Ticket Booking for this date " . $binds[':trvl_date'] . " is alreay exits"
+                "message" => "Ticket Booking for this date " . $binds[':trvl_date'] . " already exists."
             ]);
             exit;
         }
@@ -201,7 +204,8 @@ else if (!empty($data['editTbrData'])) {
     $binds = tbFormBinds($data);
     if ($binds[':trvl_emp'] === 'E') {
         $other = singRec("SELECT ID FROM EPT_BCS_TRVLTKT_REQUEST
-                           WHERE EMP_CODE = :emp_code AND TRVL_DATE = TO_DATE(:trvl_date, 'dd-Mon-yyyy') AND ID <> :id",
+                           WHERE EMP_CODE = :emp_code AND TRVL_DATE = TO_DATE(:trvl_date, 'dd-Mon-yyyy') AND ID <> :id
+                             AND NVL(STATUS, 'N') NOT IN ('X', 'R')",
             [':emp_code' => $binds[':emp_code'], ':trvl_date' => $binds[':trvl_date'], ':id' => $ticketId]);
         if (!empty($other['ID'])) {
             endQry();
