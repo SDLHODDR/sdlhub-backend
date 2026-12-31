@@ -34,6 +34,7 @@ const GUEST_ALLOWED_APIS = [
     'hrms/notifications/getNotifications.php',
     'hrms/notifications/markNotificationRead.php',
     'hrms/notifications/markAllNotificationsRead.php',
+    'hrms/notifications/getNotificationHistory.php',
 ];
 
 /*

@@ -39,10 +39,16 @@ $portalParam = $_GET['portal']? '' . $_GET['portal'] : 'hrms';
 $tableNotificaiton = fetchNoficaitonTable($portalParam);
 
 try {
+    // The bell panel: every unread notification, and the read (Archived) ones of this month:
+    // published or read since the 1st. Older ones are on the Notification History page
+    // (getNotificationHistory.php).
     $raw_notifications= multiRec("SELECT ID, EMP_CODE, ASON_DATE, ATTN_TYPE, DESCR, VIEWED_ON
             FROM " .$tableNotificaiton. "
-            WHERE EMP_CODE = '" . $empCode. "'
-            ORDER BY ASON_DATE DESC");
+            WHERE EMP_CODE = :emp_code
+              AND (VIEWED_ON IS NULL
+                   OR ASON_DATE >= TRUNC(SYSDATE, 'MM')
+                   OR VIEWED_ON >= TRUNC(SYSDATE, 'MM'))
+            ORDER BY ASON_DATE DESC", [':emp_code' => $empCode]);
 
     $notifications = [];
     
