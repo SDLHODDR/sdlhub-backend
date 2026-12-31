@@ -350,6 +350,13 @@ function hdAllowedActions(array $t, array $roles): array
         $a[] = 'transfer';
         $a[] = 'priority';
     }
+    // On a resolved ticket the manager can still hand it to someone else or another desk
+    // (the raiser replied it is not solved, or the assignee says another person must take it):
+    // that reopens it (ticketAction.php).
+    if ($boss && $s === 'R') {
+        $a[] = 'assign';
+        $a[] = 'transfer';
+    }
     if ($worker && $s === 'A' && trim((string)$t['ASSIGNED_TO']) !== '') {
         $a[] = 'start';
     }

@@ -8,14 +8,15 @@
  *   comment   reply seen by everyone on the ticket; the raiser's reply to "Waiting for raiser"
  *             puts it back In Progress
  *   note      internal note, desk only
- *   assign    manager: to a person of the desk (N/A/P/W -> A)
+ *   assign    manager: to a person of the desk (N/A/P/W -> A); on a resolved ticket (R -> A) it
+ *             reopens it, with a reason
  *   start     assignee: A -> P
  *   wait      assignee: needs information from the raiser (A/P -> W), remarks required
  *   resolve   assignee: A/P/W -> R, remarks = the resolution
  *   confirm   raiser: R -> C with a rating 1-5 (feedback optional)
  *   reopen    raiser: R -> A (or N when nobody is assigned), remarks required
  *   cancel    raiser: open -> X, remarks required
- *   transfer  manager: to another desk (-> N, unassigned), remarks required
+ *   transfer  manager: to another desk (-> N, unassigned), remarks required; reopens a resolved ticket
  *   priority  manager: new priority, the due time is worked out again from the raised time
  * Every step is in ept_hd_ticket_log; the other side gets a bell notification and a mail.
  */
@@ -36,11 +37,17 @@ try {
         hdFail("This step is not possible on the ticket now. Please reload it.", '', 409);
     }
 
-    $remarksRequired = in_array($action, ['comment', 'note', 'wait', 'resolve', 'reopen', 'cancel', 'transfer'], true);
+    // The manager assigning or transferring a resolved ticket reopens it (hdAllowedActions).
+    $managerReopen = $status === 'R' && in_array($action, ['assign', 'transfer'], true);
+    $remarksRequired = in_array($action, ['comment', 'note', 'wait', 'resolve', 'reopen', 'cancel', 'transfer'], true)
+        || $managerReopen;
     $labels = [
         'comment' => 'reply', 'note' => 'note', 'wait' => 'information you need', 'resolve' => 'resolution',
         'reopen' => 'reason for reopening', 'cancel' => 'reason for cancelling', 'transfer' => 'reason for the transfer',
     ];
+    if ($managerReopen && $action === 'assign') {
+        $labels['assign'] = 'reason for reopening';
+    }
     $files = in_array($action, ['comment', 'note', 'wait', 'resolve', 'reopen'], true) ? hdUploadedFiles() : [];
     $remarks = hdText($in['remarks'] ?? '', HD_REMARKS_MAX, 'remarks', $labels[$action] ?? 'remarks',
         $remarksRequired && !($files && in_array($action, ['comment', 'note'], true)));
@@ -67,6 +74,8 @@ try {
     };
     /* The desk's first answer (for response-time figures). */
     $firstResponse = $desk && !$roles['raiser'] ? ", FIRST_RESP_ON = NVL(FIRST_RESP_ON, SYSDATE)" : "";
+    /* Reopening by the manager: as the raiser's reopen (the resolution text stays for the record). */
+    $reopenSet = $managerReopen ? ", RESOLVED_ON = NULL, RESOLVED_BY = NULL, REOPEN_COUNT = REOPEN_COUNT + 1" : "";
 
     startQry();
     $logId = null;
@@ -97,7 +106,7 @@ try {
                 endQry();
                 hdFail("Please select who should work on it.", 'assignTo');
             }
-            if ($to === $assignee) {
+            if ($to === $assignee && !$managerReopen) {
                 endQry();
                 hdFail("The ticket is already assigned to " . hdName($to) . ".", 'assignTo');
             }
@@ -108,19 +117,35 @@ try {
                 hdFail("Please select the priority.", 'priority');
             }
             $newPriority = $priority !== '' && $priority !== (string)$t['PRIORITY'];
-            $update("STATUS = 'A', ASSIGNED_TO = :assign_to, ASSIGNED_BY = :me, ASSIGNED_ON = SYSDATE" . $firstResponse
-                . ($newPriority ? ", PRIORITY = :pri, DUE_ON = RAISED_ON + :hours / 24" : ""),
-                [':assign_to' => $to] + ($newPriority ? [':pri' => $priority, ':hours' => (string)HD_DUE_HOURS[$priority]] : []));
-            $text = "Assigned to " . hdName($to) . ($assignee !== '' ? " (was " . hdName($assignee) . ")" : "");
+            if ($managerReopen) {
+                // Reopened: the due time starts again from now, for the (new) priority.
+                $hours = HD_DUE_HOURS[$newPriority ? $priority : (string)$t['PRIORITY']] ?? HD_DUE_HOURS['M'];
+                $update("STATUS = 'A', ASSIGNED_TO = :assign_to, ASSIGNED_BY = :me, ASSIGNED_ON = SYSDATE" . $reopenSet
+                    . ", DUE_ON = SYSDATE + :hours / 24" . ($newPriority ? ", PRIORITY = :pri" : ""),
+                    [':assign_to' => $to, ':hours' => (string)$hours] + ($newPriority ? [':pri' => $priority] : []));
+            } else {
+                $update("STATUS = 'A', ASSIGNED_TO = :assign_to, ASSIGNED_BY = :me, ASSIGNED_ON = SYSDATE" . $firstResponse
+                    . ($newPriority ? ", PRIORITY = :pri, DUE_ON = RAISED_ON + :hours / 24" : ""),
+                    [':assign_to' => $to] + ($newPriority ? [':pri' => $priority, ':hours' => (string)HD_DUE_HOURS[$priority]] : []));
+            }
+            $text = ($managerReopen ? "Reopened and assigned to " : "Assigned to ") . hdName($to)
+                . ($assignee !== '' && $assignee !== $to ? " (was " . hdName($assignee) . ")" : "");
             if ($newPriority) {
                 $text .= ", priority changed from " . masterDataLabel(MASTER_HD_PRIORITY, $t['PRIORITY'])
                     . " to " . masterDataLabel(MASTER_HD_PRIORITY, $priority);
             }
             $logId = hdLog($id, 'ASSIGN', $status, 'A', $text . ($remarks !== '' ? ". " . $remarks : ""), false, $me);
-            $due = $newPriority ? singRec("SELECT TO_CHAR(DUE_ON, 'DD-Mon-YYYY HH24:MI') AS D FROM EPT_HD_TICKET WHERE ID = :id", [':id' => $id])['D'] ?? '' : $t['DUE_TXT'];
+            $due = $newPriority || $managerReopen ? singRec("SELECT TO_CHAR(DUE_ON, 'DD-Mon-YYYY HH24:MI') AS D FROM EPT_HD_TICKET WHERE ID = :id", [':id' => $id])['D'] ?? '' : $t['DUE_TXT'];
             $priText = masterDataLabel(MASTER_HD_PRIORITY, $newPriority ? $priority : $t['PRIORITY']);
             hdNotify([$to], $me, $t, 'Assigned', "Assigned to you by {$myName} ({$priText} priority). Due by " . ($due ?: '-') . ".", $remarks);
-            hdNotify([$raiser], $me, $t, 'Assigned', "Your ticket is assigned to " . hdName($to) . ".");
+            if ($managerReopen) {
+                hdNotify([$raiser], $me, $t, 'Reopened', "{$myName} reopened your ticket and assigned it to " . hdName($to) . ".", $remarks);
+                if ($assignee !== '' && $assignee !== $to) {
+                    hdNotify([$assignee], $me, $t, 'Reopened', "{$myName} reopened the ticket and assigned it to " . hdName($to) . ". No action is needed from you.", $remarks);
+                }
+            } else {
+                hdNotify([$raiser], $me, $t, 'Assigned', "Your ticket is assigned to " . hdName($to) . ".");
+            }
             $message = $text . ".";
             break;
 
@@ -185,8 +210,11 @@ try {
                 endQry();
                 hdFail("Please select the department to transfer it to.", 'deskId');
             }
-            $update("STATUS = 'N', DESK_ID = :desk, ASSIGNED_TO = NULL, ASSIGNED_BY = NULL, ASSIGNED_ON = NULL", [':desk' => $deskId]);
-            $logId = hdLog($id, 'TRANSFER', $status, 'N', "Transferred from " . $t['DESK_NAME'] . " to " . $desks[$deskId] . ". " . $remarks, false, $me);
+            $hours = HD_DUE_HOURS[(string)$t['PRIORITY']] ?? HD_DUE_HOURS['M'];
+            $update("STATUS = 'N', DESK_ID = :desk, ASSIGNED_TO = NULL, ASSIGNED_BY = NULL, ASSIGNED_ON = NULL"
+                . ($managerReopen ? $reopenSet . ", DUE_ON = SYSDATE + :hours / 24" : ""),
+                [':desk' => $deskId] + ($managerReopen ? [':hours' => (string)$hours] : []));
+            $logId = hdLog($id, 'TRANSFER', $status, 'N', ($managerReopen ? "Reopened and transferred from " : "Transferred from ") . $t['DESK_NAME'] . " to " . $desks[$deskId] . ". " . $remarks, false, $me);
             $newDesk = singRec("SELECT MANAGER_CODE FROM EPT_HD_DESK WHERE ID = :d", [':d' => $deskId]);
             $t2 = $t;
             hdNotify([trim((string)($newDesk['MANAGER_CODE'] ?? ''))], $me, $t2, 'Transferred',
