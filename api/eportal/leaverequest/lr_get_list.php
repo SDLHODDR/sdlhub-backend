@@ -48,22 +48,39 @@ try {
 
 
     /* ============================================================
-       LEAVE YEAR RANGE: current calendar year only
-       (e.g. 2026: from 01-Jan-2026, before 01-Jan-2027).
+       RANGE
+       year=YYYY: that whole year.
+       month=YYYY-MM (the month shown in the page's calendar): the leaves
+       of that month, also one that only starts or ends in it.
+       No month: the current calendar year, by From Date (as before).
     ============================================================ */
 
-    $currentYear = (int)date('Y');
+    $month = (string)($_GET['month'] ?? $data['month'] ?? '');
+    // year=YYYY: the whole calendar year (the page's "Whole year"), also a leave that only ends in it
+    $year = (string)($_GET['year'] ?? $data['year'] ?? '');
 
-    $fromYear = $currentYear;
+    if (preg_match('/^(19|20)\d{2}$/', $year)) {
+        $month = '';
+        $leaveFromDate = "01-01-" . $year;
+        $leaveToDate = "01-01-" . ((int)$year + 1);
+        $rangeSql = "LVE_DATE_FR < TO_DATE(:to_date, 'DD-MM-YYYY') AND NVL(LVE_DATE_TO, LVE_DATE_FR) >= TO_DATE(:from_date, 'DD-MM-YYYY')";
+    } elseif (preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $month, $mm)) {
+        $year = '';
+        $first = new DateTime("{$mm[1]}-{$mm[2]}-01");
+        $leaveFromDate = $first->format('d-m-Y');
+        $leaveToDate = (clone $first)->modify('+1 month')->format('d-m-Y');
+        // LVE_DATE_FR < month end and LVE_DATE_TO on or after the month start
+        $rangeSql = "LVE_DATE_FR < TO_DATE(:to_date, 'DD-MM-YYYY') AND NVL(LVE_DATE_TO, LVE_DATE_FR) >= TO_DATE(:from_date, 'DD-MM-YYYY')";
+    } else {
+        $month = '';
+        $year = '';
+        $currentYear = (int)date('Y');
+        $leaveFromDate = "01-01-" . $currentYear;
+        $leaveToDate = "01-01-" . ($currentYear + 1);
+        $rangeSql = "LVE_DATE_FR >= TO_DATE(:from_date, 'DD-MM-YYYY') AND LVE_DATE_FR < TO_DATE(:to_date, 'DD-MM-YYYY')";
+    }
 
-    $toYear = $currentYear + 1;
-
-
-    $leaveFromDate =
-        "01-01-" . $fromYear;
-
-    $leaveToDate =
-        "01-01-" . $toYear;
+    $rangeBinds = [':emp_code' => (string)$empCode, ':from_date' => $leaveFromDate, ':to_date' => $leaveToDate];
 
 
     /* ============================================================
@@ -79,20 +96,13 @@ try {
     $tourDetail_unapproved = multiRec("
         SELECT *
         FROM EPT_BCS_EMP_LEAVES_TEMP
-        WHERE EMP_CODE = '" . addslashes($empCode) . "'
+        WHERE EMP_CODE = :emp_code
           AND STATUS IN ('T', 'R')
-          AND LVE_DATE_FR >= TO_DATE(
-              '" . $leaveFromDate . "',
-              'DD-MM-YYYY'
-          )
-          AND LVE_DATE_FR < TO_DATE(
-              '" . $leaveToDate . "',
-              'DD-MM-YYYY'
-          )
+          AND {$rangeSql}
         ORDER BY
             LVE_DATE_FR DESC,
             ID DESC
-    ");
+    ", $rangeBinds);
 
 
     /* ============================================================
@@ -109,10 +119,9 @@ try {
         LEFT JOIN EPT_USER_TASKS_LOG L ON L.USER_TASKID = K.ID AND L.STATUS = 'C'
         WHERE T.EMP_CODE = :emp_code
           AND T.STATUS = 'R'
-          AND T.LVE_DATE_FR >= TO_DATE(:from_date, 'DD-MM-YYYY')
-          AND T.LVE_DATE_FR < TO_DATE(:to_date, 'DD-MM-YYYY')
+          AND T.ID IN (SELECT ID FROM EPT_BCS_EMP_LEAVES_TEMP WHERE EMP_CODE = :emp_code AND {$rangeSql})
         ORDER BY K.ID, L.ID
-    ", [':emp_code' => (string)$empCode, ':from_date' => $leaveFromDate, ':to_date' => $leaveToDate]) ?: [] as $row) {
+    ", $rangeBinds) ?: [] as $row) {
         if (trim((string)$row['REASON']) !== '') {
             $rejectReasons[(string)$row['TRAN_CODE']] = trim((string)$row['REASON']);
         }
@@ -227,6 +236,11 @@ try {
                 "type" =>
                     "unapproved",
 
+                // Number of days, for the month's totals on the page
+                "days" => $totalDays,
+
+                "bySystem" => false,
+
 
                 "cnt" =>
                     $cnt++
@@ -249,20 +263,13 @@ try {
     $tourDetail_approved = multiRec("
         SELECT *
         FROM EPT_BCS_EMP_LEAVES
-        WHERE EMP_CODE = '" . addslashes($empCode) . "'
+        WHERE EMP_CODE = :emp_code
           AND STATUS IN ('A', 'N')
-          AND LVE_DATE_FR >= TO_DATE(
-              '" . $leaveFromDate . "',
-              'DD-MM-YYYY'
-          )
-          AND LVE_DATE_FR < TO_DATE(
-              '" . $leaveToDate . "',
-              'DD-MM-YYYY'
-          )
+          AND {$rangeSql}
         ORDER BY
             LVE_DATE_FR DESC,
             ID DESC
-    ");
+    ", $rangeBinds);
 
 
     /* ============================================================
@@ -367,10 +374,99 @@ try {
                 "type" =>
                     "approved",
 
+                "days" => $totalDays,
+
+                // Added by HRMS itself (e.g. the month-end late-mark deduction), not applied for
+                "bySystem" => strtoupper(trim((string)($tour['EMP_CODE_APRV'] ?? ''))) === 'SYSTEM',
+
 
                 "cnt" =>
                     $cnt++
 
+            ];
+        }
+    }
+
+
+    /* ============================================================
+       ABSENT DAYS (month / year view only)
+       A past working day with no punch, no leave (approved, with the admin,
+       or applied and waiting), no approved tour and no approved
+       regularization: the same rules as the attendance page
+       (attendance/attendanceDay.php). Payroll counts such a day as LWP
+       when no CL, PL or SL is left. A half-day leave without a punch
+       leaves the other half absent.
+       Only for an employee with at least one punch in the period: someone
+       whose attendance is not recorded here would show every day absent.
+    ============================================================ */
+
+    if ($month !== '' || $year !== '') {
+
+        $absentDays = multiRec("
+            WITH D AS (
+                SELECT TO_DATE(:from_date, 'DD-MM-YYYY') + LEVEL - 1 AS DT
+                  FROM DUAL
+                CONNECT BY LEVEL <= TO_DATE(:to_date, 'DD-MM-YYYY') - TO_DATE(:from_date, 'DD-MM-YYYY')
+            )
+            SELECT TO_CHAR(D.DT, 'YYYY-MM-DD') AS DT,
+                   CASE WHEN EXISTS (SELECT 1 FROM EPT_BCS_EMP_LEAVES L
+                                      WHERE L.EMP_CODE = E.EMP_CODE AND L.STATUS IN ('A', 'N')
+                                        AND TRUNC(L.LVE_DATE_FR) = D.DT AND TRUNC(L.LVE_DATE_TO) = D.DT
+                                        AND L.NO_DAYS = 0.5)
+                        THEN 0.5 ELSE 1 END AS DAYS
+              FROM D
+              JOIN EPT_BCS_EMPLOYEE E ON E.EMP_CODE = :emp_code
+             WHERE D.DT < TRUNC(SYSDATE)
+               AND D.DT >= TRUNC(NVL(E.DATE_JOIN, D.DT))
+               AND (E.RELIEVE_DATE IS NULL OR D.DT <= TRUNC(E.RELIEVE_DATE))
+               AND TO_CHAR(D.DT, 'DY', 'NLS_DATE_LANGUAGE=ENGLISH') <> 'SUN'
+               AND EXISTS (SELECT 1 FROM EPT_BCS_ATTD_REG P
+                            WHERE P.EMP_CODE = E.EMP_CODE AND P.IN_TIME IS NOT NULL
+                              AND P.ATTD_DATE >= TO_DATE(:from_date, 'DD-MM-YYYY')
+                              AND P.ATTD_DATE < TO_DATE(:to_date, 'DD-MM-YYYY'))
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_HOLIDAYS H
+                                WHERE H.HOL_GRP = E.HOL_TBLNO AND H.HOL_DATE = D.DT AND H.STATUS = 'A'
+                                  AND NVL(TRIM(H.HOL_TYPE), 'H') <> 'O')
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_ATTD_REG R
+                                WHERE R.EMP_CODE = E.EMP_CODE AND R.ATTD_DATE >= D.DT AND R.ATTD_DATE < D.DT + 1
+                                  AND R.IN_TIME IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_EMP_LEAVES L
+                                WHERE L.EMP_CODE = E.EMP_CODE AND L.STATUS IN ('A', 'N')
+                                  AND D.DT BETWEEN TRUNC(L.LVE_DATE_FR) AND TRUNC(L.LVE_DATE_TO)
+                                  AND NOT (TRUNC(L.LVE_DATE_FR) = TRUNC(L.LVE_DATE_TO) AND L.NO_DAYS = 0.5))
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_EMP_LEAVES_TEMP T
+                                WHERE T.EMP_CODE = E.EMP_CODE AND T.STATUS = 'T'
+                                  AND D.DT BETWEEN TRUNC(T.LVE_DATE_FR) AND TRUNC(T.LVE_DATE_TO))
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_ATTD_REGULARIZE_TOUR TR
+                                WHERE TR.EMP_CODE = E.EMP_CODE AND TR.STATUS = 'A'
+                                  AND D.DT BETWEEN TRUNC(TR.FROM_DATE) AND TRUNC(TR.TO_DATE))
+               AND NOT EXISTS (SELECT 1 FROM EPT_BCS_ATTD_REGULARIZE G
+                                WHERE G.EMP_CODE = E.EMP_CODE AND G.STATUS = 'A' AND TRUNC(G.ATTD_DATE) = D.DT)
+        ", $rangeBinds) ?: [];
+
+        foreach ($absentDays as $abs) {
+
+            $days = (float)$abs['DAYS'];
+
+            $dateText = date('d-M-Y', strtotime($abs['DT']));
+
+            $result[] = [
+                "ID" => "AB-" . $abs['DT'],
+                "LVE_CODE" => "Absent",
+                "NO_DAYS" => $days == 0.5 ? 'Half Day' : $currency_object->get_number_to_text($days),
+                "LVE_DATE_FR" => $dateText,
+                "LVE_DATE_TO" => $dateText,
+                "REMARKS" => $days == 0.5
+                    ? "Half-day leave, no attendance for the other half. Counted as LWP if no CL, PL or SL is left."
+                    : "No attendance and no leave. Counted as LWP if no CL, PL or SL is left.",
+                "status" => "AB",
+                "STATUS" => "Absent",
+                "statusColor" => "danger",
+                "authremarks" => "",
+                "type" => "absent",
+                "days" => $days,
+                "bySystem" => false,
+                "cnt" => $cnt++
             ];
         }
     }
@@ -461,7 +557,11 @@ try {
                     $result,
 
                 "total" =>
-                    $totalRecords
+                    $totalRecords,
+
+                "month" => $month,
+
+                "year" => $year
             ]
         );
 
@@ -476,7 +576,11 @@ try {
             [
                 "data" => [],
 
-                "total" => 0
+                "total" => 0,
+
+                "month" => $month,
+
+                "year" => $year
             ]
         );
     }
