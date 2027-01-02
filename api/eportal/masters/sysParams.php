@@ -21,19 +21,19 @@ const SYS_PARAM_VALUE_MAX = 500;   // EPT_SYS_PARAM.SYS_VAL VARCHAR2(500)
  */
 const SYS_PARAM_TYPES = [
     'OD_BACK_DAYS' => ['days', 'Outdoor Duty: days back',
-        'Any date of the current month can be applied; once the month has ended, the last N days too. 0 = the current month only.'],
+        'Any date of the current month can always be applied. This sets how many days back are also allowed, which matters early in a month.'],
     'OD_EXTRA_DATES' => ['ranges', 'Outdoor Duty: extra dates',
-        'More dates allowed on top of the rule, e.g. 2026-12-01,2026-12-10 (from,to). Several ranges separated by ;. One day: 2026-12-05. Empty = none.'],
+        'Past dates opened as an exception, on top of the normal rule, for all employees. Clear it again once they have applied.'],
     'LEAVE_BACK_DAYS' => ['days', 'Leave: days back',
-        'Any date of the current month can be applied; once the month has ended, the last N days too. 0 = the current month only.'],
+        'Any date of the current month can always be applied. This sets how many days back are also allowed, which matters early in a month.'],
     'LEAVE_EXTRA_DATES' => ['ranges', 'Leave: extra dates',
-        'More dates allowed on top of the rule, e.g. 2026-12-01,2026-12-10 (from,to). Several ranges separated by ;. One day: 2026-12-05. Empty = none.'],
+        'Past dates opened as an exception, on top of the normal rule, for all employees. Clear it again once they have applied.'],
     'IT_RETURN_EDIT_DATES' => ['range', 'IT Return: edit dates',
-        'The dates employees can fill in the IT Return, as from,to: e.g. 2026-07-01,2026-08-30.'],
+        'The dates between which employees can fill in the IT Return.'],
     'FAMILY_UPDATE_RANGE' => ['range', 'Profile: family details update dates',
-        'The dates employees can update their family details, as from,to: e.g. 2026-07-01,2026-11-30.'],
+        'The dates between which employees can update their family details.'],
     'ITR_EMAIL' => ['emails', 'IT Return: e-mail address',
-        'E-mail address for IT Return mails. Several addresses separated by commas.'],
+        'The address IT Return mails are sent to.'],
 ];
 
 function sysParamIsDate(string $text): bool

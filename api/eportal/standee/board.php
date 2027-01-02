@@ -32,7 +32,11 @@ try {
          ORDER BY C.START_TIME, C.END_TIME");
 
     $birthdays = multiRec("
-        SELECT INITCAP(TRIM(EMP_FNAME) || ' ' || TRIM(EMP_LNAME)) AS NAME
+        SELECT CASE TO_CHAR(NAME_PREFIX)
+                    WHEN '1' THEN 'Mr. ' WHEN '2' THEN 'Miss ' WHEN '3' THEN 'Mrs. '
+                    WHEN '4' THEN 'Dr. ' WHEN '5' THEN 'Vd. '
+                    ELSE CASE TO_CHAR(SEX) WHEN '1' THEN 'Mr. ' WHEN '2' THEN 'Ms. ' END
+               END || INITCAP(TRIM(EMP_FNAME) || ' ' || TRIM(EMP_LNAME)) AS NAME
           FROM EPT_BCS_EMPLOYEE
          WHERE TO_CHAR(BIRTH_DATE, 'MMDD') = TO_CHAR(SYSDATE, 'MMDD')
            AND STATUS = 'A'
