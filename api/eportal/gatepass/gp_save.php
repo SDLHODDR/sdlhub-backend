@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../config/path.php';
 
 require_once "gp_head.php";
+require_once __DIR__ . "/../common/dateWindow.php";   // the dates Outdoor Duty may be applied for
 
 /*
  * Outdoor Duty (gate pass): save a new request (optionally sending it for authorization),
@@ -139,6 +140,12 @@ if ($isSave) {
 
     if ($gpEmpCode === '' || $gpDate === '' || !masterDataIsActiveCode(MASTER_OUTDOOR_DUTY_TYPE, $newType)) {
         apiResponse(false, "Please fill in the employee, date and out type.", null, 400);
+    }
+
+    // Only the dates set in EPT_SYS_PARAM (OD_BACK_DAYS, OD_EXTRA_DATES: common/dateWindow.php).
+    $odWindow = eptDateWindow('OD');
+    if (!eptDateInWindow($odWindow, $gpDate)) {
+        apiResponse(false, eptDateWindowMessage($odWindow), null, 200);
     }
 
     // Existing requests for the same date. Cancelled (X) ones no longer block the date;

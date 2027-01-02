@@ -2,6 +2,7 @@
 
 require_once "lr_head.php";
 require_once "lr_rules.php";
+require_once __DIR__ . "/../common/dateWindow.php";   // the dates leave may be applied for
 
 if (!isset($data['saveLrData']) || $data['saveLrData'] !== true) {
     apiResponse(false, "Invalid request.", null, 400);
@@ -69,6 +70,20 @@ try {
         apiResponse(
             false,
             "To Date is required.",
+            null,
+            200
+        );
+        exit;
+    }
+
+    // Only the dates set in EPT_SYS_PARAM (LEAVE_BACK_DAYS, LEAVE_EXTRA_DATES: common/dateWindow.php).
+    $leaveWindow = eptDateWindow('LEAVE');
+    if (!eptDateInWindow($leaveWindow, $fromDate) || !eptDateInWindow($leaveWindow, $toDate)) {
+        endQry();
+
+        apiResponse(
+            false,
+            eptDateWindowMessage($leaveWindow),
             null,
             200
         );
