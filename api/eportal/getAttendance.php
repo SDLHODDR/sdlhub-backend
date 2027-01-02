@@ -163,7 +163,8 @@ for ($i = 1; $i <= $daysInMonth; $i++) {
             elseif ($dateYmd < $todayYmd) $summary['absent'] += $otherHalf;
             break;
         case 'W': $summary['weekoff']++; break;
-        case 'P': $summary['present']++; break;
+        case 'P':
+        case 'T': $summary['present']++; break;   // an approved tour day is a worked day
         case 'A': $summary['absent']++; break;
     }
     unset($row['isLate']);

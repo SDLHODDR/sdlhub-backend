@@ -61,7 +61,7 @@ function attdDutyHours($dateYmd, array $shift, array $leave, $isHalfDay, $inTime
 
 /**
  * $dateYmd "YYYY-MM-DD", $todayYmd "YYYY-MM-DD" (later days are "Upcoming", not absent).
- * Returns the row; $row['status'] is P / A / L / W / H / U / I (today, in progress) and $row['isLate'] tells
+ * Returns the row; $row['status'] is P / A / L / W / H / U / I (today, in progress) / T (approved tour, worked) and $row['isLate'] tells
  * whether the day counts as a late day. $row['leaveDays'] is the part of the day on leave: 1, 0.5 (half day) or 0.
  */
 function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
@@ -116,6 +116,16 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
     ", [':emp_code' => $empCode, ':attd_date' => $dateDb]);
 
     $tourReg = attdNormalizeKeys($tourReg ?: []);
+
+    /* ===== Regularization (approved), e.g. a missed punch ===== */
+    $regl = attdNormalizeKeys(singRec("
+        SELECT id, TRIM(reg_type) AS reg_type
+        FROM EPT_BCS_ATTD_REGULARIZE
+        WHERE emp_code=:emp_code
+        AND TRUNC(attd_date) = TO_DATE(:attd_date,'DD-MON-YYYY')
+        AND status='A'
+        AND ROWNUM = 1
+    ", [':emp_code' => $empCode, ':attd_date' => $dateDb]) ?: []);
 
     /* ===== Work Hr (always reliable from IN/OUT) ===== */
     $workHr = '00:00';
@@ -210,6 +220,17 @@ function attdDayRow($empCode, $dateYmd, array $shift, $todayYmd) {
         // the day is still going on, not "Absent" (not counted in the summary).
         $status = 'I';
         $desc = 'In progress';
+    }
+
+    // A day on an approved tour is a tour day, T, worked - weekly offs and holidays too, as the EPP attendance
+    // page (not a leave day). An approved regularization makes a working day without punches present.
+    $onDuty = in_array($status, ['A', 'I', 'P'], true);
+    if (($onDuty || $status === 'W' || $status === 'H') && ((!empty($tourReg['ID']) && ($tourReg['STATUS'] ?? '') == 'A') || ($regl['REG_TYPE'] ?? '') === 'T')) {
+        $status = 'T';
+        $desc = 'Tour Regularized';
+    } elseif ($onDuty && $status !== 'P' && !empty($regl['ID'])) {
+        $status = 'P';
+        $desc = 'Regularized';
     }
 
     $leaveDays = $status === 'L' ? ($isHalfDay ? 0.5 : 1) : 0;

@@ -187,7 +187,7 @@ foreach ($dates as $displayDate) {
     $dateMap[$displayDate]['early']       = $day['early'];
     $dateMap[$displayDate]['tour']        = $day['tour'];          // T approved / R requested
     $dateMap[$displayDate]['extra']       = $day['extra'];
-    $dateMap[$displayDate]['status']      = $day['status'];        // P A L W H U
+    $dateMap[$displayDate]['status']      = $day['status'];        // P A L W H U I T
     $dateMap[$displayDate]['description'] = $day['description'];
     $dateMap[$displayDate]['leaveDays']   = $day['leaveDays'];     // 0.5 = half-day leave
     // Hours as on Daily Attendance Info: Out - In ("HH:MM"); register value only if no punches.
