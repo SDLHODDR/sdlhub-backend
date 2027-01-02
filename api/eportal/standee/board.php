@@ -2,7 +2,7 @@
 /*
  * GET -> what the reception board shows now (same rules as the old standee.php):
  *   conferences: today's approved room bookings that have not ended yet
- *   birthdays:   today's birthdays at the head offices, until 1 pm
+ *   birthdays:   today's birthdays at the head offices, from 9 am to 5 pm
  *   visitors:    Visitor Master, while the visit is on
  *   images:      Standee Image Master, on their days
  */
@@ -16,7 +16,6 @@ try {
         SELECT TO_CHAR(C.START_TIME, 'HH24:MI') AS FROM_TIME,
                TO_CHAR(C.END_TIME, 'HH24:MI') AS TO_TIME,
                R.ROOM_LABEL AS ROOM,
-               R.ROOM_FACILITY AS FACILITY,
                CASE WHEN D.DIVSN_DESC IS NULL OR D.DIVSN_DESC IN ('SDLHO', 'SHLHO')
                     THEN HD.DEPT_DESC ELSE D.DIVSN_DESC END AS MEETING_OF,
                CASE WHEN D.DIVSN_DESC IS NULL OR D.DIVSN_DESC IN ('SDLHO', 'SHLHO')
@@ -41,7 +40,8 @@ try {
          WHERE TO_CHAR(BIRTH_DATE, 'MMDD') = TO_CHAR(SYSDATE, 'MMDD')
            AND STATUS = 'A'
            AND PAY_SITE IN ('SDLHO', 'SHLHO')
-           AND SYSDATE < TRUNC(SYSDATE) + 13 / 24
+           AND SYSDATE >= TRUNC(SYSDATE) + 9 / 24
+           AND SYSDATE < TRUNC(SYSDATE) + 17 / 24
            AND EXISTS (SELECT 1 FROM EPT_BCS_SYS_PARAMS P
                         WHERE P.KEY = 'BDAY_GRP'
                           AND INSTR(',' || REPLACE(P.VALUE, ' ') || ',', ',' || TRIM(PROC_GROUP) || ',') > 0)
