@@ -47,10 +47,23 @@ if($data['getLrdata']==true)
     try {
 
         $idd = $data['id'] ?? "";
-        if($data['start_date']=='')
-        {
-        $data['start_date'] = date('Y-m-01');
+
+        // The balance is the one of the leave's own date, not of today: a leave for 30-Dec applied
+        // in January uses the old year's balance (as lr_save.php checks it). Order: the request
+        // being opened, the date clicked in the calendar (modal_date), start_date, this month.
+        $balDate = '';
+        if ((string)$idd !== '') {
+            $reqFrom = singRec("SELECT TO_CHAR(LVE_DATE_FR, 'YYYY-MM-DD') D FROM EPT_BCS_EMP_LEAVES_TEMP WHERE ID = :id AND EMP_CODE = :emp_code",
+                [':id' => (string)$idd, ':emp_code' => (string)$empCode]);
+            $balDate = (string)($reqFrom['D'] ?? '');
         }
+        if ($balDate === '' && preg_match('/^\d{4}-\d{2}-\d{2}/', (string)($data['modal_date'] ?? ''), $m)) {
+            $balDate = $m[0];
+        }
+        if ($balDate === '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($data['start_date'] ?? ''))) {
+            $balDate = (string)$data['start_date'];
+        }
+        $data['start_date'] = $balDate !== '' ? $balDate : date('Y-m-01');
 
         $empBind = [':emp_code' => (string)$empCode];
         $empDateBind = $empBind + [':start_date' => (string)$data['start_date']];
