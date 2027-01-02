@@ -13,6 +13,9 @@
  *    today. Active periods of a kind do not overlap (checked on save); without one, the built-in
  *    default below is used.
  *  - {first_name}, {name}, {years} ("5 years") and {nth} ("5th") become the employee's own.
+ *  - Belated: an occasion not thanked on its day (the employee was absent / did not log in) is
+ *    shown as a belated greeting (BDG_BELATED) on the next working day only: the days in between
+ *    may only be holidays / weekly offs (bdgOnlyOffDaysBetween).
  *
  * Needs the sql helpers (functions.php) and $sql___func___con already set up.
  */
@@ -37,6 +40,28 @@ const BDG_DEFAULTS = [
         'ID'        => null,
         'TITLE'     => 'Happy {nth} Work Anniversary, {first_name}!',
         'MESSAGE'   => '<p>Congratulations on completing {years} with us!</p>'
+                     . '<p>Thank you for your dedication and hard work. We look forward to many more years together.</p>',
+        'SIGNED_BY' => 'Team SDL',
+    ],
+];
+
+/*
+ * Belated greetings: on the next working day after the occasion. BDG_BELATED_DAYS only limits how far back
+ * is looked (the longest run of holidays / weekly offs); the working-day check is bdgOnlyOffDaysBetween().
+ */
+const BDG_BELATED_DAYS = 10;
+const BDG_BELATED = [
+    BDG_BIRTHDAY => [
+        'ID'        => null,
+        'TITLE'     => 'Belated Happy Birthday, {first_name}!',
+        'MESSAGE'   => '<p>We missed you on your birthday! Belated wishes for a wonderful year full of happiness, good health and success.</p>'
+                     . '<p>Thank you for everything you do.</p>',
+        'SIGNED_BY' => 'Team SDL',
+    ],
+    BDG_ANNIVERSARY => [
+        'ID'        => null,
+        'TITLE'     => 'Belated Happy {nth} Work Anniversary, {first_name}!',
+        'MESSAGE'   => '<p>We missed you on your work anniversary! Belated congratulations on completing {years} with us.</p>'
                      . '<p>Thank you for your dedication and hard work. We look forward to many more years together.</p>',
         'SIGNED_BY' => 'Team SDL',
     ],
@@ -71,6 +96,47 @@ function bdgIsTodaySql(string $type, string $e = 'E'): string
     $sql = "$d IS NOT NULL AND " . lastBirthdaySql($d) . " = TRUNC(SYSDATE)";
     // A work anniversary from the first year on (not the joining day itself)
     return $type === BDG_ANNIVERSARY ? "$sql AND TRUNC($d) < TRUNC(SYSDATE)" : $sql;
+}
+
+/* The latest occasion of the kind on or before today (DATE), for the employee alias $e. */
+function bdgLastOccasionSql(string $type, string $e = 'E'): string
+{
+    return lastBirthdaySql(bdgOccasionDateSql($type, $e));
+}
+
+/* SQL condition: the occasion was 1 to BDG_BELATED_DAYS days ago (a belated greeting is due if not thanked). */
+function bdgIsBelatedSql(string $type, string $e = 'E'): string
+{
+    $d = bdgOccasionDateSql($type, $e);
+    $last = lastBirthdaySql($d);
+    $sql = "$d IS NOT NULL AND $last BETWEEN TRUNC(SYSDATE) - " . BDG_BELATED_DAYS . " AND TRUNC(SYSDATE) - 1";
+    return $type === BDG_ANNIVERSARY ? "$sql AND TRUNC($d) < $last" : $sql;
+}
+
+/*
+ * True when every day after $fromYmd and before $toYmd (both YYYY-MM-DD, not included) is a Sunday or the
+ * employee's holiday / weekly off (EPT_BCS_HOLIDAYS of their holiday group, optional holidays not counted,
+ * as the attendance page). Then $toYmd is the first working day after $fromYmd, or earlier.
+ */
+function bdgOnlyOffDaysBetween(string $empCode, string $fromYmd, string $toYmd): bool
+{
+    $off = [];
+    foreach (multiRec("
+        SELECT TO_CHAR(HOL.HOL_DATE, 'YYYY-MM-DD') AS DT
+          FROM EPT_BCS_HOLIDAYS HOL
+          JOIN EPT_BCS_EMPLOYEE EMP ON HOL.HOL_GRP = EMP.HOL_TBLNO
+         WHERE EMP.EMP_CODE = :p_emp
+           AND HOL.STATUS = 'A'
+           AND NVL(TRIM(HOL.HOL_TYPE), 'H') <> 'O'
+           AND HOL.HOL_DATE > TO_DATE(:p_fr, 'YYYY-MM-DD')
+           AND HOL.HOL_DATE < TO_DATE(:p_to, 'YYYY-MM-DD')",
+        [':p_emp' => $empCode, ':p_fr' => $fromYmd, ':p_to' => $toYmd]) ?: [] as $r) {
+        $off[$r['DT']] = true;
+    }
+    for ($d = strtotime($fromYmd . ' +1 day'); $d < strtotime($toYmd); $d = strtotime('+1 day', $d)) {
+        if (date('D', $d) !== 'Sun' && empty($off[date('Y-m-d', $d)])) return false;   // a working day went by
+    }
+    return true;
 }
 
 /* Kept for existing callers: birthday today. */

@@ -8,7 +8,7 @@
  * In one transaction, for each chosen employee (locked), for each leave without a balance for
  * the year yet: the figures are worked out again here (see newYearLeavesCommon.php) and a
  * balance row 01-Jan .. 31-Dec is added when the available days are above 0 (as before). When days are
- * encashed, the encashment (basic MBAS / 30 x days, rounded) is added to the employee's
+ * encashed, the encashment (basic MBAS of the end of last month / 30 x days, rounded) is added to the employee's
  * month A/D as ITDR for the current month, as before.
  * Changed from the old page: the figures are checked here too (encash day up to the max
  * encashable), and an employee who already has an ITDR entry for the month stops the process
@@ -21,13 +21,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     apiResponse(false, "Invalid request method.", null, 405);
 }
 eppAttAccess($empCode, 'newyear');
-[$site, $group, $year] = eppNyFilters($empCode, $data);
+[$site, $group, $year, $dept] = eppNyFilters($empCode, $data);
 
 $chosen = array_values(array_unique(array_map(fn($x) => trim((string)$x), (array)($data['emps'] ?? []))));
 if (!$chosen) {
     apiResponse(false, "Please select at least one employee.", null, 400, ['emps' => "Please select at least one employee."]);
 }
-$page = eppNyData($site, $group, $year);
+$page = eppNyData($site, $group, $year, $dept);
 $byEmp = [];
 foreach ($page['employees'] as $e) {
     $byEmp[$e['code']] = $e;
@@ -144,7 +144,8 @@ try {
             }
             $basic = multiRec(
                 "SELECT AMOUNT FROM BCS_EMPLOYEE_AD
-                  WHERE EMP_CODE = :p_emp AND AD_CODE = 'MBAS' AND TRUNC(SYSDATE) BETWEEN EFF_DATE AND EXP_DATE AND ROWNUM = 1",
+                  WHERE EMP_CODE = :p_emp AND AD_CODE = 'MBAS'
+                    AND TRUNC(LAST_DAY(ADD_MONTHS(SYSDATE, -1))) BETWEEN EFF_DATE AND EXP_DATE AND ROWNUM = 1",
                 [':p_emp' => $emp]
             );
             $amt = (string)round(eppNyNum($basic[0]['AMOUNT'] ?? 0) / 30 * $encDays);

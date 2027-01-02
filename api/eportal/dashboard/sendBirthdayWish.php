@@ -59,6 +59,11 @@ try {
     if (mb_strlen($message, "UTF-8") > WISH_MAX_CHARS) {
         apiResponse(false, "Wish can be up to " . WISH_MAX_CHARS . " characters.", null, 400);
     }
+    // Live's character set (Windows-1252) saves emojis as "¿": keep them as codes (birthdayWishes.php decodes).
+    $message = dbNotificationText($message, 100000);
+    if (mb_strlen($message, "UTF-8") > WISH_MAX_CHARS) {
+        apiResponse(false, "The wish is too long with its emojis. Please shorten it.", null, 400);
+    }
 
     /*
      * The colleague must be active and have a birthday today or within the next few days.

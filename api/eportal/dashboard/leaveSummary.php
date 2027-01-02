@@ -1,4 +1,10 @@
 <?php
+/*
+ * Dashboard > Leave tab.
+ *   GET                -> [{ type, consumed, balance }]  the latest balance period (LWP: this year's days, balance null)
+ *   GET ?year=2026     -> the same for that year's balance period (LWP: that year's days)
+ *   GET ?years=1       -> { years: [this year, last year], current: the year of the latest balance period }
+ */
 
 require_once __DIR__ . "/../../config/session.php";
 require_once __DIR__ . "/../../cors.php";
@@ -63,6 +69,26 @@ try {
 
     session_write_close();
 
+    /* The year filter: this year and last year; current = the year of the latest balance period (the default data) */
+    if (!empty($_GET["years"])) {
+        $latest = singRec("
+            SELECT EXTRACT(YEAR FROM MAX(EFF_DATE)) AS YR
+            FROM EPT_BCS_LEAVE_BALANCE
+            WHERE EMP_CODE = :emp_code AND LVE_CODE <> 'LWP'
+        ", [':emp_code' => (string)$empCode]);
+        $thisYear = (int)date("Y");
+        apiResponse(true, "Years fetched.", [
+            "years"   => [$thisYear, $thisYear - 1],
+            "current" => !empty($latest["YR"]) ? (int)$latest["YR"] : $thisYear,
+        ]);
+    }
+
+    // A chosen year (else the latest balance period)
+    $year = trim((string)($_GET["year"] ?? ""));
+    if ($year !== "" && !preg_match('/^\d{4}$/', $year)) {
+        apiResponse(false, "Invalid year.", null, 400);
+    }
+
     /*
     |--------------------------------------------------------------------------
     | LEAVE SUMMARY
@@ -80,12 +106,13 @@ try {
         AND (
             SELECT MAX(UPTO_DATE)
             FROM EPT_BCS_LEAVE_BALANCE
-            WHERE EMP_CODE = :emp_code
+            WHERE EMP_CODE = :emp_code" . ($year !== "" ? " AND EXTRACT(YEAR FROM EFF_DATE) = :p_year" : "") . "
         ) BETWEEN LB.EFF_DATE AND (LB.UPTO_DATE + 1)
+        " . ($year !== "" ? "AND EXTRACT(YEAR FROM LB.EFF_DATE) = :p_year" : "") . "
         ORDER BY LVE_CODE
     ";
 
-    $rows = multiRec($sql, [':emp_code' => (string)$empCode]);
+    $rows = multiRec($sql, [':emp_code' => (string)$empCode] + ($year !== "" ? [':p_year' => (int)$year] : [])) ?: [];
 
     /*
     |--------------------------------------------------------------------------
@@ -112,9 +139,9 @@ try {
         WHERE EMP_CODE = :emp_code
         AND LVE_CODE = 'LWP'
         AND STATUS = 'A'
-        AND LVE_DATE_FR >= TRUNC(SYSDATE, 'YYYY')
-        AND LVE_DATE_FR < ADD_MONTHS(TRUNC(SYSDATE, 'YYYY'), 12)
-    ", [':emp_code' => (string)$empCode]);
+        AND LVE_DATE_FR >= " . ($year !== "" ? "TO_DATE(:p_year || '0101', 'YYYYMMDD')" : "TRUNC(SYSDATE, 'YYYY')") . "
+        AND LVE_DATE_FR < ADD_MONTHS(" . ($year !== "" ? "TO_DATE(:p_year || '0101', 'YYYYMMDD')" : "TRUNC(SYSDATE, 'YYYY')") . ", 12)
+    ", [':emp_code' => (string)$empCode] + ($year !== "" ? [':p_year' => $year] : []));
 
     if ((float)($lwp["DAYS"] ?? 0) > 0) {
         $result[] = [

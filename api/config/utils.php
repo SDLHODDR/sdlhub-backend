@@ -400,4 +400,13 @@ function dbNotificationText($text, int $maxBytes = 4000): string
     return $text;
 }
 
+/**
+ * The other way: HTML number codes written by dbNotificationText() (e.g. &#128522;) back to the
+ * characters, for text read straight from the database (not through multiRec, which escapes "&").
+ */
+function dbTextDecode($text): string
+{
+    return preg_replace_callback('/&#(\d{2,7});/', fn($m) => mb_chr((int)$m[1], 'UTF-8') ?: $m[0], (string)$text);
+}
+
 ?>

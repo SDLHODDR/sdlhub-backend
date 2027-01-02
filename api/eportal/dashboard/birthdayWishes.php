@@ -104,11 +104,11 @@ try {
             "id"            => $row["ID"],
             "from_code"     => $row["CREATED_BY"],
             "from_name"     => $row["FROM_NAME"] ?: $row["CREATED_BY"],
-            "message"       => $row["MESSAGE"] ?? "",
+            "message"       => dbTextDecode($row["MESSAGE"] ?? ""),   // emojis saved as codes
             "sent_on"       => $row["SENT_ON"],
             "read"          => (int)($row["IS_READ"] ?? 0) === 1,
             "liked"         => (int)($row["IS_LIKED"] ?? 0) === 1,
-            "reply"         => $row["REPLY_MSG"] ?? "",
+            "reply"         => dbTextDecode($row["REPLY_MSG"] ?? ""),
             "reply_on"      => $row["REPLY_ON"] ?? "",
             "profile_image" => profileImageUrl($row["CREATED_BY"]),
         ];

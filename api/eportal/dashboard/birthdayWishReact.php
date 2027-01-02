@@ -112,7 +112,7 @@ try {
     $me = bwPlain(getEmpInfoByCode($empCode));
     $wishText = bwPlain($wish["MESSAGE"] ?? "");
     $liked = ($wish["LIKED"] ?? "") === "Y";
-    $replyText = (string)($wish["REPLY_MSG"] ?? "");
+    $replyText = dbTextDecode($wish["REPLY_MSG"] ?? "");   // emojis saved as codes
     $notify = null; // [type, text] for the colleague
 
     if ($action === "like" || $action === "unlike") {
@@ -129,8 +129,14 @@ try {
             oci_rollback($sql___func___con);
             apiResponse(false, "You have already thanked this colleague.", null, 409);
         }
+        // Live's character set (Windows-1252) saves emojis as "¿": keep them as codes (birthdayWishes.php decodes).
+        $stored = dbNotificationText($reply, 100000);
+        if (mb_strlen($stored, "UTF-8") > WISH_REPLY_MAX_CHARS) {
+            oci_rollback($sql___func___con);
+            apiResponse(false, "The reply is too long with its emojis. Please shorten it.", ["field" => "message"], 422);
+        }
         bwExec("UPDATE EPT_USER_MESSAGES SET REPLY_MSG = :reply, REPLY_ON = SYSDATE WHERE ID = :id",
-            [":reply" => $reply, ":id" => $wishId]);
+            [":reply" => $stored, ":id" => $wishId]);
         $replyText = $reply;
         $notify = ["BW_THANKS", "Birthday thanks: {$me} replied to your birthday wish: " . bwPlain($reply) . " | Your wish: {$wishText}"];
     }

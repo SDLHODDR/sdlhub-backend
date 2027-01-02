@@ -37,6 +37,21 @@ function eppNyGroups(string $site): array
     ));
 }
 
+/** Departments of the site's active employees in the payroll group: [{value, label}]. */
+function eppNyDepts(string $site, string $group): array
+{
+    if ($site === '' || $group === '') {
+        return [];
+    }
+    return eppItemOpts(multiRec(
+        "SELECT D.DEPT_CODE AS V, D.DEPT_DESC AS D FROM HRMSLIVE.HR_DEPARTMENT D
+          WHERE D.DEPT_CODE IN (SELECT E.DEPT_CODE FROM BCS_EMPLOYEE E
+                                 WHERE E.PAY_SITE = :p_site AND E.PROC_GROUP = :p_grp AND E.STATUS = 'A')
+          ORDER BY 1",
+        [':p_site' => $site, ':p_grp' => $group]
+    ));
+}
+
 /** Number from text: '' / null -> 0. */
 function eppNyNum($v): float
 {
@@ -76,7 +91,7 @@ function eppNyCalc(array $lv, float $prev, float $new, float $enc): array
  * Changed from the old page: it took any balance of the year (e.g. an April - March PLC
  * balance) as done for all leaves, though its Process went leave by leave.
  */
-function eppNyData(string $site, string $group, int $year): array
+function eppNyData(string $site, string $group, int $year, string $dept = ''): array
 {
     $start = sprintf('%04d-01-01', $year);
     $end = sprintf('%04d-12-31', $year);
@@ -102,12 +117,14 @@ function eppNyData(string $site, string $group, int $year): array
         ];
     }
 
-    $grp = [':p_site' => $site, ':p_grp' => $group];
+    // Department: optional ('' = all of the group)
+    $grp = [':p_site' => $site, ':p_grp' => $group] + ($dept !== '' ? [':p_dept' => $dept] : []);
+    $deptSql = $dept !== '' ? " AND DEPT_CODE = :p_dept" : "";
     $emps = multiRec(
         "SELECT E.EMP_CODE, TRIM(REGEXP_REPLACE(E.EMP_FNAME || ' ' || E.EMP_MNAME || ' ' || E.EMP_LNAME, ' +', ' ')) AS NM,
                 E.DEPT_CODE, TO_CHAR(E.DATE_JOIN, 'YYYY-MM-DD') AS DOJ
            FROM BCS_EMPLOYEE E
-          WHERE E.STATUS = 'A' AND E.PAY_SITE = :p_site AND E.PROC_GROUP = :p_grp
+          WHERE E.STATUS = 'A' AND E.PAY_SITE = :p_site AND E.PROC_GROUP = :p_grp{$deptSql}
           ORDER BY E.DEPT_CODE, E.EMP_CODE",
         $grp
     ) ?: [];
@@ -115,7 +132,7 @@ function eppNyData(string $site, string $group, int $year): array
         return ['leaves' => array_values($leaves), 'employees' => []];
     }
 
-    $sub = "SELECT EMP_CODE FROM BCS_EMPLOYEE WHERE STATUS = 'A' AND PAY_SITE = :p_site AND PROC_GROUP = :p_grp";
+    $sub = "SELECT EMP_CODE FROM BCS_EMPLOYEE WHERE STATUS = 'A' AND PAY_SITE = :p_site AND PROC_GROUP = :p_grp{$deptSql}";
     $prev = [];
     foreach (multiRec(
         "SELECT EMP_CODE, LVE_CODE, BAL_DAYS FROM BCS_LEAVE_BALANCE
@@ -141,6 +158,18 @@ function eppNyData(string $site, string $group, int $year): array
         $grp + [':p_fr' => $prevStart, ':p_to' => $prevEnd]
     ) ?: [] as $r) {
         $attd[trim((string)$r['EMP_CODE'])] = $r['TOT'];
+    }
+
+    // Monthly basic (MBAS) at the end of last month, as the old page (and the encashment on Process)
+    $basic = [];
+    foreach (multiRec(
+        "SELECT EMP_CODE, MAX(AMOUNT) AS AMT FROM BCS_EMPLOYEE_AD
+          WHERE EMP_CODE IN ({$sub}) AND AD_CODE = 'MBAS'
+            AND TRUNC(LAST_DAY(ADD_MONTHS(SYSDATE, -1))) BETWEEN EFF_DATE AND EXP_DATE
+          GROUP BY EMP_CODE",
+        $grp
+    ) ?: [] as $r) {
+        $basic[trim((string)$r['EMP_CODE'])] = $r['AMT'];
     }
 
     $out = [];
@@ -170,6 +199,7 @@ function eppNyData(string $site, string $group, int $year): array
             'dept' => trim((string)($e['DEPT_CODE'] ?? '')),
             'doj' => (string)($e['DOJ'] ?? ''),
             'lastYearDays' => isset($attd[$code]) ? eppNyText(eppNyNum($attd[$code])) : '',
+            'basic' => isset($basic[$code]) ? eppNyText(eppNyNum($basic[$code])) : '',
             'done' => !in_array(false, array_column($rows, 'done'), true),
             'rows' => $rows,
         ];
@@ -177,7 +207,7 @@ function eppNyData(string $site, string $group, int $year): array
     return ['leaves' => array_values($leaves), 'employees' => $out];
 }
 
-/** Checks site / group / year; returns [site, group, year] or answers 400. */
+/** Checks site / group / year; returns [site, group, year, dept] (dept '' = all) or answers 400. */
 function eppNyFilters(string $empCode, array $in): array
 {
     $site = trim((string)($in['site'] ?? ''));
@@ -198,5 +228,9 @@ function eppNyFilters(string $empCode, array $in): array
     if ($errors) {
         apiResponse(false, reset($errors), null, 400, $errors);
     }
-    return [$site, $group, (int)$year];
+    $dept = trim((string)($in['dept'] ?? ''));
+    if ($dept !== '' && !preg_match('/^[A-Za-z0-9]{1,10}$/', $dept)) {
+        apiResponse(false, "Please select the department.", null, 400, ['dept' => "Please select the department."]);
+    }
+    return [$site, $group, (int)$year, $dept];
 }
